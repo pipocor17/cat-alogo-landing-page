@@ -888,7 +888,9 @@ function renderizarTicketActivoPos(autoSincronizarMonto1 = false) {
         cont.innerHTML = items.map(it => {
             const abrev = abrevUnidadPos(it.unidadMedida);
             const sub = Math.round(it.precioUnit * it.cantidad * 100) / 100;
-            const step = (it.familiaMedicion === 'peso' || it.familiaMedicion === 'longitud') ? '0.001' : '1';
+            const esFraccionable = (it.familiaMedicion === 'peso' || it.familiaMedicion === 'longitud');
+            const step = esFraccionable ? '0.001' : '1';
+            const minQty = esFraccionable ? '0.001' : '1';
 
             return `
                 <div class="pos-ticket-row" data-key="${escaparHtmlPos(it.key)}">
@@ -896,7 +898,7 @@ function renderizarTicketActivoPos(autoSincronizarMonto1 = false) {
                     <div class="pos-ticket-info">
                         <div class="pos-ticket-name" title="${escaparHtmlPos(it.nombre)}">${escaparHtmlPos(it.nombre)}</div>
                         <div class="pos-ticket-meta">
-                            <input type="number" class="pos-mini-qty" min="0.001" max="${it.stockDisp}" step="${step}" value="${it.cantidad}">
+                            <input type="number" class="pos-mini-qty" min="${minQty}" max="${it.stockDisp}" step="${step}" value="${it.cantidad}">
                             <span>${escaparHtmlPos(abrev)} × ${formatearMonedaPos(it.precioUnit)}</span>
                         </div>
                     </div>
@@ -2481,12 +2483,25 @@ function inicializarEventosPos() {
             const item = window.posState.carrito.find(it => it.key === key);
             if (!item) return;
 
-            const nueva = Math.min(item.stockDisp, Math.max(0.001, parseFloat(e.target.value) || 0));
-            item.cantidad = Math.round(nueva * 1000) / 1000;
+            const esFraccionable = (item.familiaMedicion === 'peso' || item.familiaMedicion === 'longitud');
+            const minQty = esFraccionable ? 0.001 : 1;
+            const rawVal = parseFloat(e.target.value);
+            const base = isNaN(rawVal) ? minQty : rawVal;
+            const acotada = Math.min(item.stockDisp, Math.max(minQty, base));
+            item.cantidad = esFraccionable ? Math.round(acotada * 1000) / 1000 : Math.round(acotada);
 
             const subEl = row.querySelector('.pos-ticket-sub');
             if (subEl) subEl.textContent = formatearMonedaPos(Math.round(item.precioUnit * item.cantidad * 100) / 100);
             actualizarCobroMixtoPos(!window.posState.pagoDividido);
+        });
+
+        ticketList.addEventListener('change', (e) => {
+            if (!e.target.classList.contains('pos-mini-qty')) return;
+            const row = e.target.closest('.pos-ticket-row');
+            const key = row?.getAttribute('data-key');
+            const item = window.posState.carrito.find(it => it.key === key);
+            if (!item) return;
+            e.target.value = String(item.cantidad);
         });
 
         ticketList.addEventListener('click', (e) => {
