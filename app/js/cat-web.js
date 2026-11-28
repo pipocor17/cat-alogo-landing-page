@@ -1062,17 +1062,63 @@ function abrirModalTicketWebCw(pedidoId) {
     modal.classList.add('active');
 }
 
+function obtenerTurnoActivoCw() {
+    try {
+        const turnos = JSON.parse(localStorage.getItem('cat_alogo_pos_turnos_v1') || '[]');
+        if (!Array.isArray(turnos)) return null;
+        return turnos.find(t => t && (t.estado === 'abierto' || t.estado === 'abierta' || t.abierto === true)) || null;
+    } catch {
+        return null;
+    }
+}
+
+function exigirCajaAbiertaCw(accionTexto, codigoPedido = '') {
+    const refPed = codigoPedido ? ` el pedido ${codigoPedido}` : '';
+    const irAPos = confirm(
+        `🔒 Caja cerrada.\n\n` +
+        `Para ${accionTexto}${refPed} primero debes abrir un turno en Punto de Venta (POS).\n\n` +
+        `¿Querés ir a Punto de Venta ahora para abrir caja?`
+    );
+    if (irAPos) {
+        document.getElementById('modal-cw-ticket')?.classList.remove('active');
+        document.querySelector('.nav-link[data-vista="pos"]')?.click();
+    }
+}
+
+function despacharPedidoWebCw(pedidoId, cerrarModal = false) {
+    const pedidos = obtenerPedidosCatWeb();
+    const ped = pedidos.find(p => p.id === pedidoId);
+    if (!ped) return;
+
+    if (!obtenerTurnoActivoCw()) {
+        exigirCajaAbiertaCw('despachar', ped.codigo);
+        return;
+    }
+
+    if (ped.estado !== 'facturado') {
+        alert(`⚠️ Primero debes confirmar y facturar ${ped.codigo} en el POS antes de marcarlo como despachado.`);
+        return;
+    }
+
+    ped.estado = 'despachado';
+    guardarPedidosCatWeb(pedidos);
+    window.sincronizarEstadoPedidoEnNubeCw?.(ped);
+    if (cerrarModal) document.getElementById('modal-cw-ticket')?.classList.remove('active');
+    renderizarTodoCatWeb();
+}
+
 async function facturarPedidoWebEnPosCw(pedidoId) {
     const pedidos = obtenerPedidosCatWeb();
     const pedido = pedidos.find(p => p.id === pedidoId);
     if (!pedido || pedido.estado === 'facturado' || pedido.estado === 'despachado') return;
 
-    const turnos = JSON.parse(localStorage.getItem('cat_alogo_pos_turnos_v1') || '[]');
-    const turnoActivo = turnos.find(t => t.estado === 'abierto') || null;
+    const turnoActivo = obtenerTurnoActivoCw();
+    if (!turnoActivo) {
+        exigirCajaAbiertaCw('confirmar y facturar', pedido.codigo);
+        return;
+    }
 
-    const avisoTurno = turnoActivo
-        ? `Se registrará en el Turno activo #${turnoActivo.numero} (${turnoActivo.operador}).`
-        : `No hay turno abierto en POS: se guardará igual en Ventas Cat-Web y Finanzas.`;
+    const avisoTurno = `Se registrará en el Turno activo #${turnoActivo.numero} (${turnoActivo.operador || 'Cajero'}).`;
 
     const ok = confirm(
         `🏪 ¿Confirmar y Facturar ${pedido.codigo} por ${formatearArsCw(pedido.total)}?\n\n` +
@@ -1145,9 +1191,9 @@ async function facturarPedidoWebEnPosCw(pedidoId) {
         fecha: new Date().toISOString(),
         canal: 'web',
         pedidoWebCodigo: pedido.codigo,
-        turnoId: turnoActivo ? turnoActivo.id : null,
-        turnoNumero: turnoActivo ? turnoActivo.numero : null,
-        operador: turnoActivo ? turnoActivo.operador : 'Cat-Web',
+        turnoId: turnoActivo.id,
+        turnoNumero: turnoActivo.numero,
+        operador: turnoActivo.operador || 'Cat-Web',
         clienteId: null,
         clienteNombre: pedido.clienteNombre || 'Cliente Web',
         clienteTelefono: pedido.clienteTelefono || '',
@@ -1303,12 +1349,8 @@ function enlazarEventosCatWebEtapa2() {
             window.sincronizarEstadoPedidoEnNubeCw?.(ped);
             renderizarTodoCatWeb();
         } else if (act === 'facturar') facturarPedidoWebEnPosCw(oid);
-        else if (act === 'despachar') {
-            ped.estado = 'despachado';
-            guardarPedidosCatWeb(pedidos);
-            window.sincronizarEstadoPedidoEnNubeCw?.(ped);
-            renderizarTodoCatWeb();
-        } else if (act === 'cancelar') {
+        else if (act === 'despachar') despacharPedidoWebCw(oid, false);
+        else if (act === 'cancelar') {
             if (!confirm(`¿Cancelar el pedido ${ped.codigo}?`)) return;
             ped.estado = 'cancelado';
             guardarPedidosCatWeb(pedidos);
@@ -1444,11 +1486,7 @@ function enlazarEventosCatWebEtapa2() {
             const tipoWa = (ped.estado === 'facturado' || ped.estado === 'despachado') ? 'camino' : 'prep';
             enviarAvisoWhatsAppPedidoCw(ped, tipoWa);
         } else if (act === 'despachar') {
-            ped.estado = 'despachado';
-            guardarPedidosCatWeb(pedidos);
-            window.sincronizarEstadoPedidoEnNubeCw?.(ped);
-            cerrarTk();
-            renderizarTodoCatWeb();
+            despacharPedidoWebCw(ped.id, true);
         } else if (act === 'cancelar') {
             if (!confirm(`¿Cancelar el pedido ${ped.codigo}?`)) return;
             ped.estado = 'cancelado';
@@ -2200,6 +2238,16 @@ function renderizarRadarPedidosCw() {
     const tab = window.cwState.radarTab || 'todos';
     const hoyYmd = fechaLocalYmdCw(new Date().toISOString());
     const ahoraMs = Date.now();
+    const cajaAbierta = Boolean(obtenerTurnoActivoCw());
+
+    const bannerCajaCerrada = !cajaAbierta
+        ? `
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:10px 14px; margin-bottom:10px; background:#fef2f2; border:1px solid #fca5a5; border-radius:12px; color:#991b1b; font-size:0.78rem;">
+                <span>🔒 <strong>Caja cerrada:</strong> los pedidos siguen entrando, pero debes abrir un turno en el POS para confirmar, facturar o despachar.</span>
+                <button type="button" class="cw-btn cw-btn-primary cw-btn-sm" id="btn-cw-abrir-caja-pos">🔓 Ir a Abrir Caja</button>
+            </div>
+        `
+        : '';
 
     const base = todosPedidos.filter(p => {
         if (rango === 'hoy_pendientes') {
@@ -2237,7 +2285,7 @@ function renderizarRadarPedidosCw() {
     });
 
     if (filtrados.length === 0) {
-        listEl.innerHTML = `
+        listEl.innerHTML = bannerCajaCerrada + `
             <div class="cw-empty-radar">
                 <div class="cw-empty-ico">📡</div>
                 <strong>No hay pedidos en esta vista</strong>
@@ -2259,7 +2307,7 @@ function renderizarRadarPedidosCw() {
     const visibles = filtrados.slice(0, limite);
     const restantes = filtrados.length - visibles.length;
 
-    let html = visibles.map(p => {
+    let html = bannerCajaCerrada + visibles.map(p => {
         const horaTxt = new Date(p.fecha).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
         if (puedeEliminarPedidoCw(p)) {
@@ -2391,6 +2439,11 @@ function enlazarEventosRadarProCw() {
     }
 
     document.getElementById('cw-radar-list')?.addEventListener('click', (e) => {
+        if (e.target.closest('#btn-cw-abrir-caja-pos')) {
+            document.querySelector('.nav-link[data-vista="pos"]')?.click();
+            return;
+        }
+
         if (e.target.closest('#btn-cw-radar-ver-mas')) {
             window.cwState.radarLimite = (window.cwState.radarLimite || 10) + 10;
             renderizarRadarPedidosCw();
@@ -2437,6 +2490,10 @@ inicializarCatWeb = function () {
 if (!window._cwAuthVendorListener) {
     window.addEventListener('cat-alogo:auth-cambiado', conectarPuenteFirebaseCw);
     window.addEventListener('cat-alogo:suscripcion-actualizada', conectarPuenteFirebaseCw);
+    window.addEventListener('cat-alogo:turno-actualizado', () => {
+        if (document.getElementById('catweb-module-root')) renderizarRadarPedidosCw();
+    });
     document.addEventListener('DOMContentLoaded', conectarPuenteFirebaseCw);
     window._cwAuthVendorListener = true;
 }
+
