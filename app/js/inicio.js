@@ -187,7 +187,7 @@ function renderizarKpisYBotoneraInicio() {
         setTxt('ini-caja-timer', formatearDuracionTurnoIni(turnoActivo.fechaApertura));
         setTxt('ini-caja-turno-num', `Turno #${turnoActivo.numero}`);
         setTxt('ini-caja-fondo', `Fondo Inicial: ${formatearArsIni(turnoActivo.fondoInicial)}`);
-        setTxt('ini-caja-operador', turnoActivo.operador || turnoActivo.cajeroNombre || 'Cajero');
+        setTxt('ini-caja-operador', turnoActivo.operadorApertura || turnoActivo.operador || turnoActivo.cajeroNombre || 'Cajero');
         if (btnCaja) btnCaja.textContent = '💵 Arqueo / Cerrar';
     } else {
         cajaCard?.classList.add('is-closed');
@@ -320,6 +320,10 @@ function inicializarEventosInicio() {
                 if (typeof abrirPanelArqueoPos === 'function') abrirPanelArqueoPos();
             });
         } else {
+            if (window.CatAlogoEquipo?.estaActivo() && !window.CatAlogoEquipo.tienePermiso('abrirCerrarCaja')) {
+                alert('🔒 Tu perfil no tiene permiso para abrir caja.');
+                return;
+            }
             document.getElementById('modal-ini-abrir-turno')?.classList.add('active');
             document.getElementById('ini-apt-fondo')?.focus();
         }
@@ -333,15 +337,25 @@ function inicializarEventosInicio() {
     });
     document.getElementById('form-ini-abrir-turno')?.addEventListener('submit', (e) => {
         e.preventDefault();
+        if (window.CatAlogoEquipo?.estaActivo() && !window.CatAlogoEquipo.tienePermiso('abrirCerrarCaja')) {
+            alert('🔒 Tu perfil no tiene permiso para abrir caja.');
+            return;
+        }
+        const opActivo = window.CatAlogoEquipo?.estaActivo() ? window.CatAlogoEquipo.obtenerOperadorActivo() : null;
         const turnos = leerArrayIni('cat_alogo_pos_turnos_v1');
         const numero = 101 + turnos.length;
-        const operador = document.getElementById('ini-apt-operador')?.value.trim() || 'Cajero';
+        const operador = opActivo?.nombre || document.getElementById('ini-apt-operador')?.value.trim() || 'Cajero';
         turnos.unshift({
             id: 'turno-' + Date.now(),
             numero,
             nombre: document.getElementById('ini-apt-nombre')?.value || 'Caja #01 • Turno Mañana',
             operador,
             cajeroNombre: operador,
+            operadorId: opActivo?.id || null,
+            operadorApertura: operador,
+            operadorAperturaId: opActivo?.id || null,
+            operadorCierre: null,
+            operadorCierreId: null,
             fondoInicial: Math.max(0, parseFloat(document.getElementById('ini-apt-fondo')?.value) || 0),
             fechaApertura: new Date().toISOString(),
             fechaCierre: null,

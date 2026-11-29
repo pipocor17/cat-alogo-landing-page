@@ -4,7 +4,7 @@
    - Redirige automáticamente si el operador activo está en una vista prohibida
    - Oculta precios de costo y márgenes en Inventario y Corte X si !verCostos
    - Bloquea edición de Inventario si !editarInventario
-   - Bloquea/autocompleta Operador en Apertura (POS y Finanzas) + Último fondo + Turno por hora
+   - Bloquea/autocompleta Operador en Apertura (POS, Inicio y Finanzas) + Último fondo + Turno por hora
    - Modal/prompt de autorización "al vuelo" con PIN de supervisor (sin cambiar usuario)
    ========================================================================== */
 (function () {
@@ -71,10 +71,11 @@
         return 'Caja #01 • Turno Noche';
     }
 
-    function actualizarBotonUltimoFondoPc() {
-        const btn = document.getElementById('btn-pos-ap-ultimo-fondo');
-        const inp = document.getElementById('pos-ap-fondo');
-        if (!btn || !inp) return;
+    function actualizarBotonesUltimoFondoPc() {
+        const pares = [
+            { btnId: 'btn-pos-ap-ultimo-fondo', inpId: 'pos-ap-fondo' },
+            { btnId: 'btn-ini-ap-ultimo-fondo', inpId: 'ini-apt-fondo' }
+        ];
 
         let val = null;
         try {
@@ -83,26 +84,32 @@
             if (num !== null && !isNaN(num) && num > 0) val = num;
         } catch { /* ignore */ }
 
-        if (val !== null) {
-            btn.style.display = 'inline-flex';
-            btn.textContent = `⚡ Último: $${val.toLocaleString('es-AR')}`;
-            if (!btn.dataset.ufBound) {
-                btn.addEventListener('click', () => {
-                    const saved = Number(localStorage.getItem(KEY_ULTIMO_FONDO_PC) || 0);
-                    if (saved > 0) {
-                        inp.value = saved;
-                        inp.focus();
-                    }
-                });
-                btn.dataset.ufBound = '1';
+        pares.forEach(({ btnId, inpId }) => {
+            const btn = document.getElementById(btnId);
+            const inp = document.getElementById(inpId);
+            if (!btn || !inp) return;
+
+            if (val !== null) {
+                btn.style.display = 'inline-flex';
+                btn.textContent = `⚡ Último: $${val.toLocaleString('es-AR')}`;
+                if (!btn.dataset.ufBound) {
+                    btn.addEventListener('click', () => {
+                        const saved = Number(localStorage.getItem(KEY_ULTIMO_FONDO_PC) || 0);
+                        if (saved > 0) {
+                            inp.value = saved;
+                            inp.focus();
+                        }
+                    });
+                    btn.dataset.ufBound = '1';
+                }
+            } else {
+                btn.style.display = 'none';
             }
-        } else {
-            btn.style.display = 'none';
-        }
+        });
     }
 
     function sincronizarInputsAperturaCaja() {
-        const activos = ['pos-ap-operador', 'fin-apt-operador'];
+        const activos = ['pos-ap-operador', 'ini-apt-operador', 'fin-apt-operador'];
         const modoEquipo = Boolean(window.CatAlogoEquipo?.estaActivo());
         const op = modoEquipo ? window.CatAlogoEquipo.obtenerOperadorActivo() : null;
 
@@ -127,19 +134,21 @@
             }
         });
 
-        actualizarBotonUltimoFondoPc();
+        actualizarBotonesUltimoFondoPc();
     }
 
     function prepararModalAperturaAlAbrir() {
         sincronizarInputsAperturaCaja();
-        const selTurno = document.getElementById('pos-ap-turno');
-        if (selTurno && !selTurno.dataset.horaAplicada) {
-            const sugerido = detectarTurnoSugeridoPc();
-            if (Array.from(selTurno.options).some(o => o.value === sugerido)) {
-                selTurno.value = sugerido;
+        const sugerido = detectarTurnoSugeridoPc();
+        ['pos-ap-turno', 'ini-apt-nombre'].forEach(selId => {
+            const selTurno = document.getElementById(selId);
+            if (selTurno && !selTurno.dataset.horaAplicada) {
+                if (Array.from(selTurno.options).some(o => o.value === sugerido)) {
+                    selTurno.value = sugerido;
+                }
+                selTurno.dataset.horaAplicada = '1';
             }
-            selTurno.dataset.horaAplicada = '1';
-        }
+        });
     }
 
     function aplicarPermisosEnInterfaz() {
@@ -221,32 +230,40 @@
         }
     }, true);
 
-    // Preparar campos de apertura al abrir los modales de POS o Finanzas
+    // Preparar campos de apertura al abrir los modales de POS, Inicio o Finanzas
     document.addEventListener('click', (e) => {
-        if (e.target.closest('#pos-module-root') || e.target.closest('#btn-fin-abrir-turno-card')) {
+        if (
+            e.target.closest('#pos-module-root') ||
+            e.target.closest('#btn-ini-caja-accion') ||
+            e.target.closest('#btn-fin-abrir-turno-card')
+        ) {
             setTimeout(prepararModalAperturaAlAbrir, 0);
             setTimeout(prepararModalAperturaAlAbrir, 60);
         }
     });
 
     document.addEventListener('focusin', (e) => {
-        if (e.target?.id === 'pos-ap-operador' || e.target?.id === 'fin-apt-operador') {
+        if (
+            e.target?.id === 'pos-ap-operador' ||
+            e.target?.id === 'ini-apt-operador' ||
+            e.target?.id === 'fin-apt-operador'
+        ) {
             sincronizarInputsAperturaCaja();
         }
     });
 
-    // Recordar último fondo inicial > 0 al abrir turno en POS o Finanzas
+    // Recordar último fondo inicial > 0 al abrir turno en POS, Inicio o Finanzas
     document.addEventListener('submit', (e) => {
-        if (e.target?.id === 'form-pos-apertura') {
-            const val = parseFloat(document.getElementById('pos-ap-fondo')?.value);
-            if (!isNaN(val) && val > 0) {
-                try { localStorage.setItem(KEY_ULTIMO_FONDO_PC, String(val)); } catch { /* ignore */ }
-            }
-        } else if (e.target?.id === 'form-fin-abrir-turno') {
-            const val = parseFloat(document.getElementById('fin-apt-fondo')?.value);
-            if (!isNaN(val) && val > 0) {
-                try { localStorage.setItem(KEY_ULTIMO_FONDO_PC, String(val)); } catch { /* ignore */ }
-            }
+        const mapaFondo = {
+            'form-pos-apertura': 'pos-ap-fondo',
+            'form-ini-abrir-turno': 'ini-apt-fondo',
+            'form-fin-abrir-turno': 'fin-apt-fondo'
+        };
+        const inpId = mapaFondo[e.target?.id];
+        if (!inpId) return;
+        const val = parseFloat(document.getElementById(inpId)?.value);
+        if (!isNaN(val) && val > 0) {
+            try { localStorage.setItem(KEY_ULTIMO_FONDO_PC, String(val)); } catch { /* ignore */ }
         }
     }, true);
 
