@@ -449,6 +449,13 @@
     /* --- 5. CHEQUEO DE PERMISOS Y REGLA DE CIERRE DE CAJA --- */
     function tienePermiso(clavePermiso) {
         const cfg = obtenerConfigEquipo();
+        if (clavePermiso === 'forzarModoCiego') {
+            if (!cfg.activo) return false;
+            const op = obtenerOperadorActivo();
+            if (!op || op.rol === 'dueno') return false;
+            return Boolean(op.permisos?.forzarModoCiego);
+        }
+
         if (!cfg.activo) return true;
 
         const op = obtenerOperadorActivo();

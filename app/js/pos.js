@@ -1280,10 +1280,10 @@ function abrirPanelArqueoPos() {
     asegurarBotonCierreEnArqueoPos();
     document.getElementById('pos-arq-sub').textContent = `${turno.nombre} (#${turno.numero}) • ${turno.operador}`;
     const forzarCiego = Boolean(window.CatAlogoEquipo?.estaActivo() && window.CatAlogoEquipo.tienePermiso('forzarModoCiego'));
-    if (forzarCiego) window.posState.modoCiego = true;
+    window.posState.modoCiego = forzarCiego;
     const chkCiego = document.getElementById('pos-chk-modo-ciego');
     if (chkCiego) {
-        chkCiego.checked = !!window.posState.modoCiego;
+        chkCiego.checked = forzarCiego;
         chkCiego.disabled = forzarCiego;
     }
 
