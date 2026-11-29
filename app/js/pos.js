@@ -469,8 +469,14 @@ function cerrarModalAperturaTurnoPos() {
 function guardarAperturaTurnoPos(e) {
     e.preventDefault();
 
+    if (window.CatAlogoEquipo?.estaActivo() && !window.CatAlogoEquipo.tienePermiso('abrirCerrarCaja')) {
+        alert('🔒 Tu perfil no tiene permiso para abrir caja.');
+        return;
+    }
+
+    const opActivo = window.CatAlogoEquipo?.estaActivo() ? window.CatAlogoEquipo.obtenerOperadorActivo() : null;
     const nombre = document.getElementById('pos-ap-turno')?.value || 'Caja #01 • Turno Mañana';
-    const operador = document.getElementById('pos-ap-operador')?.value.trim() || 'Cajero';
+    const operador = opActivo?.nombre || document.getElementById('pos-ap-operador')?.value.trim() || 'Cajero';
     const fondoInicial = Math.max(0, parseFloat(document.getElementById('pos-ap-fondo')?.value) || 0);
 
     const turnos = obtenerTurnosPos();
@@ -482,6 +488,11 @@ function guardarAperturaTurnoPos(e) {
         nombre,
         operador,
         cajeroNombre: operador,
+        operadorId: opActivo?.id || null,
+        operadorApertura: operador,
+        operadorAperturaId: opActivo?.id || null,
+        operadorCierre: null,
+        operadorCierreId: null,
         fondoInicial,
         fechaApertura: new Date().toISOString(),
         fechaCierre: null,
@@ -1268,8 +1279,13 @@ function abrirPanelArqueoPos() {
 
     asegurarBotonCierreEnArqueoPos();
     document.getElementById('pos-arq-sub').textContent = `${turno.nombre} (#${turno.numero}) • ${turno.operador}`;
+    const forzarCiego = Boolean(window.CatAlogoEquipo?.estaActivo() && window.CatAlogoEquipo.tienePermiso('forzarModoCiego'));
+    if (forzarCiego) window.posState.modoCiego = true;
     const chkCiego = document.getElementById('pos-chk-modo-ciego');
-    if (chkCiego) chkCiego.checked = !!window.posState.modoCiego;
+    if (chkCiego) {
+        chkCiego.checked = !!window.posState.modoCiego;
+        chkCiego.disabled = forzarCiego;
+    }
 
     precargarBilletesDesdeTurnoPos(turno);
     actualizarDatosArqueoPos();
@@ -1454,12 +1470,17 @@ function guardarArqueoParcialTurnoPos(silencioso = false) {
 /* ==========================================================================
    ETAPA 3B: RETIROS Y GASTOS DE GAVETA (F8)
    ========================================================================== */
-function abrirModalRetiroCajaPos(presetTipo = null, presetMonto = null, presetMotivo = null) {
+async function abrirModalRetiroCajaPos(presetTipo = null, presetMonto = null, presetMotivo = null) {
     const turno = obtenerTurnoActivoPos();
     if (!turno) {
         alert('Primero debes abrir un turno de caja para registrar retiros o gastos.');
         abrirModalAperturaTurnoPos();
         return;
+    }
+
+    if (window.CatAlogoEquipo?.estaActivo() && !window.CatAlogoEquipo.tienePermiso('registrarRetiros')) {
+        const authSup = await window.CatAlogoEquipoPermisos?.solicitarPinSupervisor('registrar un retiro o gasto de gaveta', true);
+        if (!authSup?.ok) return;
     }
 
     document.getElementById('form-pos-retiro')?.reset();
@@ -1775,6 +1796,18 @@ async function ejecutarCierreDefinitivoCorteZ() {
         return;
     }
 
+    let opCierre = window.CatAlogoEquipo?.estaActivo() ? window.CatAlogoEquipo.obtenerOperadorActivo() : null;
+    if (window.CatAlogoEquipo?.estaActivo()) {
+        const checkCierre = window.CatAlogoEquipo.puedeCerrarTurno(turno);
+        if (!checkCierre.permitido) {
+            const intentarSup = confirm(`🔒 ${checkCierre.motivo}\n\n¿Querés autorizar el cierre con el PIN del Dueño?`);
+            if (!intentarSup) return;
+            const authSup = await window.CatAlogoEquipoPermisos?.solicitarPinSupervisor('cerrar una caja abierta por otro operador', false);
+            if (!authSup?.ok) return;
+            opCierre = authSup.operador;
+        }
+    }
+
     const res = calcularResumenCorteXPos(turno);
     const totalDeclarado = turno.ultimoArqueo
         ? Number(turno.ultimoArqueo.totalDeclarado)
@@ -1811,6 +1844,8 @@ async function ejecutarCierreDefinitivoCorteZ() {
     turno.abierto = false;
     turno.fechaCierre = ahoraIso;
     turno.dispositivoCierre = 'web_pc';
+    turno.operadorCierre = opCierre?.nombre || turno.operador || 'Cajero';
+    turno.operadorCierreId = opCierre?.id || null;
     turno.ultimoArqueo = arqueoFinalObj;
     turno.arqueoFinal = arqueoFinalObj;
     turno.contadoReal = totalDeclarado;
@@ -2068,7 +2103,7 @@ function descargarPdfTicketVentaPos(venta, anchoMm = 80) {
     doc.save(`ticket-${venta.numeroTicket.toLowerCase()}-${anchoMm}mm.pdf`);
 }
 
-function anularVentaYDevolverStockPos(ventaId) {
+async function anularVentaYDevolverStockPos(ventaId) {
     const ventas = obtenerVentasPos();
     const venta = ventas.find(v => v.id === ventaId);
     if (!venta) return;
@@ -2076,6 +2111,11 @@ function anularVentaYDevolverStockPos(ventaId) {
     if (venta.estado === 'anulada') {
         alert('Este ticket ya fue anulado anteriormente.');
         return;
+    }
+
+    if (window.CatAlogoEquipo?.estaActivo() && !window.CatAlogoEquipo.tienePermiso('anularVentas')) {
+        const authSup = await window.CatAlogoEquipoPermisos?.solicitarPinSupervisor(`anular el ticket ${venta.numeroTicket}`, true);
+        if (!authSup?.ok) return;
     }
 
     const montoFiado = Math.round(
@@ -2279,14 +2319,19 @@ function renderizarAuditoriaTicketsPos() {
     });
 }
 
-function aplicarDescuentoRapidoPos() {
+async function aplicarDescuentoRapidoPos() {
     const actual = window.posState.descuentoPct || 0;
-    const val = prompt('Ingresa el porcentaje de descuento global para esta venta (0 a 100%):', String(actual));
+    const tope = window.CatAlogoEquipo?.estaActivo() ? window.CatAlogoEquipo.obtenerTopeDescuentoPct() : 100;
+    const val = prompt(`Ingresa el porcentaje de descuento global (0 a 100%${tope < 100 ? ` • tu tope sin supervisor: ${tope}%` : ''}):`, String(actual));
     if (val === null) return;
     const num = parseFloat(val);
     if (isNaN(num) || num < 0 || num > 100) {
         alert('Ingresa un porcentaje válido entre 0 y 100.');
         return;
+    }
+    if (num > tope) {
+        const authSup = await window.CatAlogoEquipoPermisos?.solicitarPinSupervisor(`aplicar un descuento del ${num}% (supera tu tope de ${tope}%)`, true);
+        if (!authSup?.ok) return;
     }
     window.posState.descuentoPct = Math.round(num * 100) / 100;
     renderizarTicketActivoPos(true);
