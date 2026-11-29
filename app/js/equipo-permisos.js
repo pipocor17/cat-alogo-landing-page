@@ -3,13 +3,15 @@
    - Oculta pestañas del menú lateral según rol (Finanzas, Cat-Web, Ajustes)
    - Redirige automáticamente si el operador activo está en una vista prohibida
    - Oculta precios de costo y márgenes en Inventario y Corte X si !verCostos
-   - Bloquea edición de Inventario si !editarInventario
+   - Bloquea edición de Inventario y accesos directos de Inicio según rol
    - Bloquea/autocompleta Operador en Apertura (POS, Inicio y Finanzas) + Último fondo + Turno por hora
    - Modal/prompt de autorización "al vuelo" con PIN de supervisor (sin cambiar usuario)
    ========================================================================== */
 (function () {
     const STYLE_ID = 'cat-equipo-permisos-styles';
     const KEY_ULTIMO_FONDO_PC = 'cat_alogo_ultimo_fondo_pc_v1';
+    let aplicandoPermisos = false;
+    let timerObsPermisos = null;
 
     function asegurarEstilosPermisos() {
         if (document.getElementById(STYLE_ID)) return;
@@ -90,8 +92,9 @@
             if (!btn || !inp) return;
 
             if (val !== null) {
-                btn.style.display = 'inline-flex';
-                btn.textContent = `⚡ Último: $${val.toLocaleString('es-AR')}`;
+                const textoNuevo = `⚡ Último: $${val.toLocaleString('es-AR')}`;
+                if (btn.style.display !== 'inline-flex') btn.style.display = 'inline-flex';
+                if (btn.textContent !== textoNuevo) btn.textContent = textoNuevo;
                 if (!btn.dataset.ufBound) {
                     btn.addEventListener('click', () => {
                         const saved = Number(localStorage.getItem(KEY_ULTIMO_FONDO_PC) || 0);
@@ -102,7 +105,7 @@
                     });
                     btn.dataset.ufBound = '1';
                 }
-            } else {
+            } else if (btn.style.display !== 'none') {
                 btn.style.display = 'none';
             }
         });
@@ -117,14 +120,17 @@
             const inp = document.getElementById(id);
             if (!inp) return;
             if (modoEquipo) {
-                inp.value = op?.nombre || '';
-                inp.readOnly = true;
-                inp.style.backgroundColor = '#f1f5f9';
-                inp.style.color = '#334155';
-                inp.style.fontWeight = '700';
-                inp.style.cursor = 'not-allowed';
-                inp.title = 'Asignado automáticamente al operador activo. Para abrir caja con otro empleado, cambiá de operador arriba (Ctrl + L).';
-            } else {
+                const nom = op?.nombre || '';
+                if (inp.value !== nom) inp.value = nom;
+                if (!inp.readOnly) {
+                    inp.readOnly = true;
+                    inp.style.backgroundColor = '#f1f5f9';
+                    inp.style.color = '#334155';
+                    inp.style.fontWeight = '700';
+                    inp.style.cursor = 'not-allowed';
+                    inp.title = 'Asignado automáticamente al operador activo. Para abrir caja con otro empleado, cambiá de operador arriba (Ctrl + L).';
+                }
+            } else if (inp.readOnly) {
                 inp.readOnly = false;
                 inp.style.backgroundColor = '';
                 inp.style.color = '';
@@ -137,7 +143,18 @@
         actualizarBotonesUltimoFondoPc();
     }
 
+    function sincronizarAriaModalesApertura() {
+        ['modal-ini-abrir-turno', 'modal-pos-apertura', 'modal-fin-abrir-turno'].forEach(id => {
+            const modal = document.getElementById(id);
+            if (!modal) return;
+            if (modal.classList.contains('active') && modal.getAttribute('aria-hidden') === 'true') {
+                modal.setAttribute('aria-hidden', 'false');
+            }
+        });
+    }
+
     function prepararModalAperturaAlAbrir() {
+        sincronizarAriaModalesApertura();
         sincronizarInputsAperturaCaja();
         const sugerido = detectarTurnoSugeridoPc();
         ['pos-ap-turno', 'ini-apt-nombre'].forEach(selId => {
@@ -152,49 +169,54 @@
     }
 
     function aplicarPermisosEnInterfaz() {
-        if (!window.CatAlogoEquipo) return;
-        asegurarEstilosPermisos();
+        if (!window.CatAlogoEquipo || aplicandoPermisos) return;
+        aplicandoPermisos = true;
+        try {
+            asegurarEstilosPermisos();
 
-        const eq = window.CatAlogoEquipo;
-        const activo = eq.estaActivo();
-        const op = eq.obtenerOperadorActivo();
-        const esDueno = !activo || (op && op.rol === 'dueno');
+            const eq = window.CatAlogoEquipo;
+            const activo = eq.estaActivo();
+            const op = eq.obtenerOperadorActivo();
+            const esDueno = !activo || (op && op.rol === 'dueno');
 
-        document.body.classList.toggle('eq-active', activo);
-        document.body.classList.toggle('eq-not-dueno', activo && !esDueno);
-        document.body.classList.toggle('eq-hide-costos', activo && !eq.tienePermiso('verCostos'));
-        document.body.classList.toggle('eq-no-edit-inv', activo && !eq.tienePermiso('editarInventario'));
+            document.body.classList.toggle('eq-active', activo);
+            document.body.classList.toggle('eq-not-dueno', activo && !esDueno);
+            document.body.classList.toggle('eq-hide-costos', activo && !eq.tienePermiso('verCostos'));
+            document.body.classList.toggle('eq-no-edit-inv', activo && !eq.tienePermiso('editarInventario'));
 
-        const mapaVistas = [
-            { vista: 'finanzas', perm: 'verFinanzas' },
-            { vista: 'cat-web', perm: 'operarCatWeb' },
-            { vista: 'ajustes', perm: 'accederAjustes' }
-        ];
+            const mapaVistas = [
+                { vista: 'finanzas', perm: 'verFinanzas' },
+                { vista: 'cat-web', perm: 'operarCatWeb' },
+                { vista: 'ajustes', perm: 'accederAjustes' }
+            ];
 
-        mapaVistas.forEach(({ vista, perm }) => {
-            const link = document.querySelector(`.sidebar-nav .nav-link[data-vista="${vista}"]`);
-            const li = link?.closest('.nav-item') || link;
-            if (!li) return;
-            const permitido = !activo || eq.tienePermiso(perm);
-            li.style.display = permitido ? '' : 'none';
-        });
-
-        const vistaActual = obtenerVistaActual();
-        if (activo && !vistaPermitidaParaOperador(vistaActual)) {
-            const destino = document.querySelector('.sidebar-nav .nav-link[data-vista="pos"]')
-                || document.querySelector('.sidebar-nav .nav-link[data-vista="inicio"]');
-            if (destino) destino.click();
-        }
-
-        if (activo && !eq.tienePermiso('verCostos')) {
-            ['prod-precio-costo', 'inp-precio-costo', 'modal-prod-costo'].forEach(id => {
-                const el = document.getElementById(id);
-                const wrap = el?.closest('.form-group, .field, .mp-field') || el;
-                if (wrap) wrap.style.display = 'none';
+            mapaVistas.forEach(({ vista, perm }) => {
+                const link = document.querySelector(`.sidebar-nav .nav-link[data-vista="${vista}"]`);
+                const li = link?.closest('.nav-item') || link;
+                if (!li) return;
+                const permitido = !activo || eq.tienePermiso(perm);
+                li.style.display = permitido ? '' : 'none';
             });
-        }
 
-        sincronizarInputsAperturaCaja();
+            const vistaActual = obtenerVistaActual();
+            if (activo && !vistaPermitidaParaOperador(vistaActual)) {
+                const destino = document.querySelector('.sidebar-nav .nav-link[data-vista="pos"]')
+                    || document.querySelector('.sidebar-nav .nav-link[data-vista="inicio"]');
+                if (destino) destino.click();
+            }
+
+            if (activo && !eq.tienePermiso('verCostos')) {
+                ['prod-precio-costo', 'inp-precio-costo', 'modal-prod-costo'].forEach(id => {
+                    const el = document.getElementById(id);
+                    const wrap = el?.closest('.form-group, .field, .mp-field') || el;
+                    if (wrap) wrap.style.display = 'none';
+                });
+            }
+
+            sincronizarInputsAperturaCaja();
+        } finally {
+            aplicandoPermisos = false;
+        }
     }
 
     /* --- AUTORIZACIÓN "AL VUELO" CON PIN DE SUPERVISOR (SIN CAMBIAR USUARIO) --- */
@@ -307,7 +329,12 @@
         const vp = document.getElementById('app-viewport');
         if (!vp) return;
         const obs = new MutationObserver(() => {
-            aplicarPermisosEnInterfaz();
+            if (aplicandoPermisos) return;
+            if (timerObsPermisos) clearTimeout(timerObsPermisos);
+            timerObsPermisos = setTimeout(() => {
+                timerObsPermisos = null;
+                aplicarPermisosEnInterfaz();
+            }, 60);
         });
         obs.observe(vp, { childList: true, subtree: true });
     }
