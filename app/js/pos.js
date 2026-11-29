@@ -433,27 +433,144 @@ function renderizarTodoPos() {
 /* ==========================================================================
    GESTIÓN DE TURNO / APERTURA DE CAJA
    ========================================================================== */
+function asegurarEstilosIdentidadCajaPos() {
+    if (document.getElementById('pos-op-identidad-styles')) return;
+    const st = document.createElement('style');
+    st.id = 'pos-op-identidad-styles';
+    st.textContent = `
+        .pos-op-avatar-dot {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 24px;
+            border-radius: 999px;
+            color: #ffffff;
+            font-size: 0.68rem;
+            font-weight: 800;
+            letter-spacing: 0.02em;
+            flex-shrink: 0;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.15);
+        }
+        .pos-op-dev-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            margin-left: 5px;
+            padding: 1px 6px;
+            border-radius: 999px;
+            font-size: 0.66rem;
+            font-weight: 800;
+            vertical-align: middle;
+        }
+        .pos-op-dev-chip.dev-pc { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+        .pos-op-dev-chip.dev-app { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+        .pos-op-dev-chip.dev-manual { background: #f8fafc; color: #64748b; border: 1px dashed #cbd5e1; }
+        .pos-op-ajeno-chip {
+            display: inline-flex;
+            align-items: center;
+            margin-left: 5px;
+            padding: 1px 6px;
+            border-radius: 999px;
+            font-size: 0.65rem;
+            font-weight: 800;
+            background: #fef3c7;
+            color: #92400e;
+            border: 1px solid #f59e0b;
+            vertical-align: middle;
+        }
+        .pos-operador-pill.is-turno-ajeno {
+            background: #fffbeb !important;
+            border-color: #f59e0b !important;
+        }
+    `;
+    document.head.appendChild(st);
+}
+
 function renderizarEstadoCajaPos() {
+    asegurarEstilosIdentidadCajaPos();
     const turno = obtenerTurnoActivoPos();
     const pill = document.getElementById('pos-caja-pill');
     const lblTurno = document.getElementById('pos-turno-label');
     const lblOp = document.getElementById('pos-operador-label');
     const lblFondo = document.getElementById('pos-fondo-label');
     const banner = document.getElementById('pos-closed-banner');
+    const opPill = lblOp?.closest('.pos-operador-pill');
+    const opIco = opPill?.querySelector(':scope > span:first-child');
 
     if (turno) {
         if (pill) pill.classList.remove('is-closed');
         if (lblTurno) lblTurno.textContent = `${turno.nombre} (#${turno.numero})`;
-        if (lblOp) lblOp.textContent = turno.operador || turno.cajeroNombre || 'Cajero';
+
+        const opApId = turno.operadorAperturaId || turno.operadorId || null;
+        const opApNom = turno.operadorApertura || turno.operador || turno.cajeroNombre || 'Cajero';
+        const eq = window.CatAlogoEquipo;
+        const perfil = eq?.obtenerPerfilVisualOperador
+            ? eq.obtenerPerfilVisualOperador(opApId, opApNom)
+            : { verificado: false, nombre: opApNom, color: '#64748b', iniciales: opApNom.slice(0, 2).toUpperCase() };
+
+        const esApp = turno.dispositivoApertura === 'app_android';
+        const devChip = esApp
+            ? '<span class="pos-op-dev-chip dev-app" title="Turno abierto desde la App Android">📱 App</span>'
+            : '<span class="pos-op-dev-chip dev-pc" title="Turno abierto desde la Web PC">💻 PC</span>';
+
+        const manualChip = (eq?.estaActivo?.() && !perfil.verificado)
+            ? '<span class="pos-op-dev-chip dev-manual" title="Nombre escrito manualmente (sin perfil verificado)">Manual</span>'
+            : '';
+
+        let esTurnoAjeno = false;
+        if (eq?.estaActivo?.()) {
+            const opActual = eq.obtenerOperadorActivo?.();
+            if (opActual) {
+                if (opApId) {
+                    esTurnoAjeno = String(opActual.id) !== String(opApId);
+                } else {
+                    esTurnoAjeno = eq.normalizarClaveNombre(opActual.nombre) !== eq.normalizarClaveNombre(opApNom);
+                }
+            }
+        }
+
+        const ajenoChip = esTurnoAjeno
+            ? `<span class="pos-op-ajeno-chip" title="Estás operando una caja abierta por ${escaparHtmlPos(perfil.nombre)}">⚠️ Turno de ${escaparHtmlPos(perfil.nombre)}</span>`
+            : '';
+
+        if (opIco) {
+            opIco.className = 'pos-op-avatar-dot';
+            opIco.style.backgroundColor = perfil.color;
+            opIco.textContent = perfil.iniciales;
+            opIco.title = perfil.verificado ? `${perfil.nombre} (Perfil verificado)` : `${perfil.nombre} (Texto manual)`;
+        }
+        if (opPill) {
+            opPill.classList.toggle('is-turno-ajeno', esTurnoAjeno);
+        }
+        if (lblOp) {
+            lblOp.innerHTML = `${escaparHtmlPos(perfil.nombre)}${devChip}${manualChip}${ajenoChip}`;
+        }
         if (lblFondo) lblFondo.textContent = `Fondo: ${formatearMonedaPos(turno.fondoInicial)}`;
         if (banner) banner.style.display = 'none';
     } else {
         if (pill) pill.classList.add('is-closed');
         if (lblTurno) lblTurno.textContent = 'Caja Cerrada • Abrir Turno';
+        if (opIco) {
+            opIco.className = '';
+            opIco.style.backgroundColor = '';
+            opIco.textContent = '👤';
+            opIco.title = '';
+        }
+        if (opPill) opPill.classList.remove('is-turno-ajeno');
         if (lblOp) lblOp.textContent = 'Sin operador';
         if (lblFondo) lblFondo.textContent = 'Fondo: $0';
         if (banner) banner.style.display = 'flex';
     }
+}
+
+if (!window._posOperadorIdentidadSync) {
+    const refrescarCajaPos = () => {
+        if (document.getElementById('pos-module-root')) renderizarEstadoCajaPos();
+    };
+    window.addEventListener('cat-alogo:operador-cambiado', refrescarCajaPos);
+    window.addEventListener('cat-alogo:equipo-actualizado', refrescarCajaPos);
+    window._posOperadorIdentidadSync = true;
 }
 
 function abrirModalAperturaTurnoPos() {

@@ -49,11 +49,50 @@
         }
     };
 
-    const ETIQUETAS_ROL = {
+const ETIQUETAS_ROL = {
         dueno: 'Dueño',
         encargado: 'Encargado',
         cajero: 'Cajero'
     };
+
+    const PALETA_COLORES_AVATAR = [
+        '#2563eb', // Azul (Dueño)
+        '#7c3aed', // Violeta
+        '#059669', // Esmeralda
+        '#d97706', // Ámbar
+        '#e11d48', // Rosa
+        '#0891b2', // Cian
+        '#4f46e5', // Índigo
+        '#ea580c'  // Naranja
+    ];
+
+    function normalizarClaveNombre(nombre) {
+        return String(nombre || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, '');
+    }
+
+    function obtenerInicialesOperador(nombre) {
+        const limpio = String(nombre || '')
+            .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+            .trim();
+        if (!limpio) return 'OP';
+        const partes = limpio.split(/\s+/).filter(Boolean);
+        if (partes.length >= 2) return (partes[0][0] + partes[1][0]).toUpperCase();
+        return limpio.slice(0, 2).toUpperCase();
+    }
+
+    function esColorHexValido(c) {
+        return /^#[0-9a-fA-F]{6}$/.test(String(c || '').trim());
+    }
+
+    function colorPorIndice(idx, rol) {
+        if (rol === 'dueno') return PALETA_COLORES_AVATAR[0];
+        const staffCols = PALETA_COLORES_AVATAR.slice(1);
+        return staffCols[idx % staffCols.length];
+    }
 
     /* --- 1. SHA-256 COMPATIBLE (WEB CRYPTO + FALLBACK PURO PARA HTTP/LOCAL) --- */
     function sha256PuroJs(ascii) {
@@ -187,6 +226,7 @@
             id: ID_DUENO,
             nombre: String(duenoEncontrado?.nombre || obtenerNombreDuenoPorDefecto()).trim() || 'Dueño',
             rol: 'dueno',
+            color: esColorHexValido(duenoEncontrado?.color) ? duenoEncontrado.color : PALETA_COLORES_AVATAR[0],
             pinHash: String(duenoEncontrado?.pinHash || '').trim(),
             activo: true,
             permisos: { ...PLANTILLAS_PERMISOS.dueno }
@@ -208,6 +248,7 @@
                 id,
                 nombre: String(op.nombre || ETIQUETAS_ROL[rolNorm]).trim() || ETIQUETAS_ROL[rolNorm],
                 rol: rolNorm,
+                color: esColorHexValido(op.color) ? op.color : colorPorIndice(staff.length, rolNorm),
                 pinHash: String(op.pinHash || '').trim(),
                 activo: op.activo !== false,
                 permisos: construirPermisos(rolNorm, op.permisos)
@@ -242,19 +283,29 @@
     }
 
     /* --- 3. GESTIÓN DE OPERADORES (1 DUEÑO + MÚLTIPLES ENCARGADOS Y CAJEROS) --- */
-    async function crearOperador({ nombre, rol, pin, permisos = {} }) {
+    async function crearOperador({ nombre, rol, pin, permisos = {}, color }) {
         const rolFinal = rol === 'encargado' ? 'encargado' : 'cajero';
         const nomLimpio = String(nombre || '').trim();
         if (!nomLimpio) throw new Error('Ingresa el nombre del empleado.');
         if (!validarFormatoPin(pin)) throw new Error('El PIN debe tener entre 4 y 6 dígitos numéricos.');
 
         const cfg = obtenerConfigEquipo();
+        const claveNueva = normalizarClaveNombre(nomLimpio);
+        const dup = cfg.operadores.find(o => normalizarClaveNombre(o.nombre) === claveNueva);
+        if (claveNueva && dup) {
+            throw new Error(`Ya existe un perfil con un nombre muy similar ("${dup.nombre}"). Usa otro nombre para evitar confusiones en caja.`);
+        }
+
         const pinHash = await calcularHashPin(pin);
+        const usados = new Set(cfg.operadores.map(o => o.color));
+        const colorLibre = PALETA_COLORES_AVATAR.slice(1).find(c => !usados.has(c))
+            || colorPorIndice(cfg.operadores.length, rolFinal);
 
         const nuevo = {
             id: `op_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
             nombre: nomLimpio,
             rol: rolFinal,
+            color: esColorHexValido(color) ? color : colorLibre,
             pinHash,
             activo: true,
             permisos: construirPermisos(rolFinal, permisos)
@@ -277,6 +328,16 @@
             ? (String(cambios.nombre).trim() || actual.nombre)
             : actual.nombre;
 
+        if (cambios.nombre !== undefined) {
+            const claveNueva = normalizarClaveNombre(nombre);
+            const dup = cfg.operadores.find(o => o.id !== actual.id && normalizarClaveNombre(o.nombre) === claveNueva);
+            if (claveNueva && dup) {
+                throw new Error(`Ya existe otro operador llamado "${dup.nombre}". Usa un nombre diferente.`);
+            }
+        }
+
+        const colorFinal = esColorHexValido(cambios.color) ? cambios.color : actual.color;
+
         let pinHash = actual.pinHash;
         if (cambios.pin !== undefined && String(cambios.pin).trim() !== '') {
             if (!validarFormatoPin(cambios.pin)) {
@@ -291,6 +352,7 @@
                 id: ID_DUENO,
                 rol: 'dueno',
                 nombre,
+                color: colorFinal,
                 pinHash,
                 activo: true,
                 permisos: { ...PLANTILLAS_PERMISOS.dueno }
@@ -304,6 +366,7 @@
                 ...actual,
                 nombre,
                 rol: rolNuevo,
+                color: colorFinal,
                 pinHash,
                 activo: cambios.activo !== undefined ? Boolean(cambios.activo) : actual.activo,
                 permisos: construirPermisos(rolNuevo, permisosBase)
@@ -547,12 +610,42 @@
         validarSesionContraConfigActual();
     });
 
+    function obtenerPerfilVisualOperador(operadorId, nombreFallback = 'Cajero') {
+        const cfg = obtenerConfigEquipo();
+        const op = operadorId
+            ? cfg.operadores.find(o => String(o.id) === String(operadorId))
+            : null;
+        if (op) {
+            return {
+                verificado: true,
+                id: op.id,
+                nombre: op.nombre,
+                rol: op.rol,
+                color: op.color || PALETA_COLORES_AVATAR[0],
+                iniciales: obtenerInicialesOperador(op.nombre)
+            };
+        }
+        const nom = String(nombreFallback || 'Cajero').trim() || 'Cajero';
+        return {
+            verificado: false,
+            id: null,
+            nombre: nom,
+            rol: 'manual',
+            color: '#64748b',
+            iniciales: obtenerInicialesOperador(nom)
+        };
+    }
+
     window.CatAlogoEquipo = {
         STORAGE_KEY_EQUIPO,
         STORAGE_KEY_SESION,
         ID_DUENO,
         PLANTILLAS_PERMISOS,
         ETIQUETAS_ROL,
+        PALETA_COLORES_AVATAR,
+        normalizarClaveNombre,
+        obtenerInicialesOperador,
+        obtenerPerfilVisualOperador,
         calcularHashPin,
         validarFormatoPin,
         obtenerConfig: obtenerConfigEquipo,

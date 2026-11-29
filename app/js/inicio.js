@@ -187,7 +187,33 @@ function renderizarKpisYBotoneraInicio() {
         setTxt('ini-caja-timer', formatearDuracionTurnoIni(turnoActivo.fechaApertura));
         setTxt('ini-caja-turno-num', `Turno #${turnoActivo.numero}`);
         setTxt('ini-caja-fondo', `Fondo Inicial: ${formatearArsIni(turnoActivo.fondoInicial)}`);
-        setTxt('ini-caja-operador', turnoActivo.operadorApertura || turnoActivo.operador || turnoActivo.cajeroNombre || 'Cajero');
+        const opApId = turnoActivo.operadorAperturaId || turnoActivo.operadorId || null;
+        const opApNom = turnoActivo.operadorApertura || turnoActivo.operador || turnoActivo.cajeroNombre || 'Cajero';
+        const eq = window.CatAlogoEquipo;
+        const perfil = eq?.obtenerPerfilVisualOperador
+            ? eq.obtenerPerfilVisualOperador(opApId, opApNom)
+            : { verificado: false, nombre: opApNom, color: '#64748b', iniciales: opApNom.slice(0, 2).toUpperCase() };
+        const devTxt = turnoActivo.dispositivoApertura === 'app_android' ? '📱 App' : '💻 PC';
+        let esAjeno = false;
+        if (eq?.estaActivo?.()) {
+            const opAct = eq.obtenerOperadorActivo?.();
+            if (opAct) {
+                esAjeno = opApId
+                    ? String(opAct.id) !== String(opApId)
+                    : eq.normalizarClaveNombre(opAct.nombre) !== eq.normalizarClaveNombre(opApNom);
+            }
+        }
+        const elOpIni = document.getElementById('ini-caja-operador');
+        if (elOpIni) {
+            elOpIni.innerHTML = `
+                <span style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <span style="display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:999px; background:${perfil.color}; color:#fff; font-size:0.62rem; font-weight:800;">${escaparHtmlIni(perfil.iniciales)}</span>
+                    <span>${escaparHtmlIni(perfil.nombre)}</span>
+                    <span style="font-size:0.65rem; font-weight:700; padding:1px 6px; border-radius:999px; background:rgba(255,255,255,0.14); color:#e2e8f0;">${devTxt}</span>
+                    ${esAjeno ? '<span style="font-size:0.65rem; font-weight:800; padding:1px 6px; border-radius:999px; background:#f59e0b; color:#111827;">⚠️ Ajeno</span>' : ''}
+                </span>
+            `;
+        }
         if (btnCaja) btnCaja.textContent = '💵 Arqueo / Cerrar';
     } else {
         cajaCard?.classList.add('is-closed');
@@ -1134,4 +1160,13 @@ registrarAtajoGlobalF12Pos();
         reconectarBotonesPlantillaInicio();
     }
 })();
+
+if (!window._iniOperadorSyncBound) {
+    const refrescarIni = () => {
+        if (document.getElementById('inicio-module-root')) renderizarKpisYBotoneraInicio();
+    };
+    window.addEventListener('cat-alogo:operador-cambiado', refrescarIni);
+    window.addEventListener('cat-alogo:equipo-actualizado', refrescarIni);
+    window._iniOperadorSyncBound = true;
+}
 
