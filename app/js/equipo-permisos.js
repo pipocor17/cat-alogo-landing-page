@@ -4,10 +4,12 @@
    - Redirige automáticamente si el operador activo está en una vista prohibida
    - Oculta precios de costo y márgenes en Inventario y Corte X si !verCostos
    - Bloquea edición de Inventario si !editarInventario
+   - Bloquea/autocompleta Operador en Apertura (POS y Finanzas) + Último fondo + Turno por hora
    - Modal/prompt de autorización "al vuelo" con PIN de supervisor (sin cambiar usuario)
    ========================================================================== */
 (function () {
     const STYLE_ID = 'cat-equipo-permisos-styles';
+    const KEY_ULTIMO_FONDO_PC = 'cat_alogo_ultimo_fondo_pc_v1';
 
     function asegurarEstilosPermisos() {
         if (document.getElementById(STYLE_ID)) return;
@@ -62,6 +64,84 @@
         return true;
     }
 
+    function detectarTurnoSugeridoPc() {
+        const h = new Date().getHours();
+        if (h >= 5 && h < 13) return 'Caja #01 • Turno Mañana';
+        if (h >= 13 && h < 20) return 'Caja #01 • Turno Tarde';
+        return 'Caja #01 • Turno Noche';
+    }
+
+    function actualizarBotonUltimoFondoPc() {
+        const btn = document.getElementById('btn-pos-ap-ultimo-fondo');
+        const inp = document.getElementById('pos-ap-fondo');
+        if (!btn || !inp) return;
+
+        let val = null;
+        try {
+            const raw = localStorage.getItem(KEY_ULTIMO_FONDO_PC);
+            const num = raw !== null ? Number(raw) : null;
+            if (num !== null && !isNaN(num) && num > 0) val = num;
+        } catch { /* ignore */ }
+
+        if (val !== null) {
+            btn.style.display = 'inline-flex';
+            btn.textContent = `⚡ Último: $${val.toLocaleString('es-AR')}`;
+            if (!btn.dataset.ufBound) {
+                btn.addEventListener('click', () => {
+                    const saved = Number(localStorage.getItem(KEY_ULTIMO_FONDO_PC) || 0);
+                    if (saved > 0) {
+                        inp.value = saved;
+                        inp.focus();
+                    }
+                });
+                btn.dataset.ufBound = '1';
+            }
+        } else {
+            btn.style.display = 'none';
+        }
+    }
+
+    function sincronizarInputsAperturaCaja() {
+        const activos = ['pos-ap-operador', 'fin-apt-operador'];
+        const modoEquipo = Boolean(window.CatAlogoEquipo?.estaActivo());
+        const op = modoEquipo ? window.CatAlogoEquipo.obtenerOperadorActivo() : null;
+
+        activos.forEach(id => {
+            const inp = document.getElementById(id);
+            if (!inp) return;
+            if (modoEquipo) {
+                inp.value = op?.nombre || '';
+                inp.readOnly = true;
+                inp.style.backgroundColor = '#f1f5f9';
+                inp.style.color = '#334155';
+                inp.style.fontWeight = '700';
+                inp.style.cursor = 'not-allowed';
+                inp.title = 'Asignado automáticamente al operador activo. Para abrir caja con otro empleado, cambiá de operador arriba (Ctrl + L).';
+            } else {
+                inp.readOnly = false;
+                inp.style.backgroundColor = '';
+                inp.style.color = '';
+                inp.style.fontWeight = '';
+                inp.style.cursor = '';
+                inp.title = '';
+            }
+        });
+
+        actualizarBotonUltimoFondoPc();
+    }
+
+    function prepararModalAperturaAlAbrir() {
+        sincronizarInputsAperturaCaja();
+        const selTurno = document.getElementById('pos-ap-turno');
+        if (selTurno && !selTurno.dataset.horaAplicada) {
+            const sugerido = detectarTurnoSugeridoPc();
+            if (Array.from(selTurno.options).some(o => o.value === sugerido)) {
+                selTurno.value = sugerido;
+            }
+            selTurno.dataset.horaAplicada = '1';
+        }
+    }
+
     function aplicarPermisosEnInterfaz() {
         if (!window.CatAlogoEquipo) return;
         asegurarEstilosPermisos();
@@ -76,7 +156,6 @@
         document.body.classList.toggle('eq-hide-costos', activo && !eq.tienePermiso('verCostos'));
         document.body.classList.toggle('eq-no-edit-inv', activo && !eq.tienePermiso('editarInventario'));
 
-        // 1. Mostrar u ocultar enlaces del menú lateral según permisos
         const mapaVistas = [
             { vista: 'finanzas', perm: 'verFinanzas' },
             { vista: 'cat-web', perm: 'operarCatWeb' },
@@ -91,7 +170,6 @@
             li.style.display = permitido ? '' : 'none';
         });
 
-        // 2. Si el operador actual está parado en una vista ahora prohibida, redirigir a POS
         const vistaActual = obtenerVistaActual();
         if (activo && !vistaPermitidaParaOperador(vistaActual)) {
             const destino = document.querySelector('.sidebar-nav .nav-link[data-vista="pos"]')
@@ -99,7 +177,6 @@
             if (destino) destino.click();
         }
 
-        // 3. Ocultar precios de costo en inputs del modal de producto si !verCostos
         if (activo && !eq.tienePermiso('verCostos')) {
             ['prod-precio-costo', 'inp-precio-costo', 'modal-prod-costo'].forEach(id => {
                 const el = document.getElementById(id);
@@ -107,6 +184,8 @@
                 if (wrap) wrap.style.display = 'none';
             });
         }
+
+        sincronizarInputsAperturaCaja();
     }
 
     /* --- AUTORIZACIÓN "AL VUELO" CON PIN DE SUPERVISOR (SIN CAMBIAR USUARIO) --- */
@@ -139,6 +218,35 @@
             e.preventDefault();
             e.stopPropagation();
             alert('🔒 Tu perfil actual no tiene permiso para acceder a esta sección.');
+        }
+    }, true);
+
+    // Preparar campos de apertura al abrir los modales de POS o Finanzas
+    document.addEventListener('click', (e) => {
+        if (e.target.closest('#pos-module-root') || e.target.closest('#btn-fin-abrir-turno-card')) {
+            setTimeout(prepararModalAperturaAlAbrir, 0);
+            setTimeout(prepararModalAperturaAlAbrir, 60);
+        }
+    });
+
+    document.addEventListener('focusin', (e) => {
+        if (e.target?.id === 'pos-ap-operador' || e.target?.id === 'fin-apt-operador') {
+            sincronizarInputsAperturaCaja();
+        }
+    });
+
+    // Recordar último fondo inicial > 0 al abrir turno en POS o Finanzas
+    document.addEventListener('submit', (e) => {
+        if (e.target?.id === 'form-pos-apertura') {
+            const val = parseFloat(document.getElementById('pos-ap-fondo')?.value);
+            if (!isNaN(val) && val > 0) {
+                try { localStorage.setItem(KEY_ULTIMO_FONDO_PC, String(val)); } catch { /* ignore */ }
+            }
+        } else if (e.target?.id === 'form-fin-abrir-turno') {
+            const val = parseFloat(document.getElementById('fin-apt-fondo')?.value);
+            if (!isNaN(val) && val > 0) {
+                try { localStorage.setItem(KEY_ULTIMO_FONDO_PC, String(val)); } catch { /* ignore */ }
+            }
         }
     }, true);
 

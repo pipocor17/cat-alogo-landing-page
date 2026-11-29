@@ -196,12 +196,17 @@ function obtenerRangoTemporalFinanzas() {
         const inicioTs = new Date(turnoObj.fechaApertura).getTime() || 0;
         const finTs = turnoObj.fechaCierre ? new Date(turnoObj.fechaCierre).getTime() : Date.now() + 60000;
         const estTag = esTurnoAbiertoFin(turnoObj) ? 'Activo' : 'Cerrado';
+        const opAp = turnoObj.operadorApertura || turnoObj.operador || turnoObj.cajeroNombre || 'Cajero';
+        const opCi = !esTurnoAbiertoFin(turnoObj) && turnoObj.operadorCierre ? turnoObj.operadorCierre : null;
+        const opResumen = opCi && opCi.toLowerCase() !== opAp.toLowerCase()
+            ? `Ap: ${opAp} → Ci: ${opCi}`
+            : opAp;
         return {
             modo: 'turno',
             turno: turnoObj,
             inicioTs,
             finTs,
-            etiqueta: `Turno #${turnoObj.numero} (${turnoObj.operador || turnoObj.cajeroNombre || 'Cajero'} • ${estTag})`
+            etiqueta: `Turno #${turnoObj.numero} (${opResumen} • ${estTag})`
         };
     }
 
@@ -1748,6 +1753,18 @@ async function cerrarTurnoDesdeFinanzas() {
         return;
     }
 
+    let opCierre = window.CatAlogoEquipo?.estaActivo() ? window.CatAlogoEquipo.obtenerOperadorActivo() : null;
+    if (window.CatAlogoEquipo?.estaActivo()) {
+        const checkCierre = window.CatAlogoEquipo.puedeCerrarTurno(datos.turno);
+        if (!checkCierre.permitido) {
+            const intentarSup = confirm(`🔒 ${checkCierre.motivo}\n\n¿Querés autorizar el cierre con el PIN del Dueño?`);
+            if (!intentarSup) return;
+            const authSup = await window.CatAlogoEquipoPermisos?.solicitarPinSupervisor('cerrar una caja abierta por otro operador', false);
+            if (!authSup?.ok) return;
+            opCierre = authSup.operador;
+        }
+    }
+
     const contado = Math.max(0, parseFloat(document.getElementById('fin-arq-conteo-inp')?.value) || 0);
     const diff = Math.round((contado - datos.teorico) * 100) / 100;
 
@@ -1787,6 +1804,8 @@ async function cerrarTurnoDesdeFinanzas() {
     tObj.abierto = false;
     tObj.fechaCierre = ahoraIso;
     tObj.dispositivoCierre = 'web_pc';
+    tObj.operadorCierre = opCierre?.nombre || tObj.operador || tObj.cajeroNombre || 'Cajero';
+    tObj.operadorCierreId = opCierre?.id || null;
     tObj.ultimoArqueo = arqueoRegistro;
     tObj.arqueoFinal = arqueoRegistro;
     tObj.contadoReal = contado;
@@ -2037,15 +2056,25 @@ function inicializarEventosFinanzas() {
     document.getElementById('btn-cancelar-modal-fin-apt')?.addEventListener('click', cerrarApt);
     document.getElementById('form-fin-abrir-turno')?.addEventListener('submit', (e) => {
         e.preventDefault();
+        if (window.CatAlogoEquipo?.estaActivo() && !window.CatAlogoEquipo.tienePermiso('abrirCerrarCaja')) {
+            alert('🔒 Tu perfil no tiene permiso para abrir caja.');
+            return;
+        }
+        const opActivo = window.CatAlogoEquipo?.estaActivo() ? window.CatAlogoEquipo.obtenerOperadorActivo() : null;
         const turnos = leerArrayLocalFin('cat_alogo_pos_turnos_v1');
         const numero = 101 + turnos.length;
-        const operador = document.getElementById('fin-apt-operador')?.value.trim() || 'Cajero';
+        const operador = opActivo?.nombre || document.getElementById('fin-apt-operador')?.value.trim() || 'Cajero';
         turnos.unshift({
             id: 'turno-' + Date.now(),
             numero,
             nombre: document.getElementById('fin-apt-nombre')?.value || 'Caja #01 • Turno Mañana',
             operador,
             cajeroNombre: operador,
+            operadorId: opActivo?.id || null,
+            operadorApertura: operador,
+            operadorAperturaId: opActivo?.id || null,
+            operadorCierre: null,
+            operadorCierreId: null,
             fondoInicial: Math.max(0, parseFloat(document.getElementById('fin-apt-fondo')?.value) || 0),
             fechaApertura: new Date().toISOString(),
             fechaCierre: null,
@@ -3806,13 +3835,17 @@ renderizarSelectorTurnosFinanzas = function () {
 
     let html = '';
     if (activo) {
-        html += `<option value="activo">🟢 Turno Actual #${activo.numero} (${escaparHtmlFin(activo.operador || activo.cajeroNombre || 'Cajero')})</option>`;
+        const opAct = activo.operadorApertura || activo.operador || activo.cajeroNombre || 'Cajero';
+        html += `<option value="activo">🟢 Turno Actual #${activo.numero} (${escaparHtmlFin(opAct)})</option>`;
     }
 
     cerradosVisibles.forEach(t => {
         const f = new Date(t.fechaApertura).toLocaleDateString('es-AR');
         const ico = t.bloqueado ? '🔒' : '✅';
-        html += `<option value="${escaparHtmlFin(t.id)}">${ico} Turno #${t.numero} • ${f} (${escaparHtmlFin(t.operador || t.cajeroNombre || 'Cajero')})</option>`;
+        const opAp = t.operadorApertura || t.operador || t.cajeroNombre || 'Cajero';
+        const opCi = t.operadorCierre || opAp;
+        const opLbl = opCi.toLowerCase() !== opAp.toLowerCase() ? `${opAp} → ${opCi}` : opAp;
+        html += `<option value="${escaparHtmlFin(t.id)}">${ico} Turno #${t.numero} • ${f} (${escaparHtmlFin(opLbl)})</option>`;
     });
 
     const selId = window.finanzasState.turnoSeleccionadoId;
@@ -3909,10 +3942,18 @@ function renderizarListaGestorTurnosFin() {
         if (bloqueado) badges.push('<span class="fin-est-pill est-fiado">🔒 CANDADO</span>');
         if (archivado) badges.push('<span class="fin-est-pill est-parcial">📦 ARCHIVADO</span>');
 
+        const opAp = t.operadorApertura || t.operador || t.cajeroNombre || 'Cajero';
+        const opCi = !esAbierto ? (t.operadorCierre || opAp) : null;
+        const cierreDistinto = Boolean(opCi && opCi.toLowerCase() !== opAp.toLowerCase());
+        const trazaHtml = esAbierto
+            ? `🔓 Apertura: <strong>${escaparHtmlFin(opAp)}</strong>`
+            : `🔓 Apertura: <strong>${escaparHtmlFin(opAp)}</strong> • <span style="${cierreDistinto ? 'color:#b45309; font-weight:700;' : ''}">🔒 Cierre: <strong>${escaparHtmlFin(opCi)}</strong></span>`;
+
         return `
             <div class="fin-gt-row ${esAbierto ? 'is-open' : (bloqueado ? 'is-locked' : '')}" data-turno-id="${escaparHtmlFin(t.id)}">
                 <div class="fin-gt-info">
-                    <strong>Turno #${t.numero} • ${escaparHtmlFin(t.operador || 'Cajero')} ${badges.join(' ')}</strong>
+                    <strong>Turno #${t.numero} • ${escaparHtmlFin(t.nombre || 'Caja')} ${badges.join(' ')}</strong>
+                    <small>${trazaHtml}</small>
                     <small>${fAp} • ${ventasT.length} tickets • Ventas: <strong>${formatearArsFin(totT)}</strong> • Fondo: ${formatearArsFin(t.fondoInicial)}</small>
                 </div>
                 <div class="fin-gt-actions">

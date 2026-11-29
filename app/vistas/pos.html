@@ -408,6 +408,7 @@
                 <select id="pos-ap-turno" class="pos-input">
                     <option value="Caja #01 • Turno Mañana">Caja #01 • Turno Mañana</option>
                     <option value="Caja #01 • Turno Tarde">Caja #01 • Turno Tarde</option>
+                    <option value="Caja #01 • Turno Noche">Caja #01 • Turno Noche</option>
                     <option value="Caja #01 • Turno Completo">Caja #01 • Turno Completo</option>
                     <option value="Caja #02 • Auxiliar">Caja #02 • Auxiliar</option>
                 </select>
@@ -419,7 +420,10 @@
             </div>
 
             <div class="pos-field">
-                <label for="pos-ap-fondo">Fondo Inicial en Gaveta ($ ARS) *</label>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <label for="pos-ap-fondo" style="margin:0;">Fondo Inicial en Gaveta ($ ARS) *</label>
+                    <button type="button" id="btn-pos-ap-ultimo-fondo" style="display:none; border:1px solid #a7f3d0; background:#ecfdf5; color:#047857; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:999px; cursor:pointer;"></button>
+                </div>
                 <input type="number" id="pos-ap-fondo" class="pos-input" min="0" step="100" value="20000" required>
             </div>
 
