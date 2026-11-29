@@ -218,15 +218,51 @@
         return { ok: true, operador: res.operador };
     }
 
-    // Interceptar clics en menú lateral por si alguien intenta forzar una vista bloqueada
+    // Interceptar clics en menú lateral y accesos directos bloqueados por rol
     document.addEventListener('click', (e) => {
+        const eq = window.CatAlogoEquipo;
+        if (!eq?.estaActivo()) return;
+
         const link = e.target.closest('.sidebar-nav .nav-link[data-vista]');
-        if (!link) return;
-        const vista = link.getAttribute('data-vista');
-        if (!vistaPermitidaParaOperador(vista)) {
-            e.preventDefault();
-            e.stopPropagation();
-            alert('🔒 Tu perfil actual no tiene permiso para acceder a esta sección.');
+        if (link) {
+            const vista = link.getAttribute('data-vista');
+            if (!vistaPermitidaParaOperador(vista)) {
+                e.preventDefault();
+                e.stopPropagation();
+                alert('🔒 Tu perfil actual no tiene permiso para acceder a esta sección.');
+            }
+            return;
+        }
+
+        // Bloquear creación/edición de productos (incluye Botonera de Inicio, ojito y clics automáticos)
+        if (!eq.tienePermiso('editarInventario')) {
+            if (e.target.closest('#tile-ini-nuevo-prod, #btn-nuevo-producto, #btn-abrir-importador, .btn-editar-prod, .btn-eliminar-prod, .ini-vis-toggle')) {
+                e.preventDefault();
+                e.stopPropagation();
+                alert('🔒 Tu perfil actual no tiene permiso para crear o editar productos.');
+                return;
+            }
+        }
+
+        // Bloquear edición de Dólar y Resumen Diario si no tiene permiso de Finanzas
+        if (!eq.tienePermiso('verFinanzas')) {
+            if (e.target.closest('#tile-ini-dolar, #btn-ini-resumen-diario')) {
+                e.preventDefault();
+                e.stopPropagation();
+                alert('🔒 Tu perfil actual no tiene permiso para acceder a funciones financieras.');
+                return;
+            }
+        }
+
+        // Bloquear descarga/restauración de Bóveda desde Inicio si no es Dueño
+        const op = eq.obtenerOperadorActivo();
+        if (!op || op.rol !== 'dueno') {
+            if (e.target.closest('#btn-ini-descargar-catbak, #btn-ini-ir-restaurar')) {
+                e.preventDefault();
+                e.stopPropagation();
+                alert('🔒 Solo el Dueño puede exportar o restaurar la Bóveda Local.');
+                return;
+            }
         }
     }, true);
 
