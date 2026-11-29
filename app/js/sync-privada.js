@@ -34,7 +34,8 @@
         cat_alogo_categorias_v1:  { docId: 'categorias' },
         cat_alogo_sistema_cfg_v1: { docId: 'sistema' },
         cat_alogo_medios_pago_v1: { docId: 'medios_pago' },
-        cat_alogo_ticket_cfg_v1:  { docId: 'tickets' }
+        cat_alogo_ticket_cfg_v1:  { docId: 'tickets' },
+        cat_alogo_equipo_v1:      { docId: 'equipo' }
     };
 
     const state = {
@@ -1703,11 +1704,13 @@
                 if (document.getElementById('inicio-module-root') && typeof window.renderizarTodoInicio === 'function') {
                     window.renderizarTodoInicio();
                 }
-                if (storageKey === 'cat_alogo_cuentas_pagar_v1' && document.getElementById('clientes-module-root') && typeof window.renderizarTodoClientes === 'function') {
+            if (storageKey === 'cat_alogo_cuentas_pagar_v1' && document.getElementById('clientes-module-root') && typeof window.renderizarTodoClientes === 'function') {
                     window.renderizarTodoClientes();
                 }
+            } else if (storageKey === 'cat_alogo_equipo_v1') {
+                window.dispatchEvent(new CustomEvent('cat-alogo:equipo-actualizado', { detail: dataObj }));
             }
-        } finally {
+            } finally {
             state.aplicandoDesdeNube = false;
         }
     }
@@ -1745,8 +1748,24 @@
                 state.ultimoError = `${meta.subcol}: ${err?.message || 'Error listener'}`;
                 actualizarTarjetaSyncEnAjustes();
             });
+
             state.unsubs.push(unsub);
         });
+
+        // Listener en tiempo real para Modo Equipo (cambios de PIN o pausas desde la App del Dueño)
+        const unsubEquipo = userDoc.collection('config').doc('equipo').onSnapshot((snap) => {
+            if (!snap.exists || snap.metadata.hasPendingWrites) return;
+            const data = snap.data();
+            if (!data) return;
+            if (data.deviceId && data.deviceId === getPcDeviceId()) return;
+            escribirLocalSilencioso('cat_alogo_equipo_v1', data);
+            state.ultimaSync = new Date().toISOString();
+            guardarConfigSync({ ultimaSync: state.ultimaSync });
+            actualizarTarjetaSyncEnAjustes();
+        }, (err) => {
+            console.warn('Error en listener de config/equipo:', err);
+        });
+        state.unsubs.push(unsubEquipo);
 
         state.conectado = true;
         actualizarTarjetaSyncEnAjustes();
@@ -1844,6 +1863,15 @@
                     fusionarDocRemotoEnLocal(storageKey, meta, doc.id, doc.data(), true);
                     recibidos++;
                 });
+            }
+
+            const eqSnap = await userDoc.collection('config').doc('equipo').get();
+            if (eqSnap.exists) {
+                const eqData = eqSnap.data();
+                if (eqData && !(eqData.deviceId && eqData.deviceId === getPcDeviceId())) {
+                    escribirLocalSilencioso('cat_alogo_equipo_v1', eqData);
+                    recibidos++;
+                }
             }
 
             if (!state.conectado && obtenerConfigSync().autoSync) {
@@ -1997,6 +2025,12 @@
                     fusionarDocRemotoEnLocal(storageKey, meta, doc.id, doc.data(), false);
                     recibidos++;
                 });
+            }
+
+            const eqSnapBajar = await userDoc.collection('config').doc('equipo').get();
+            if (eqSnapBajar.exists && eqSnapBajar.data()) {
+                escribirLocalSilencioso('cat_alogo_equipo_v1', eqSnapBajar.data());
+                recibidos++;
             }
 
             state.ultimaSync = new Date().toISOString();
