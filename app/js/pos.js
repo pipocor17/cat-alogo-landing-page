@@ -1040,30 +1040,71 @@ function renderizarTicketActivoPos(autoSincronizarMonto1 = false) {
     actualizarCobroMixtoPos(autoSincronizarMonto1);
 }
 
+function rebalancearPagoDivididoPos(origen = 'm1') {
+    const st = window.posState;
+    if (!st.pagoDividido || st.carrito.length === 0) return;
+
+    if (origen === 'm2') {
+        const m2Val = Math.max(0, Number(st.m2Monto) || 0);
+        const { baseNeta } = calcularTotalesTicketPos();
+        st.m1Monto = Math.round(Math.max(0, baseNeta - m2Val) * 100) / 100;
+
+        // Converge en 4 pasos para absorber recargos/descuentos de cualquier medio
+        for (let i = 0; i < 4; i++) {
+            const { total } = calcularTotalesTicketPos();
+            const nuevoM1 = Math.round(Math.max(0, total - m2Val) * 100) / 100;
+            if (Math.abs(nuevoM1 - st.m1Monto) < 0.01) break;
+            st.m1Monto = nuevoM1;
+        }
+        const inpM1 = document.getElementById('pos-m1-monto');
+        if (inpM1 && document.activeElement !== inpM1) inpM1.value = st.m1Monto;
+    } else {
+        const { total } = calcularTotalesTicketPos();
+        st.m2Monto = Math.round(Math.max(0, total - (Number(st.m1Monto) || 0)) * 100) / 100;
+        const inpM2 = document.getElementById('pos-m2-monto');
+        if (inpM2 && document.activeElement !== inpM2) inpM2.value = st.m2Monto;
+    }
+}
+
 function actualizarCobroMixtoPos(autoSincronizarMonto1 = false) {
     const st = window.posState;
-    const { subtotal, descPct, descMonto, recargoPct, recargoMonto, total } = calcularTotalesTicketPos();
-
-    if (autoSincronizarMonto1 && !st.pagoDividido) {
-        st.m1Monto = total;
-        st.m1PagaCon = total;
-        st.m2Monto = 0;
-        const inpM1 = document.getElementById('pos-m1-monto');
-        const inpP1 = document.getElementById('pos-m1-paga-con');
-        if (inpM1) inpM1.value = total;
-        if (inpP1) inpP1.value = total;
-    }
 
     if (st.carrito.length === 0) {
         st.m1Monto = 0;
         st.m1PagaCon = 0;
         st.m2Monto = 0;
         st.m2PagaCon = 0;
-        const setZero = (id) => { const el = document.getElementById(id); if (el) el.value = 0; };
-        setZero('pos-m1-monto');
-        setZero('pos-m1-paga-con');
-        setZero('pos-m2-monto');
-        setZero('pos-m2-paga-con');
+        const inpM1 = document.getElementById('pos-m1-monto');
+        const inpP1 = document.getElementById('pos-m1-paga-con');
+        const inpM2 = document.getElementById('pos-m2-monto');
+        const inpP2 = document.getElementById('pos-m2-paga-con');
+        if (inpM1) inpM1.value = 0;
+        if (inpP1) inpP1.value = '';
+        if (inpM2) inpM2.value = 0;
+        if (inpP2) inpP2.value = '';
+    } else if (autoSincronizarMonto1) {
+        if (!st.pagoDividido) {
+            const { total: totInicial } = calcularTotalesTicketPos();
+            st.m1Monto = totInicial;
+            st.m2Monto = 0;
+            const inpM1 = document.getElementById('pos-m1-monto');
+            if (inpM1) inpM1.value = totInicial;
+        } else {
+            rebalancearPagoDivididoPos('m1');
+        }
+    }
+
+    const { subtotal, descPct, descMonto, recargoPct, recargoMonto, total } = calcularTotalesTicketPos();
+
+    // Modo 1 solo medio: atenuar Monto a Imputar y ocultar "Totalizar Aquí"
+    const inpM1El = document.getElementById('pos-m1-monto');
+    const btnM1Tot = document.getElementById('btn-pos-m1-total');
+    if (inpM1El) {
+        inpM1El.readOnly = !st.pagoDividido;
+        inpM1El.classList.toggle('is-locked-single', !st.pagoDividido);
+    }
+    if (btnM1Tot) {
+        btnM1Tot.style.display = st.pagoDividido ? 'inline-block' : 'none';
     }
 
     const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
@@ -1090,15 +1131,32 @@ function actualizarCobroMixtoPos(autoSincronizarMonto1 = false) {
     toggleEl('pos-m2-cred-wrap', st.m2Tipo === 'Tarjeta Crédito');
     toggleEl('pos-m2-ref-wrap', st.m2Tipo !== 'Efectivo' && st.m2Tipo !== 'Tarjeta Crédito');
 
+    const actualizarBarraVuelto = (barId, lblId, valId, monto, pagaCon) => {
+        const bar = document.getElementById(barId);
+        const lbl = document.getElementById(lblId);
+        const val = document.getElementById(valId);
+        if (!bar || !val) return;
+
+        if (pagaCon > 0 && pagaCon < monto) {
+            const falta = Math.round((monto - pagaCon) * 100) / 100;
+            bar.classList.add('is-short');
+            if (lbl) lbl.textContent = '⚠️ Falta efectivo:';
+            val.textContent = formatearMonedaPos(falta);
+        } else {
+            const vuelto = pagaCon > 0 ? Math.round(Math.max(0, pagaCon - monto) * 100) / 100 : 0;
+            bar.classList.remove('is-short');
+            if (lbl) lbl.textContent = 'Vuelto en Efectivo:';
+            val.textContent = pagaCon === 0 && monto > 0 ? '$0 (Exacto)' : formatearMonedaPos(vuelto);
+        }
+    };
+
     const m1Monto = Math.max(0, Number(st.m1Monto) || 0);
     const m1PagaCon = Math.max(0, Number(st.m1PagaCon) || 0);
-    const vuelto1 = st.m1Tipo === 'Efectivo' ? Math.round(Math.max(0, m1PagaCon - m1Monto) * 100) / 100 : 0;
-    setTxt('pos-m1-vuelto-val', formatearMonedaPos(vuelto1));
+    actualizarBarraVuelto('pos-m1-vuelto-bar', 'pos-m1-vuelto-lbl', 'pos-m1-vuelto-val', m1Monto, m1PagaCon);
 
     const m2Monto = st.pagoDividido ? Math.max(0, Number(st.m2Monto) || 0) : 0;
     const m2PagaCon = Math.max(0, Number(st.m2PagaCon) || 0);
-    const vuelto2 = (st.pagoDividido && st.m2Tipo === 'Efectivo') ? Math.round(Math.max(0, m2PagaCon - m2Monto) * 100) / 100 : 0;
-    setTxt('pos-m2-vuelto-val', formatearMonedaPos(vuelto2));
+    actualizarBarraVuelto('pos-m2-vuelto-bar', 'pos-m2-vuelto-lbl', 'pos-m2-vuelto-val', m2Monto, m2PagaCon);
 
     const cubierto = Math.round((m1Monto + m2Monto) * 100) / 100;
     const diferencia = Math.round((total - cubierto) * 100) / 100;
@@ -1149,6 +1207,17 @@ function confirmarVentaPos() {
 
     if (Math.abs(total - cubierto) > 0.05) {
         alert(`El cobro no está cuadrado. Total: ${formatearMonedaPos(total)} • Cubierto: ${formatearMonedaPos(cubierto)}.`);
+        return;
+    }
+
+    if (st.m1Tipo === 'Efectivo' && st.m1PagaCon > 0 && st.m1PagaCon < m1Monto) {
+        alert(`El efectivo ingresado en "Paga Con" (${formatearMonedaPos(st.m1PagaCon)}) es menor al monto a cobrar (${formatearMonedaPos(m1Monto)}). Dejá el campo vacío si paga exacto.`);
+        document.getElementById('pos-m1-paga-con')?.focus();
+        return;
+    }
+    if (st.pagoDividido && st.m2Tipo === 'Efectivo' && st.m2PagaCon > 0 && st.m2PagaCon < m2Monto) {
+        alert(`El efectivo ingresado en "Paga Con" del 2° medio (${formatearMonedaPos(st.m2PagaCon)}) es menor al monto a cobrar (${formatearMonedaPos(m2Monto)}). Dejá el campo vacío si paga exacto.`);
+        document.getElementById('pos-m2-paga-con')?.focus();
         return;
     }
 
@@ -2731,10 +2800,17 @@ function inicializarEventosPos() {
         actualizarCobroMixtoPos(!window.posState.pagoDividido);
     });
 
+    // Auto-selección al hacer foco en inputs numéricos de cobro
+    ['pos-m1-monto', 'pos-m1-paga-con', 'pos-m2-monto', 'pos-m2-paga-con', 'pos-m1-recargo-pct', 'pos-m2-recargo-pct'].forEach(id => {
+        document.getElementById(id)?.addEventListener('focus', (e) => {
+            if (!e.target.readOnly) e.target.select();
+        });
+    });
+
     document.getElementById('pos-m1-tipo')?.addEventListener('change', (e) => {
         if (e.target.value === 'Cuenta Corriente' && !window.posState.clienteId) abrirSelectorClientePos();
         window.posState.m1Tipo = e.target.value;
-        actualizarCobroMixtoPos(!window.posState.pagoDividido);
+        actualizarCobroMixtoPos(true);
     });
 
     document.getElementById('btn-pos-m1-total')?.addEventListener('click', () => {
@@ -2746,10 +2822,8 @@ function inicializarEventosPos() {
 
     document.getElementById('pos-m1-monto')?.addEventListener('input', (e) => {
         window.posState.m1Monto = Math.max(0, parseFloat(e.target.value) || 0);
-        if (window.posState.m1Tipo === 'Efectivo' && (Number(window.posState.m1PagaCon) || 0) < window.posState.m1Monto) {
-            window.posState.m1PagaCon = window.posState.m1Monto;
-            const inpP = document.getElementById('pos-m1-paga-con');
-            if (inpP) inpP.value = window.posState.m1Monto;
+        if (window.posState.pagoDividido) {
+            rebalancearPagoDivididoPos('m1');
         }
         actualizarCobroMixtoPos(false);
     });
@@ -2761,21 +2835,25 @@ function inicializarEventosPos() {
 
     document.getElementById('pos-m1-recargo-pct')?.addEventListener('input', (e) => {
         window.posState.m1RecargoPct = Math.max(0, parseFloat(e.target.value) || 0);
-        actualizarCobroMixtoPos(!window.posState.pagoDividido);
+        actualizarCobroMixtoPos(true);
     });
 
     document.getElementById('pos-chk-pago-dividido')?.addEventListener('change', (e) => {
         window.posState.pagoDividido = e.target.checked;
         if (e.target.checked) {
-            const { total } = calcularTotalesTicketPos();
-            const mitad = Math.round((total / 2) * 100) / 100;
-            window.posState.m1Monto = mitad;
-            window.posState.m1PagaCon = mitad;
-            window.posState.m2Monto = Math.round((total - mitad) * 100) / 100;
-            document.getElementById('pos-m1-monto').value = window.posState.m1Monto;
-            document.getElementById('pos-m1-paga-con').value = window.posState.m1PagaCon;
-            document.getElementById('pos-m2-monto').value = window.posState.m2Monto;
+            window.posState.m1Monto = 0;
+            window.posState.m1PagaCon = 0;
+            window.posState.m2PagaCon = 0;
+            const inpM1 = document.getElementById('pos-m1-monto');
+            const inpP1 = document.getElementById('pos-m1-paga-con');
+            const inpP2 = document.getElementById('pos-m2-paga-con');
+            if (inpM1) { inpM1.readOnly = false; inpM1.value = 0; }
+            if (inpP1) inpP1.value = '';
+            if (inpP2) inpP2.value = '';
+
+            rebalancearPagoDivididoPos('m1');
             actualizarCobroMixtoPos(false);
+            if (inpM1) { inpM1.focus(); inpM1.select(); }
         } else {
             actualizarCobroMixtoPos(true);
         }
@@ -2784,21 +2862,31 @@ function inicializarEventosPos() {
     document.getElementById('pos-m2-tipo')?.addEventListener('change', (e) => {
         if (e.target.value === 'Cuenta Corriente' && !window.posState.clienteId) abrirSelectorClientePos();
         window.posState.m2Tipo = e.target.value;
+        rebalancearPagoDivididoPos('m1');
+        actualizarCobroMixtoPos(false);
+    });
+
+    document.getElementById('btn-pos-m2-mitad')?.addEventListener('click', () => {
+        if (!window.posState.pagoDividido) return;
+        const { baseNeta } = calcularTotalesTicketPos();
+        const mitad = Math.round((baseNeta / 2) * 100) / 100;
+        window.posState.m1Monto = mitad;
+        const inpM1 = document.getElementById('pos-m1-monto');
+        if (inpM1) inpM1.value = mitad;
+        rebalancearPagoDivididoPos('m1');
         actualizarCobroMixtoPos(false);
     });
 
     document.getElementById('btn-pos-m2-resto')?.addEventListener('click', () => {
-        const { total } = calcularTotalesTicketPos();
-        const resto = Math.round(Math.max(0, total - (Number(window.posState.m1Monto) || 0)) * 100) / 100;
-        window.posState.m2Monto = resto;
-        window.posState.m2PagaCon = resto;
-        document.getElementById('pos-m2-monto').value = resto;
-        document.getElementById('pos-m2-paga-con').value = resto;
+        rebalancearPagoDivididoPos('m1');
         actualizarCobroMixtoPos(false);
     });
 
     document.getElementById('pos-m2-monto')?.addEventListener('input', (e) => {
         window.posState.m2Monto = Math.max(0, parseFloat(e.target.value) || 0);
+        if (window.posState.pagoDividido) {
+            rebalancearPagoDivididoPos('m2');
+        }
         actualizarCobroMixtoPos(false);
     });
 
@@ -2809,10 +2897,7 @@ function inicializarEventosPos() {
 
     document.getElementById('pos-m2-recargo-pct')?.addEventListener('input', (e) => {
         window.posState.m2RecargoPct = Math.max(0, parseFloat(e.target.value) || 0);
-        const { total } = calcularTotalesTicketPos();
-        const resto = Math.round(Math.max(0, total - (Number(window.posState.m1Monto) || 0)) * 100) / 100;
-        window.posState.m2Monto = resto;
-        document.getElementById('pos-m2-monto').value = resto;
+        rebalancearPagoDivididoPos('m1');
         actualizarCobroMixtoPos(false);
     });
 
@@ -3358,7 +3443,7 @@ inicializarPos = function () {
         chkAuto.checked = window.posState.aplicarReglaAuto !== false;
         chkAuto.addEventListener('change', (e) => {
             window.posState.aplicarReglaAuto = e.target.checked;
-            actualizarCobroMixtoPos(!window.posState.pagoDividido);
+            actualizarCobroMixtoPos(true);
         });
         chkAuto.dataset.mpBound = '1';
     }
@@ -3387,7 +3472,7 @@ if (!window._posMpSyncListener) {
     window.addEventListener('cat-alogo:medios-pago-actualizados', () => {
         if (!document.getElementById('pos-module-root')) return;
         poblarSelectoresMediosPagoPos();
-        actualizarCobroMixtoPos(!window.posState.pagoDividido);
+        actualizarCobroMixtoPos(true);
     });
     window._posMpSyncListener = true;
 }

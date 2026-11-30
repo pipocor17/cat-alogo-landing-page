@@ -2710,3 +2710,51 @@
     text-align: center;
 }
 
+/* ==========================================================================
+   MEJORAS UX COBRO POS: PAGA CON RESALTADO, MONTO ATENUADO Y ALERTA FALTANTE
+   ========================================================================== */
+.pos-metodo-top-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+}
+
+.pos-input-sm.is-locked-single {
+    background: #f1f5f9;
+    border-color: #e2e8f0;
+    color: #64748b;
+    cursor: default;
+}
+
+.pos-field-paga-con label {
+    color: #047857 !important;
+    font-weight: 800 !important;
+}
+
+.pos-input-paga-con {
+    background: #ecfdf5 !important;
+    border: 1.5px solid #10b981 !important;
+    color: #064e3b !important;
+    font-size: 0.88rem !important;
+    font-weight: 800 !important;
+    transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.pos-input-paga-con::placeholder {
+    color: #6ee7b7;
+    font-weight: 600;
+}
+
+.pos-input-paga-con:focus {
+    outline: none;
+    border-color: #047857 !important;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+    background: #ffffff !important;
+}
+
+.pos-vuelto-bar.is-short {
+    background: #fffbeb;
+    border-color: #f59e0b;
+    color: #b45309;
+}
+
