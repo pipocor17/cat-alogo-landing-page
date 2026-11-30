@@ -450,6 +450,8 @@ function calcularMetricasFinanzasPeriodo() {
     let gastosOpexPuros = 0;
     let impuestosTasas = 0;
     let cantGastosOpex = 0;
+    let cantOpexOperativo = 0;
+    let cantImpuestos = 0;
 
     todosMovsFin.forEach(m => {
         if (!enRango(m.fecha)) return;
@@ -471,8 +473,10 @@ function calcularMetricasFinanzasPeriodo() {
             const catLower = String(m.categoria || '').toLowerCase();
             if (catLower.includes('impuesto') || catLower.includes('tasa') || catLower.includes('monotributo')) {
                 impuestosTasas += monto;
+                cantImpuestos++;
             } else {
                 gastosOpexPuros += monto;
+                cantOpexOperativo++;
             }
             cantGastosOpex++;
             sumarOpexCat(m.categoria || 'Otros Gastos Operativos', monto);
@@ -497,6 +501,7 @@ function calcularMetricasFinanzasPeriodo() {
             if (String(r.tipo || '').toLowerCase().includes('gasto')) {
                 gastosCajaPos += monto;
                 cantGastosOpex++;
+                cantOpexOperativo++;
                 sumarOpexCat('Gastos Menores de Caja POS', monto);
                 gastosSerie.push({ fecha: r.fecha, monto });
             } else {
@@ -577,8 +582,36 @@ function calcularMetricasFinanzasPeriodo() {
         .sort((a, b) => b.monto - a.monto);
 
     const duracionMs = Math.max(86400000, rango.finTs - rango.inicioTs);
-    const diasPeriodo = Math.max(1, Math.round(duracionMs / 86400000));
-    const proyeccionMensual = Math.round((ventasNetas / diasPeriodo) * 30 * 100) / 100;
+
+    // Proyección mensual y OPEX mensual reales sobre el mes calendario en curso
+    const hoyRef = new Date();
+    const anioAct = hoyRef.getFullYear();
+    const mesAct = hoyRef.getMonth();
+    const diaMesAct = Math.max(1, hoyRef.getDate());
+    const diasMesAct = new Date(anioAct, mesAct + 1, 0).getDate();
+    const esDelMesActual = (iso) => {
+        const d = new Date(iso);
+        return !isNaN(d.getTime()) && d.getFullYear() === anioAct && d.getMonth() === mesAct;
+    };
+
+    const ventasMesActual = todasVentas
+        .filter(v => v.estado !== 'anulada' && esDelMesActual(v.fecha))
+        .reduce((a, v) => a + (Number(v.total) || 0), 0);
+
+    let opexMesActual = todosMovsFin
+        .filter(mv => mv.tipo === 'gasto' && esDelMesActual(mv.fecha))
+        .reduce((a, mv) => a + Math.max(0, Number(mv.monto) || 0), 0);
+    todosTurnos.forEach(t => {
+        (t.retiros || []).forEach(r => {
+            if (String(r.tipo || '').toLowerCase().includes('gasto') && esDelMesActual(r.fecha)) {
+                opexMesActual += Math.max(0, Number(r.monto) || 0);
+            }
+        });
+    });
+
+    const baseVentasMes = ventasMesActual > 0 ? ventasMesActual : ventasNetas;
+    const proyeccionMensual = Math.round((baseVentasMes / diaMesAct) * diasMesAct);
+    const opexMensualReal = Math.round((opexMesActual > 0 ? opexMesActual : opexTotal) * 100) / 100;
 
     const prevFin = rango.inicioTs - 1;
     const prevIni = prevFin - duracionMs;
@@ -629,7 +662,10 @@ function calcularMetricasFinanzasPeriodo() {
         opexOperativo,
         impuestosTasas,
         opexTotal,
+        opexMensualReal,
         cantGastosOpex,
+        cantOpexOperativo,
+        cantImpuestos,
         desgloseOpex,
         movsManualesPeriodo,
         facturasPendientes,
@@ -1061,6 +1097,9 @@ function renderizarNivel7Pnl(m) {
         return `${base} <small style="opacity:0.78; font-weight:600; display:block;">${formatearUsdFin(Math.abs(monto), cfg.dolarHoy)}</small>`;
     };
 
+    const diffRecargos = Math.round((m.ventasNetas - (m.ventasBrutas - m.descuentosTotales)) * 100) / 100;
+    const recargosMostrar = Math.max(m.recargosTotales || 0, diffRecargos > 0 ? diffRecargos : 0);
+
     const filas = [
         {
             clase: '',
@@ -1069,6 +1108,13 @@ function renderizarNivel7Pnl(m) {
             pct: m.ventasNetas > 0 ? pctSobreVentas(m.ventasBrutas) : '100.0%',
             estado: `${m.cantTickets} operaciones activas`
         },
+        ...(recargosMostrar > 0 ? [{
+            clase: '',
+            concepto: '(+) Recargos por Medios de Pago',
+            montoHtml: `<span class="text-emerald">${fmtConUsd(recargosMostrar, '+')}</span>`,
+            pct: pctSobreVentas(recargosMostrar),
+            estado: 'Recargos financieros aplicados'
+        }] : []),
         {
             clase: '',
             concepto: '(-) Descuentos & Promociones Comerciales',
@@ -1109,7 +1155,7 @@ function renderizarNivel7Pnl(m) {
             concepto: '(-) Gastos de Operación (OPEX: Alquiler, Personal, Servicios, Fletes)',
             montoHtml: `<span class="text-danger">${fmtConUsd(m.opexOperativo, m.opexOperativo > 0 ? '-' : '')}</span>`,
             pct: pctSobreVentas(m.opexOperativo),
-            estado: `${m.cantGastosOpex} egresos operativos`
+            estado: m.cantOpexOperativo > 0 ? `${m.cantOpexOperativo} ${m.cantOpexOperativo === 1 ? 'egreso operativo' : 'egresos operativos'}` : 'Sin gastos operativos'
         },
         {
             clase: 'pnl-subtotal',
@@ -1123,7 +1169,7 @@ function renderizarNivel7Pnl(m) {
             concepto: '(-) Impuestos, Monotributo y Tasas',
             montoHtml: `<span class="text-danger">${fmtConUsd(m.impuestosTasas, m.impuestosTasas > 0 ? '-' : '')}</span>`,
             pct: pctSobreVentas(m.impuestosTasas),
-            estado: m.impuestosTasas > 0 ? 'Carga fiscal imputada' : 'Sin impuestos cargados'
+            estado: m.impuestosTasas > 0 ? `${m.cantImpuestos || 1} ${(m.cantImpuestos || 1) === 1 ? 'carga fiscal' : 'cargas fiscales'}` : 'Sin impuestos cargados'
         },
         {
             clase: `pnl-net-final ${m.utilidadNeta < 0 ? 'is-loss' : ''}`,
@@ -3747,17 +3793,15 @@ function aplicarMejorasParidadAppEnFinanzas(m) {
 
     renderizarNivel4CxpAvanzadoFin();
 
-    const arqActivo = calcularArqueoTurnoActivoFinanzas();
-    const cajaDisp = Math.max(0, arqActivo ? arqActivo.teorico : Math.max(0, m.cashFlowNeto));
-    const durDias = Math.max(1, Math.round((m.rango.finTs - m.rango.inicioTs) / 86400000));
-    const opexMensualEst = m.opexTotal > 0 ? (m.opexTotal / durDias) * 30 : 0;
+    const liquidezDisp = Math.max(0, sumaNetos > 0 ? sumaNetos : m.cashFlowNeto);
+    const opexMensualBase = Math.max(0, Number(m.opexMensualReal ?? m.opexTotal) || 0);
 
-    if (opexMensualEst > 0) {
-        const meses = Math.round((cajaDisp / opexMensualEst) * 10) / 10;
+    if (opexMensualBase > 0) {
+        const meses = Math.round((liquidezDisp / opexMensualBase) * 10) / 10;
         setTxt('fin-n6-runway-val', `${meses.toLocaleString('es-AR')} Meses`);
-        setTxt('fin-n6-runway-sub', `Caja actual (${formatearArsFin(cajaDisp)}) vs OPEX mensual est. (${formatearArsFin(opexMensualEst)})`);
+        setTxt('fin-n6-runway-sub', `Liquidez neta (${formatearArsFin(liquidezDisp)}) vs OPEX mensual (${formatearArsFin(opexMensualBase)})`);
     } else {
-        setTxt('fin-n6-runway-val', cajaDisp > 0 ? '∞ Meses' : 'Sin OPEX');
+        setTxt('fin-n6-runway-val', liquidezDisp > 0 ? '∞ Meses' : 'Sin OPEX');
         setTxt('fin-n6-runway-sub', 'Carga tus gastos fijos en Nivel 3 para medir sostenibilidad en meses.');
     }
 
@@ -3774,17 +3818,23 @@ function aplicarMejorasParidadAppEnFinanzas(m) {
                 cls: m.utilidadNeta >= 0 ? 'ins-green' : 'ins-amber',
                 html: `<strong>Rentabilidad del Período:</strong> Margen bruto del <strong>${m.margenBrutoPct}%</strong> y resultado neto de <strong>${formatearArsFin(m.utilidadNeta)}</strong> (${m.utilidadNetaPct}%).`
             });
-            const efvo = m.desgloseMedios.find(x => x.medio === 'Efectivo')?.monto || 0;
+
             const fiado = m.desgloseMedios.find(x => x.medio === 'Cuenta Corriente')?.monto || 0;
+            const mediosCobrados = mediosNetos
+                .filter(x => x.medio !== 'Cuenta Corriente' && x.ingresos > 0)
+                .sort((a, b) => b.ingresos - a.ingresos);
+            const totalCobradoMedios = mediosCobrados.reduce((a, x) => a + x.ingresos, 0);
+            const canalTop = mediosCobrados[0] || null;
+
             if (fiado > 0 && (fiado / m.ventasNetas) >= 0.25) {
                 insights.push({
                     cls: 'ins-amber',
                     html: `<strong>Alerta de Liquidez:</strong> El <strong>${Math.round((fiado / m.ventasNetas) * 100)}%</strong> de tus ventas del período fue en Cuenta Corriente (Fiado).`
                 });
-            } else if (efvo > 0) {
+            } else if (canalTop && totalCobradoMedios > 0) {
                 insights.push({
                     cls: 'ins-blue',
-                    html: `<strong>Canal Principal:</strong> Efectivo concentra el <strong>${Math.round((efvo / m.ventasNetas) * 100)}%</strong> de la facturación cobrada.`
+                    html: `<strong>Canal Principal:</strong> ${escaparHtmlFin(canalTop.medio)} concentra el <strong>${Math.round((canalTop.ingresos / totalCobradoMedios) * 100)}%</strong> de la facturación cobrada.`
                 });
             }
         } else {
