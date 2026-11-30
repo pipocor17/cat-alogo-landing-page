@@ -365,48 +365,59 @@ function calcularMetricasFinanzasPeriodo() {
             mediosMap[k].ops++;
         });
 
-        (v.items || []).forEach(it => {
-            const cant = Math.max(0, Number(it.cantidad) || 0);
-            const ventaItem = (Number(it.precioUnit) || 0) * cant;
-            const prodRef = prodMap.get(String(it.prodId));
-            let costoUnit = Number(it.costoUnit) || 0;
-
-            if (costoUnit <= 0 && prodRef && (Number(prodRef.precioCosto) || 0) > 0) {
-                costoUnit = Number(prodRef.precioCosto);
+        const itemsVenta = Array.isArray(v.items) ? v.items : [];
+        if (itemsVenta.length === 0) {
+            const totalSinItems = Math.max(0, Number(v.total) || 0);
+            if (totalSinItems > 0) {
+                const costoEst = totalSinItems * (1 - (margenRespaldo / 100));
+                cmvTotal += costoEst;
+                montoItemsReglaGlobal += totalSinItems;
+                catVentasMap['General'] = Math.round(((catVentasMap['General'] || 0) + totalSinItems) * 100) / 100;
             }
+        } else {
+            itemsVenta.forEach(it => {
+                const cant = Math.max(0, Number(it.cantidad) || 0);
+                const ventaItem = (Number(it.precioUnit) || 0) * cant;
+                const prodRef = prodMap.get(String(it.prodId));
+                let costoUnit = Number(it.costoUnit) || 0;
 
-            let costoItem = 0;
-            if (costoUnit > 0) {
-                costoItem = costoUnit * cant;
-                montoItemsCostoExacto += ventaItem;
-            } else {
-                costoItem = ventaItem * (1 - (margenRespaldo / 100));
-                montoItemsReglaGlobal += ventaItem;
-            }
-            cmvTotal += costoItem;
+                if (costoUnit <= 0 && prodRef && (Number(prodRef.precioCosto) || 0) > 0) {
+                    costoUnit = Number(prodRef.precioCosto);
+                }
 
-            const gananciaItem = Math.round((ventaItem - costoItem) * 100) / 100;
-            const catNombre = (prodRef?.categoria || 'General').trim() || 'General';
-            catVentasMap[catNombre] = Math.round(((catVentasMap[catNombre] || 0) + ventaItem) * 100) / 100;
+                let costoItem = 0;
+                if (costoUnit > 0) {
+                    costoItem = costoUnit * cant;
+                    montoItemsCostoExacto += ventaItem;
+                } else {
+                    costoItem = ventaItem * (1 - (margenRespaldo / 100));
+                    montoItemsReglaGlobal += ventaItem;
+                }
+                cmvTotal += costoItem;
 
-            const pKey = `${it.sku || it.prodId}::${it.nombre || ''}`;
-            if (!prodStatsMap[pKey]) {
-                prodStatsMap[pKey] = {
-                    nombre: it.nombre || 'Producto',
-                    sku: it.sku || '—',
-                    categoria: catNombre,
-                    unidadMedida: it.unidadMedida || 'Unidad',
-                    cantidad: 0,
-                    facturacion: 0,
-                    costo: 0,
-                    gananciaBruta: 0
-                };
-            }
-            prodStatsMap[pKey].cantidad = Math.round((prodStatsMap[pKey].cantidad + cant) * 1000) / 1000;
-            prodStatsMap[pKey].facturacion = Math.round((prodStatsMap[pKey].facturacion + ventaItem) * 100) / 100;
-            prodStatsMap[pKey].costo = Math.round((prodStatsMap[pKey].costo + costoItem) * 100) / 100;
-            prodStatsMap[pKey].gananciaBruta = Math.round((prodStatsMap[pKey].gananciaBruta + gananciaItem) * 100) / 100;
-        });
+                const gananciaItem = Math.round((ventaItem - costoItem) * 100) / 100;
+                const catNombre = (prodRef?.categoria || 'General').trim() || 'General';
+                catVentasMap[catNombre] = Math.round(((catVentasMap[catNombre] || 0) + ventaItem) * 100) / 100;
+
+                const pKey = `${it.sku || it.prodId}::${it.nombre || ''}`;
+                if (!prodStatsMap[pKey]) {
+                    prodStatsMap[pKey] = {
+                        nombre: it.nombre || 'Producto',
+                        sku: it.sku || '—',
+                        categoria: catNombre,
+                        unidadMedida: it.unidadMedida || 'Unidad',
+                        cantidad: 0,
+                        facturacion: 0,
+                        costo: 0,
+                        gananciaBruta: 0
+                    };
+                }
+                prodStatsMap[pKey].cantidad = Math.round((prodStatsMap[pKey].cantidad + cant) * 1000) / 1000;
+                prodStatsMap[pKey].facturacion = Math.round((prodStatsMap[pKey].facturacion + ventaItem) * 100) / 100;
+                prodStatsMap[pKey].costo = Math.round((prodStatsMap[pKey].costo + costoItem) * 100) / 100;
+                prodStatsMap[pKey].gananciaBruta = Math.round((prodStatsMap[pKey].gananciaBruta + gananciaItem) * 100) / 100;
+            });
+        }
 
         const mediosTxt = (v.pagos || []).map(p => p.medio).join(' + ') || 'Efectivo';
         const { totalVenta, montoFiado, montoCobrado } = obtenerDesgloseFiadoVentaFin(v);
@@ -2271,26 +2282,35 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
             if (String(k).toLowerCase().includes('efectivo')) ventasEfvo += Number(pg.monto) || 0;
         });
 
-        (v.items || []).forEach(it => {
-            const cant = Math.max(0, Number(it.cantidad) || 0);
-            const sub = (Number(it.precioUnit) || 0) * cant;
-            const prodRef = prodMap.get(String(it.prodId));
-            let cUnit = Number(it.costoUnit) || 0;
-            if (cUnit <= 0 && prodRef && (Number(prodRef.precioCosto) || 0) > 0) cUnit = Number(prodRef.precioCosto);
-
-            const costoIt = cUnit > 0 ? cUnit * cant : sub * (1 - margenRespaldo / 100);
-            cmv += costoIt;
-
-            const cat = (prodRef?.categoria || 'General').trim() || 'General';
-            catMap[cat] = Math.round(((catMap[cat] || 0) + sub) * 100) / 100;
-
-            const pk = `${it.sku || it.prodId}::${it.nombre || ''}`;
-            if (!prodsMap[pk]) {
-                prodsMap[pk] = { nombre: it.nombre || 'Producto', unidad: abrevUnidadFin(it.unidadMedida), cant: 0, total: 0 };
+        const itemsPdf = Array.isArray(v.items) ? v.items : [];
+        if (itemsPdf.length === 0) {
+            const totSin = Math.max(0, Number(v.total) || 0);
+            if (totSin > 0) {
+                cmv += totSin * (1 - margenRespaldo / 100);
+                catMap['General'] = Math.round(((catMap['General'] || 0) + totSin) * 100) / 100;
             }
-            prodsMap[pk].cant = Math.round((prodsMap[pk].cant + cant) * 1000) / 1000;
-            prodsMap[pk].total = Math.round((prodsMap[pk].total + sub) * 100) / 100;
-        });
+        } else {
+            itemsPdf.forEach(it => {
+                const cant = Math.max(0, Number(it.cantidad) || 0);
+                const sub = (Number(it.precioUnit) || 0) * cant;
+                const prodRef = prodMap.get(String(it.prodId));
+                let cUnit = Number(it.costoUnit) || 0;
+                if (cUnit <= 0 && prodRef && (Number(prodRef.precioCosto) || 0) > 0) cUnit = Number(prodRef.precioCosto);
+
+                const costoIt = cUnit > 0 ? cUnit * cant : sub * (1 - margenRespaldo / 100);
+                cmv += costoIt;
+
+                const cat = (prodRef?.categoria || 'General').trim() || 'General';
+                catMap[cat] = Math.round(((catMap[cat] || 0) + sub) * 100) / 100;
+
+                const pk = `${it.sku || it.prodId}::${it.nombre || ''}`;
+                if (!prodsMap[pk]) {
+                    prodsMap[pk] = { nombre: it.nombre || 'Producto', unidad: abrevUnidadFin(it.unidadMedida), cant: 0, total: 0 };
+                }
+                prodsMap[pk].cant = Math.round((prodsMap[pk].cant + cant) * 1000) / 1000;
+                prodsMap[pk].total = Math.round((prodsMap[pk].total + sub) * 100) / 100;
+            });
+        }
     });
 
     todosMovs.forEach(m => {
