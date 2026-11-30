@@ -60,6 +60,10 @@
     function vistaPermitidaParaOperador(vista) {
         if (!window.CatAlogoEquipo?.estaActivo()) return true;
         const eq = window.CatAlogoEquipo;
+        if (vista === 'inventario') return eq.tienePermiso('accederInventario');
+        if (vista === 'control-stock') return eq.tienePermiso('accederControlStock');
+        if (vista === 'clientes') return eq.tienePermiso('accederClientes');
+        if (vista === 'diseno-pdf') return eq.tienePermiso('accederDisenoPdf');
         if (vista === 'finanzas') return eq.tienePermiso('verFinanzas');
         if (vista === 'cat-web') return eq.tienePermiso('operarCatWeb');
         if (vista === 'ajustes') return eq.tienePermiso('accederAjustes');
@@ -185,6 +189,10 @@
             document.body.classList.toggle('eq-no-edit-inv', activo && !eq.tienePermiso('editarInventario'));
 
             const mapaVistas = [
+                { vista: 'inventario', perm: 'accederInventario' },
+                { vista: 'control-stock', perm: 'accederControlStock' },
+                { vista: 'clientes', perm: 'accederClientes' },
+                { vista: 'diseno-pdf', perm: 'accederDisenoPdf' },
                 { vista: 'finanzas', perm: 'verFinanzas' },
                 { vista: 'cat-web', perm: 'operarCatWeb' },
                 { vista: 'ajustes', perm: 'accederAjustes' }
@@ -256,6 +264,16 @@
             return;
         }
 
+        // Bloquear acceso a Inventario desde accesos rápidos de Inicio
+        if (!eq.tienePermiso('accederInventario')) {
+            if (e.target.closest('#btn-ini-ir-inventario, #tile-ini-nuevo-prod')) {
+                e.preventDefault();
+                e.stopPropagation();
+                alert('🔒 Tu perfil actual no tiene permiso para acceder a Inventario.');
+                return;
+            }
+        }
+
         // Bloquear creación/edición de productos (incluye Botonera de Inicio, ojito y clics automáticos)
         if (!eq.tienePermiso('editarInventario')) {
             if (e.target.closest('#tile-ini-nuevo-prod, #btn-nuevo-producto, #btn-abrir-importador, .btn-editar-prod, .btn-eliminar-prod, .ini-vis-toggle')) {
@@ -266,9 +284,39 @@
             }
         }
 
-        // Bloquear edición de Dólar y Resumen Diario si no tiene permiso de Finanzas
+        // Bloquear acceso a Control de Stock desde Botonera o Radar de Alertas
+        if (!eq.tienePermiso('accederControlStock')) {
+            if (e.target.closest('#tile-ini-stock-critico, .ini-alert-btn[data-al-act="stock"]')) {
+                e.preventDefault();
+                e.stopPropagation();
+                alert('🔒 Tu perfil actual no tiene permiso para acceder a Control de Stock.');
+                return;
+            }
+        }
+
+        // Bloquear acceso a Clientes desde Botonera o Radar de Alertas
+        if (!eq.tienePermiso('accederClientes')) {
+            if (e.target.closest('#tile-ini-fiados, .ini-alert-btn[data-al-act="clientes"]')) {
+                e.preventDefault();
+                e.stopPropagation();
+                alert('🔒 Tu perfil actual no tiene permiso para acceder a Clientes.');
+                return;
+            }
+        }
+
+        // Bloquear Diseñador de Catálogo PDF y presets desde Inicio
+        if (!eq.tienePermiso('accederDisenoPdf')) {
+            if (e.target.closest('#btn-ini-ir-editor, #btn-ini-exportar-cat, #ini-tpl-presets .ini-preset-chip')) {
+                e.preventDefault();
+                e.stopPropagation();
+                alert('🔒 Tu perfil actual no tiene permiso para acceder al Diseñador de Catálogo PDF.');
+                return;
+            }
+        }
+
+        // Bloquear accesos a Finanzas, Dólar y Resumen Diario si no tiene permiso de Finanzas
         if (!eq.tienePermiso('verFinanzas')) {
-            if (e.target.closest('#tile-ini-dolar, #btn-ini-resumen-diario')) {
+            if (e.target.closest('#tile-ini-finanzas, #tile-ini-gasto, #tile-ini-masiva, #tile-ini-dolar, #btn-ini-resumen-diario, .ini-alert-btn[data-al-act="finanzas_cxp"]')) {
                 e.preventDefault();
                 e.stopPropagation();
                 alert('🔒 Tu perfil actual no tiene permiso para acceder a funciones financieras.');

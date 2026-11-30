@@ -724,12 +724,16 @@
                     <details class="eq-perm-details">
                         <summary>⚙️ Personalizar permisos (avanzado)</summary>
                         <div class="eq-perm-grid">
+                            <label class="eq-perm-item"><input type="checkbox" id="eq-p-acc-inv" ${perms.accederInventario ? 'checked' : ''}> Acceder a Inventario</label>
+                            <label class="eq-perm-item"><input type="checkbox" id="eq-p-inv" ${perms.editarInventario ? 'checked' : ''}> Crear / editar productos en Inventario</label>
+                            <label class="eq-perm-item"><input type="checkbox" id="eq-p-acc-stock" ${perms.accederControlStock ? 'checked' : ''}> Acceder a Control de Stock</label>
+                            <label class="eq-perm-item"><input type="checkbox" id="eq-p-acc-clientes" ${perms.accederClientes ? 'checked' : ''}> Acceder a Clientes (Fiados)</label>
+                            <label class="eq-perm-item"><input type="checkbox" id="eq-p-acc-pdf" ${perms.accederDisenoPdf ? 'checked' : ''}> Acceder a Catálogo PDF</label>
+                            <label class="eq-perm-item"><input type="checkbox" id="eq-p-catweb" ${perms.operarCatWeb ? 'checked' : ''}> Acceder y operar Cat-Web</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-finanzas" ${perms.verFinanzas ? 'checked' : ''}> Ver Hub Financiero</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-costos" ${perms.verCostos ? 'checked' : ''}> Ver precios de costo y márgenes</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-anular" ${perms.anularVentas ? 'checked' : ''}> Anular tickets sin supervisor</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-ciego" ${perms.forzarModoCiego ? 'checked' : ''}> Forzar Modo Ciego al hacer arqueo</label>
-                            <label class="eq-perm-item"><input type="checkbox" id="eq-p-inv" ${perms.editarInventario ? 'checked' : ''}> Crear / editar productos en Inventario</label>
-                            <label class="eq-perm-item"><input type="checkbox" id="eq-p-catweb" ${perms.operarCatWeb ? 'checked' : ''}> Operar pedidos de Cat-Web</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-caja" ${perms.abrirCerrarCaja ? 'checked' : ''}> Abrir y cerrar caja</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-retiros" ${perms.registrarRetiros ? 'checked' : ''}> Registrar retiros / gastos de gaveta</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-ajustes" ${perms.accederAjustes ? 'checked' : ''}> Acceder a Ajustes generales</label>
@@ -785,9 +789,16 @@
             : staff.map(op => {
                 const etq = window.CatAlogoEquipo.ETIQUETAS_ROL[op.rol] || op.rol;
                 const descMax = Number(op.permisos?.maxDescuentoPct) || 0;
+                const modulosOcultos = [];
+                if (!op.permisos?.accederInventario) modulosOcultos.push('Inventario');
+                if (!op.permisos?.accederControlStock) modulosOcultos.push('Stock');
+                if (!op.permisos?.accederClientes) modulosOcultos.push('Clientes');
+                if (!op.permisos?.accederDisenoPdf) modulosOcultos.push('PDF');
+                if (!op.permisos?.operarCatWeb) modulosOcultos.push('Cat-Web');
+
                 const resumenPerms = [
                     op.permisos?.verFinanzas ? 'Ve Finanzas' : 'Sin Finanzas',
-                    op.permisos?.verCostos ? 'Ve Costos' : 'Costos ocultos',
+                    modulosOcultos.length > 0 ? `Sin: ${modulosOcultos.join(', ')}` : 'Todos los módulos',
                     `Desc. máx ${descMax}%`,
                     op.permisos?.forzarModoCiego ? 'Arqueo Ciego' : 'Arqueo normal'
                 ].join(' • ');
@@ -976,17 +987,35 @@
             const rol = e.target.value;
             const p = window.CatAlogoEquipo.PLANTILLAS_PERMISOS[rol] || window.CatAlogoEquipo.PLANTILLAS_PERMISOS.cajero;
             const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+            setChk('eq-p-acc-inv', p.accederInventario);
+            setChk('eq-p-inv', p.editarInventario);
+            setChk('eq-p-acc-stock', p.accederControlStock);
+            setChk('eq-p-acc-clientes', p.accederClientes);
+            setChk('eq-p-acc-pdf', p.accederDisenoPdf);
+            setChk('eq-p-catweb', p.operarCatWeb);
             setChk('eq-p-finanzas', p.verFinanzas);
             setChk('eq-p-costos', p.verCostos);
             setChk('eq-p-anular', p.anularVentas);
             setChk('eq-p-ciego', p.forzarModoCiego);
-            setChk('eq-p-inv', p.editarInventario);
-            setChk('eq-p-catweb', p.operarCatWeb);
             setChk('eq-p-caja', p.abrirCerrarCaja);
             setChk('eq-p-retiros', p.registrarRetiros);
             setChk('eq-p-ajustes', p.accederAjustes);
             const inpDesc = document.getElementById('eq-f-max-desc');
             if (inpDesc) inpDesc.value = String(p.maxDescuentoPct);
+        });
+
+        // Coherencia en vivo: si se quita acceso a Inventario se desmarca Editar; si se marca Editar se activa acceso
+        panel.querySelector('#eq-p-acc-inv')?.addEventListener('change', (e) => {
+            if (!e.target.checked) {
+                const chkEdit = document.getElementById('eq-p-inv');
+                if (chkEdit) chkEdit.checked = false;
+            }
+        });
+        panel.querySelector('#eq-p-inv')?.addEventListener('change', (e) => {
+            if (e.target.checked) {
+                const chkAcc = document.getElementById('eq-p-acc-inv');
+                if (chkAcc) chkAcc.checked = true;
+            }
         });
 
         panel.querySelector('#form-eq-operador')?.addEventListener('submit', async (e) => {
@@ -1039,12 +1068,16 @@
     function leerPermisosFormularioEq() {
         const getChk = (id) => Boolean(document.getElementById(id)?.checked);
         return {
+            accederInventario: getChk('eq-p-acc-inv'),
+            editarInventario: getChk('eq-p-inv'),
+            accederControlStock: getChk('eq-p-acc-stock'),
+            accederClientes: getChk('eq-p-acc-clientes'),
+            accederDisenoPdf: getChk('eq-p-acc-pdf'),
+            operarCatWeb: getChk('eq-p-catweb'),
             verFinanzas: getChk('eq-p-finanzas'),
             verCostos: getChk('eq-p-costos'),
             anularVentas: getChk('eq-p-anular'),
             forzarModoCiego: getChk('eq-p-ciego'),
-            editarInventario: getChk('eq-p-inv'),
-            operarCatWeb: getChk('eq-p-catweb'),
             abrirCerrarCaja: getChk('eq-p-caja'),
             registrarRetiros: getChk('eq-p-retiros'),
             accederAjustes: getChk('eq-p-ajustes'),

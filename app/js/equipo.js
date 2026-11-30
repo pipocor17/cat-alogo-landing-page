@@ -17,7 +17,11 @@
             anularVentas: true,
             maxDescuentoPct: 100,
             forzarModoCiego: false,
+            accederInventario: true,
             editarInventario: true,
+            accederControlStock: true,
+            accederClientes: true,
+            accederDisenoPdf: true,
             operarCatWeb: true,
             abrirCerrarCaja: true,
             registrarRetiros: true,
@@ -29,7 +33,11 @@
             anularVentas: true,
             maxDescuentoPct: 20,
             forzarModoCiego: false,
+            accederInventario: true,
             editarInventario: true,
+            accederControlStock: true,
+            accederClientes: true,
+            accederDisenoPdf: true,
             operarCatWeb: true,
             abrirCerrarCaja: true,
             registrarRetiros: true,
@@ -41,7 +49,11 @@
             anularVentas: false,
             maxDescuentoPct: 5,
             forzarModoCiego: true,
+            accederInventario: false,
             editarInventario: false,
+            accederControlStock: false,
+            accederClientes: true,
+            accederDisenoPdf: false,
             operarCatWeb: true,
             abrirCerrarCaja: true,
             registrarRetiros: false,
@@ -204,6 +216,14 @@ const ETIQUETAS_ROL = {
         if (rol === 'dueno') return { ...PLANTILLAS_PERMISOS.dueno };
 
         const merged = { ...base, ...(parcial || {}) };
+        // Compatibilidad con perfiles creados antes de existir accederInventario
+        if (parcial && parcial.accederInventario === undefined && merged.editarInventario) {
+            merged.accederInventario = true;
+        }
+        // Si no puede entrar a Inventario, tampoco puede editarlo
+        if (!merged.accederInventario) {
+            merged.editarInventario = false;
+        }
         merged.maxDescuentoPct = Math.max(0, Math.min(100, Number(merged.maxDescuentoPct ?? base.maxDescuentoPct) || 0));
         return merged;
     }
