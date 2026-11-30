@@ -358,12 +358,16 @@ async function generarYDescargarRespaldoCfg(tipo = 'full') {
     const ext = esFull ? 'catbak' : 'json';
     const nombreArchivo = `cat-alogo-${esFull ? 'full' : 'datos'}-${stamp}.${ext}`;
 
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = nombreArchivo;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    if (window.CatAlogoDescargas?.guardarBlob) {
+        await window.CatAlogoDescargas.guardarBlob(blob, nombreArchivo, 'Respaldos');
+    } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = nombreArchivo;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 3000);
+    }
 
     registrarRespaldoEnHistorialCfg({
         fecha: fechaIso,
@@ -1707,12 +1711,16 @@ async function ejecutarAutoRespaldoCierreCajaCfg(numeroTurno = '') {
         const tag = numeroTurno ? `turno-${numeroTurno}-` : '';
         const nombreArchivo = `cat-alogo-cierre-${tag}${stamp}.catbak`;
 
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = nombreArchivo;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 3000);
+        if (window.CatAlogoDescargas?.guardarBlob) {
+            await window.CatAlogoDescargas.guardarBlob(blob, nombreArchivo, 'Respaldos');
+        } else {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = nombreArchivo;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 3000);
+        }
 
         registrarRespaldoEnHistorialCfg({
             fecha: fechaIso,
@@ -1759,6 +1767,74 @@ window.CatAlogoAjustes = {
 /* ==========================================================================
    INICIALIZACIÓN Y EVENTOS UNIFICADOS DEL MÓDULO AJUSTES
    ========================================================================== */
+function actualizarUiCarpetaDescargasCfg() {
+    const api = window.CatAlogoDescargas;
+    const badge = document.getElementById('cfg-dl-badge');
+    const lblNom = document.getElementById('cfg-dl-folder-name');
+    const lblHint = document.getElementById('cfg-dl-folder-hint');
+    const btnElegir = document.getElementById('btn-cfg-dl-elegir');
+    const btnQuitar = document.getElementById('btn-cfg-dl-quitar');
+    const chkSub = document.getElementById('cfg-chk-dl-subcarpetas');
+    if (!lblNom) return;
+
+    if (!api || !api.esCompatible()) {
+        if (badge) { badge.className = 'cfg-badge-soft'; badge.textContent = 'No disponible'; }
+        lblNom.textContent = 'Descargas del navegador (predeterminada)';
+        if (lblHint) lblHint.textContent = 'Tu navegador no soporta carpeta fija. Usá Chrome, Edge o Brave en PC.';
+        if (btnElegir) btnElegir.disabled = true;
+        if (btnQuitar) btnQuitar.style.display = 'none';
+        return;
+    }
+
+    const est = api.obtenerEstado();
+    if (chkSub) chkSub.checked = est.organizarSubcarpetas;
+
+    if (est.tieneCarpeta) {
+        if (badge) { badge.className = 'cfg-badge-ok'; badge.textContent = 'Carpeta Activa ✓'; }
+        lblNom.textContent = `📁 ${est.nombreCarpeta}`;
+        if (lblHint) {
+            lblHint.textContent = est.organizarSubcarpetas
+                ? 'Organizando en subcarpetas (Respaldos, Tickets, Reportes_PDF, Catalogos).'
+                : 'Guardando todos los archivos directamente en esta carpeta.';
+        }
+        if (btnElegir) btnElegir.textContent = '📁 Cambiar Carpeta';
+        if (btnQuitar) btnQuitar.style.display = 'inline-flex';
+    } else {
+        if (badge) { badge.className = 'cfg-badge-soft'; badge.textContent = 'Por defecto'; }
+        lblNom.textContent = 'Descargas del navegador (predeterminada)';
+        if (lblHint) lblHint.textContent = 'Podés seleccionar cualquier carpeta de tu PC o pendrive (Chrome, Edge o Brave).';
+        if (btnElegir) btnElegir.textContent = '📁 Elegir Carpeta';
+        if (btnQuitar) btnQuitar.style.display = 'none';
+    }
+}
+
+function enlazarEventosCarpetaDescargasCfg() {
+    const card = document.getElementById('cfg-card-carpeta-descargas');
+    if (!card || card.dataset.dlBound) return;
+    card.dataset.dlBound = '1';
+
+    document.getElementById('btn-cfg-dl-elegir')?.addEventListener('click', async () => {
+        try {
+            await window.CatAlogoDescargas?.elegirCarpeta();
+            actualizarUiCarpetaDescargasCfg();
+        } catch (err) {
+            if (err?.name !== 'AbortError') {
+                alert(`⚠️ ${err?.message || 'No se pudo seleccionar la carpeta.'}`);
+            }
+        }
+    });
+
+    document.getElementById('btn-cfg-dl-quitar')?.addEventListener('click', async () => {
+        await window.CatAlogoDescargas?.limpiarCarpeta();
+        actualizarUiCarpetaDescargasCfg();
+    });
+
+    document.getElementById('cfg-chk-dl-subcarpetas')?.addEventListener('change', (e) => {
+        window.CatAlogoDescargas?.setOrganizarSubcarpetas(e.target.checked);
+        actualizarUiCarpetaDescargasCfg();
+    });
+}
+
 function inicializarConfiguracion() {
     const root = document.getElementById('config-module-root');
     if (!root) return;
@@ -1772,6 +1848,8 @@ function inicializarConfiguracion() {
     enlazarEventosConfiguracion();
     enlazarEventosConfiguracionEtapa2();
     enlazarEventosConfiguracionEtapa3();
+    enlazarEventosCarpetaDescargasCfg();
+    actualizarUiCarpetaDescargasCfg();
     actualizarDiagnosticoBovedaCfg();
 }
 
