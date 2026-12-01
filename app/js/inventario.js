@@ -1919,17 +1919,42 @@ if (!window._invToggleStudioDelegado) {
             const precioStr = fmtArsInv(precioEfectivoInv(p));
             const oldStr = tieneOferta ? fmtArsInv(p.precioNormal) : '';
 
+            const tieneVariantes = Array.isArray(p.variantesDetalle) && p.variantesDetalle.length > 0;
+            let precioVarLabel = '';
+            if (tieneVariantes) {
+                const preciosV = p.variantesDetalle.map(v => {
+                    const pn = Number(v?.precio) > 0 ? Number(v.precio) : (Number(p.precioNormal) || 0);
+                    const po = Number(v?.precioOferta) || 0;
+                    return (po > 0 && po < pn) ? po : pn;
+                });
+                const minP = Math.min(...preciosV);
+                const maxP = Math.max(...preciosV);
+                precioVarLabel = minP === maxP ? fmtArsInv(minP) : `${fmtArsInv(minP)} – ${fmtArsInv(maxP)}`;
+            }
+
+            const celdaPrecioHtml = tieneVariantes
+                ? `<div title="Este producto tiene ${p.variantesDetalle.length} variantes con precios propios. Cambiá a vista Tarjetas para editar cada variante." style="font-size:0.76rem; font-weight:800; color:#1e3a8a; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:4px 8px; white-space:nowrap;">🧩 ${precioVarLabel}</div>`
+                : `<input type="number" class="inv-inline-inp" data-inline-id="${escHtmlInv(pid)}" data-field="precioNormal" min="0" step="0.01" value="${Number(p.precioNormal) || 0}" title="Editar precio de venta y presionar Enter">`;
+
+            const celdaStockHtml = tieneVariantes
+                ? `<div title="Stock sumado de ${p.variantesDetalle.length} variantes. Editalo desde vista Tarjetas." style="font-size:0.76rem; font-weight:800; color:#334155; background:#f1f5f9; border:1px solid #cbd5e1; border-radius:8px; padding:4px 8px; white-space:nowrap;">${Number(p.stock) || 0} ${escHtmlInv(abrev)} <small style="color:#64748b;">(${p.variantesDetalle.length} var.)</small></div>`
+                : `<div class="inv-inline-stock-wrap">
+                        <input type="number" class="inv-inline-inp" data-inline-id="${escHtmlInv(pid)}" data-field="stock" min="0" step="${stepStock}" value="${Number(p.stock) || 0}" title="Editar stock y presionar Enter">
+                        <span style="font-size:0.7rem; color:#64748b; font-weight:700;">${escHtmlInv(abrev)}</span>
+                   </div>`;
+
             return `
                 <tr class="${isPinned ? 'is-pinned' : ''}" data-row-id="${escHtmlInv(pid)}">
                     <td>
                         <div class="inv-ft-prod-cell">
                             <button type="button" class="inv-ft-ico-btn inv-btn-pin ${isPinned ? 'is-pinned' : ''}" data-pin-id="${escHtmlInv(pid)}" title="Anclar arriba">📌</button>
-                            <img src="${foto}" alt="${escHtmlInv(p.nombre)}" class="inv-ft-thumb" loading="lazy">
+                            <img src="${foto}" alt="${escHtmlInv(p.nombre)}" class="inv-ft-thumb" loading="lazy" decoding="async">
                             <div style="min-width:0;">
                                 <div class="inv-ft-name">${escHtmlInv(p.nombre)}</div>
                                 <div class="inv-ft-sub">
                                     <span>${escHtmlInv(p.sku || 'Sin SKU')}</span>
                                     <span>• ${escHtmlInv(p.categoria || 'General')}</span>
+                                    ${tieneVariantes ? `<span style="color:#1d4ed8; font-weight:700;">• 🧩 ${p.variantesDetalle.length} var.</span>` : ''}
                                     ${esBalanzaInv(p) ? '<span>• ⚖️ Balanza</span>' : ''}
                                     ${tieneOferta ? `<span style="color:#dc2626; font-weight:700;">• Oferta ${fmtArsInv(p.precioOferta)}</span>` : ''}
                                 </div>
@@ -1939,16 +1964,9 @@ if (!window._invToggleStudioDelegado) {
                     <td>
                         <input type="number" class="inv-inline-inp" data-inline-id="${escHtmlInv(pid)}" data-field="precioCosto" min="0" step="0.01" value="${Number(p.precioCosto) || 0}" title="Editar costo y presionar Enter">
                     </td>
-                    <td>
-                        <input type="number" class="inv-inline-inp" data-inline-id="${escHtmlInv(pid)}" data-field="precioNormal" min="0" step="0.01" value="${Number(p.precioNormal) || 0}" title="Editar precio de venta y presionar Enter">
-                    </td>
+                    <td>${celdaPrecioHtml}</td>
                     <td class="inv-ft-margin-cell">${renderBadgeMargenInv(p)}</td>
-                    <td>
-                        <div class="inv-inline-stock-wrap">
-                            <input type="number" class="inv-inline-inp" data-inline-id="${escHtmlInv(pid)}" data-field="stock" min="0" step="${stepStock}" value="${Number(p.stock) || 0}" title="Editar stock y presionar Enter">
-                            <span style="font-size:0.7rem; color:#64748b; font-weight:700;">${escHtmlInv(abrev)}</span>
-                        </div>
-                    </td>
+                    <td>${celdaStockHtml}</td>
                     <td>
                         <div style="display:flex; gap:0.25rem;">
                             <button type="button" class="inv-ft-ico-btn btn-toggle-visibilidad ${enWeb ? 'is-on-web' : 'is-off'}" data-id="${escHtmlInv(pid)}" title="${enWeb ? 'Visible en Web (clic para ocultar)' : 'Oculto en Web (clic para publicar)'}">🌐</button>
@@ -3308,6 +3326,22 @@ if (!window._invToggleStudioDelegado) {
                 }
                 if (guardarCosto && calcState.costoDirectoCalc > 0) {
                     prod.precioCosto = calcState.costoDirectoCalc;
+                }
+
+                if (Array.isArray(prod.variantesDetalle) && prod.variantesDetalle.length > 0) {
+                    const aplicarAVar = confirm(
+                        `Este producto tiene ${prod.variantesDetalle.length} variante(s).\n\n` +
+                        `¿Aplicar también ${fmtArsCalc(calcState.precioFinalCalc)} como ${esOferta ? 'Precio Oferta' : 'Precio Normal'} a TODAS sus variantes?`
+                    );
+                    if (aplicarAVar) {
+                        prod.variantesDetalle.forEach(v => {
+                            if (esOferta) v.precioOferta = calcState.precioFinalCalc;
+                            else v.precio = calcState.precioFinalCalc;
+                            if (guardarCosto && calcState.costoDirectoCalc > 0) {
+                                v.precioCosto = calcState.costoDirectoCalc;
+                            }
+                        });
+                    }
                 }
                 prod.actualizadoEn = new Date().toISOString();
 

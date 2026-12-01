@@ -23,7 +23,7 @@ const UNIDADES_POR_FAMILIA = {
     unidad:    { step: '1',     label: 'Stock Inicial (U)',      opciones: ['Unidad', 'Pack', 'Caja / Bulto', 'Docena'] },
     peso:      { step: '0.001', label: 'Stock Inicial (Kg / L)', opciones: ['Kilogramo (Kg)', 'Gramo (g)', 'Litro (L)', 'Mililitro (ml)'] },
     longitud:  { step: '0.001', label: 'Stock Inicial (m / m²)', opciones: ['Metro (m)', 'Centímetro (cm)', 'Metro Cuadrado (m²)'] },
-    variantes: { step: '1',     label: 'Stock por Variante (U)', opciones: ['Unidad', 'Par', 'Pack'] }
+    variantes: { step: '1',     label: 'Stock por Variante',     opciones: ['Unidad', 'Par', 'Pack', 'Caja / Bulto', 'Kilogramo (Kg)', 'Gramo (g)', 'Litro (L)', 'Mililitro (ml)', 'Metro (m)'] }
 };
 
 function guardarBovedaLocal() {
@@ -1234,14 +1234,31 @@ function guardarProductoFormulario(e) {
 
     if (variantes.length > 0) {
         const previos = (prodPrevio && Array.isArray(prodPrevio.variantesDetalle)) ? prodPrevio.variantesDetalle : [];
+        const cambioPrecioPadre = prodPrevio && previos.length > 0 && (
+            Number(prodPrevio.precioNormal) !== precioNormal ||
+            Number(prodPrevio.precioOferta || 0) !== precioOferta
+        );
+        const actualizarTodasVariantes = cambioPrecioPadre
+            ? confirm(
+                `Este producto tiene ${previos.length} variante(s) con precios propios.\n\n` +
+                `¿Querés actualizar también el precio de TODAS sus variantes a $${precioBaseNuevo.toLocaleString('es-AR')}?\n\n` +
+                `• Aceptar: actualiza todas las variantes.\n` +
+                `• Cancelar: mantiene el precio individual de cada variante.`
+            )
+            : false;
+
         variantesDetalle = variantes.map((nombreVar, idx) => {
             const match = previos.find(v => v.nombre.toLowerCase() === nombreVar.toLowerCase());
             return {
                 nombre: nombreVar,
                 sku: match ? match.sku : `${sku}-${nombreVar.toUpperCase().replace(/[^A-Z0-9]/g, '')}`,
                 stock: match ? match.stock : stockInput,
-                precio: (match && typeof match.precio === 'number') ? match.precio : precioBaseNuevo,
-                precioOferta: (match && Number(match.precioOferta) > 0) ? Number(match.precioOferta) : 0,
+                precio: actualizarTodasVariantes
+                    ? precioNormal
+                    : ((match && typeof match.precio === 'number') ? match.precio : precioBaseNuevo),
+                precioOferta: actualizarTodasVariantes
+                    ? precioOferta
+                    : ((match && Number(match.precioOferta) > 0) ? Number(match.precioOferta) : 0),
                 precioCosto: (match && match.precioCosto !== undefined) ? match.precioCosto : (precioCosto > 0 ? precioCosto : null),
                 color: (match && match.color) ? match.color : COLORES_VARIANTES_DEFAULT[idx % COLORES_VARIANTES_DEFAULT.length],
                 imagen_url: (match && typeof match.imagen_url === 'string') ? match.imagen_url : ''
