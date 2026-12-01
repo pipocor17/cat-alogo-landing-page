@@ -213,6 +213,16 @@
         }
 
         try {
+            if (window.CatAlogoSync?.sincronizarAntesDeSalir) {
+                await window.CatAlogoSync.sincronizarAntesDeSalir();
+            } else if (window.CatAlogoSync?.procesarColaPendiente) {
+                await window.CatAlogoSync.procesarColaPendiente();
+            }
+        } catch (err) {
+            console.warn('No se pudo subir la configuración antes de salir:', err);
+        }
+
+        try {
             if (state.auth) await state.auth.signOut();
         } catch (err) {
             console.warn('Error al cerrar sesión en Firebase:', err);

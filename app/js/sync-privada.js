@@ -31,11 +31,14 @@
     };
 
     const DOCUMENTOS_CONFIG = {
-        cat_alogo_categorias_v1:  { docId: 'categorias' },
-        cat_alogo_sistema_cfg_v1: { docId: 'sistema' },
-        cat_alogo_medios_pago_v1: { docId: 'medios_pago' },
-        cat_alogo_ticket_cfg_v1:  { docId: 'tickets' },
-        cat_alogo_equipo_v1:      { docId: 'equipo' }
+        cat_alogo_categorias_v1:          { docId: 'categorias', isArray: true },
+        cat_alogo_sistema_cfg_v1:         { docId: 'sistema' },
+        cat_alogo_sistema_pro_v1:         { docId: 'sistema_pro' },
+        cat_alogo_medios_pago_v1:         { docId: 'medios_pago' },
+        cat_alogo_ticket_cfg_v1:          { docId: 'tickets' },
+        cat_alogo_plantilla_prov_opts_v1: { docId: 'plantilla_prov_opts' },
+        cat_alogo_pdf_config_v1:          { docId: 'pdf_config' },
+        cat_alogo_equipo_v1:              { docId: 'equipo' }
     };
 
     const state = {
@@ -207,6 +210,37 @@
         }
         return copia;
     }
+
+    async function comprimirDataUrlConfigSiPesada(src, maxSide = 360) {
+        if (typeof src !== 'string' || !src.startsWith('data:image/') || src.startsWith('data:image/svg+xml')) return src;
+        if (src.length < 90000) return src;
+        try {
+            const blob = await comprimirDataUrlAWebpBlob(src, maxSide, 0.78);
+            return await new Promise((resolve) => {
+                const r = new FileReader();
+                r.onloadend = () => resolve(typeof r.result === 'string' ? r.result : src);
+                r.onerror = () => resolve(src);
+                r.readAsDataURL(blob);
+            });
+        } catch {
+            return src.length > 250000 ? '' : src;
+        }
+    }
+
+    async function prepararPayloadConfigSeguro(docId, rawData) {
+        if (!rawData || typeof rawData !== 'object') return rawData;
+        const copia = JSON.parse(JSON.stringify(rawData));
+        if (docId === 'sistema') {
+            if (copia.negocio?.logo) copia.negocio.logo = await comprimirDataUrlConfigSiPesada(copia.negocio.logo, 360);
+            if (copia.usuario?.avatar) copia.usuario.avatar = await comprimirDataUrlConfigSiPesada(copia.usuario.avatar, 320);
+        } else if (docId === 'pdf_config') {
+            if (copia.logoImg) copia.logoImg = await comprimirDataUrlConfigSiPesada(copia.logoImg, 360);
+            if (copia.portadaLogo) copia.portadaLogo = await comprimirDataUrlConfigSiPesada(copia.portadaLogo, 360);
+        }
+        return copia;
+    }
+
+    /* --- 3. LIMPIEZA Y TRADUCCIÓN DE PAYLOADS --- */
 
     /* --- 3. LIMPIEZA Y TRADUCCIÓN DE PAYLOADS --- */
     function sanitizarParaFirestore(obj) {
@@ -1263,6 +1297,9 @@
                             await userDoc.collection('cuentas_pagar').doc(ad.docId).set(ad.data, { merge: true });
                         }
                     } else {
+                        if (op.subcol === 'config') {
+                            data = await prepararPayloadConfigSeguro(op.docId, data);
+                        }
                         data = sanitizarParaFirestore({
                             ...data,
                             updatedAtMs: Date.now(),
@@ -1709,6 +1746,29 @@
                 }
             } else if (storageKey === 'cat_alogo_equipo_v1') {
                 window.dispatchEvent(new CustomEvent('cat-alogo:equipo-actualizado', { detail: dataObj }));
+            } else if (storageKey === 'cat_alogo_sistema_cfg_v1') {
+                if (typeof window.aplicarTemaGlobalCfg === 'function') window.aplicarTemaGlobalCfg(dataObj?.modoOscuro);
+                if (typeof window.sincronizarPerfilConDashboardYEcosistemaCfg === 'function') {
+                    window.sincronizarPerfilConDashboardYEcosistemaCfg(dataObj);
+                }
+                if (document.getElementById('config-module-root') && typeof window.renderizarEtapa2NegocioCfg === 'function') {
+                    window.renderizarEtapa2NegocioCfg();
+                }
+                window.dispatchEvent(new CustomEvent('cat-alogo:sistema-cfg-actualizado', { detail: dataObj }));
+            } else if (storageKey === 'cat_alogo_medios_pago_v1') {
+                window.dispatchEvent(new CustomEvent('cat-alogo:medios-pago-actualizados', { detail: dataObj }));
+            } else if (storageKey === 'cat_alogo_ticket_cfg_v1' || storageKey === 'cat_alogo_sistema_pro_v1') {
+                if (document.getElementById('config-module-root')) {
+                    if (typeof window.renderizarEtapa3PosCfg === 'function') window.renderizarEtapa3PosCfg();
+                    if (typeof window.renderizarEtapa3MantCfg === 'function') window.renderizarEtapa3MantCfg();
+                }
+                window.dispatchEvent(new CustomEvent('cat-alogo:pro-cfg-actualizado', { detail: dataObj }));
+            } else if (storageKey === 'cat_alogo_plantilla_prov_opts_v1') {
+                if (document.getElementById('config-module-root') && typeof window.renderizarEtapa2NegocioCfg === 'function') {
+                    window.renderizarEtapa2NegocioCfg();
+                }
+            } else if (storageKey === 'cat_alogo_pdf_config_v1') {
+                window.dispatchEvent(new CustomEvent('cat-alogo:pdf-cfg-actualizado', { detail: dataObj }));
             }
             } finally {
             state.aplicandoDesdeNube = false;
@@ -1752,20 +1812,27 @@
             state.unsubs.push(unsub);
         });
 
-        // Listener en tiempo real para Modo Equipo (cambios de PIN o pausas desde la App del Dueño)
-        const unsubEquipo = userDoc.collection('config').doc('equipo').onSnapshot((snap) => {
-            if (!snap.exists || snap.metadata.hasPendingWrites) return;
-            const data = snap.data();
-            if (!data) return;
-            if (data.deviceId && data.deviceId === getPcDeviceId()) return;
-            escribirLocalSilencioso('cat_alogo_equipo_v1', data);
-            state.ultimaSync = new Date().toISOString();
-            guardarConfigSync({ ultimaSync: state.ultimaSync });
-            actualizarTarjetaSyncEnAjustes();
-        }, (err) => {
-            console.warn('Error en listener de config/equipo:', err);
+        // Listeners en tiempo real para TODAS las configuraciones (Perfil, Alias/Medios, Tickets, PDF, Equipo)
+        Object.entries(DOCUMENTOS_CONFIG).forEach(([storageKey, meta]) => {
+            const unsubCfg = userDoc.collection('config').doc(meta.docId).onSnapshot((snap) => {
+                if (!snap.exists || snap.metadata.hasPendingWrites) return;
+                const data = snap.data();
+                if (!data) return;
+                const faltaEnLocal = !localStorage.getItem(storageKey);
+                if (!faltaEnLocal && data.deviceId && data.deviceId === getPcDeviceId()) return;
+
+                const valorFinal = meta.isArray
+                    ? (Array.isArray(data.items) ? data.items : [])
+                    : data;
+                escribirLocalSilencioso(storageKey, valorFinal);
+                state.ultimaSync = new Date().toISOString();
+                guardarConfigSync({ ultimaSync: state.ultimaSync });
+                actualizarTarjetaSyncEnAjustes();
+            }, (err) => {
+                console.warn(`Error en listener de config/${meta.docId}:`, err);
+            });
+            state.unsubs.push(unsubCfg);
         });
-        state.unsubs.push(unsubEquipo);
 
         state.conectado = true;
         actualizarTarjetaSyncEnAjustes();
@@ -1865,13 +1932,18 @@
                 });
             }
 
-            const eqSnap = await userDoc.collection('config').doc('equipo').get();
-            if (eqSnap.exists) {
-                const eqData = eqSnap.data();
-                if (eqData && !(eqData.deviceId && eqData.deviceId === getPcDeviceId())) {
-                    escribirLocalSilencioso('cat_alogo_equipo_v1', eqData);
-                    recibidos++;
-                }
+            for (const [storageKey, meta] of Object.entries(DOCUMENTOS_CONFIG)) {
+                const cfgSnap = await userDoc.collection('config').doc(meta.docId).get();
+                if (!cfgSnap.exists) continue;
+                const cfgData = cfgSnap.data();
+                if (!cfgData) continue;
+                const faltaEnLocal = !localStorage.getItem(storageKey);
+                if (!faltaEnLocal && cfgData.deviceId && cfgData.deviceId === getPcDeviceId()) continue;
+                const valorFinal = meta.isArray
+                    ? (Array.isArray(cfgData.items) ? cfgData.items : [])
+                    : cfgData;
+                escribirLocalSilencioso(storageKey, valorFinal);
+                recibidos++;
             }
 
             if (!state.conectado && obtenerConfigSync().autoSync) {
@@ -2027,9 +2099,14 @@
                 });
             }
 
-            const eqSnapBajar = await userDoc.collection('config').doc('equipo').get();
-            if (eqSnapBajar.exists && eqSnapBajar.data()) {
-                escribirLocalSilencioso('cat_alogo_equipo_v1', eqSnapBajar.data());
+            for (const [storageKey, meta] of Object.entries(DOCUMENTOS_CONFIG)) {
+                const cfgSnap = await userDoc.collection('config').doc(meta.docId).get();
+                if (!cfgSnap.exists || !cfgSnap.data()) continue;
+                const cfgData = cfgSnap.data();
+                const valorFinal = meta.isArray
+                    ? (Array.isArray(cfgData.items) ? cfgData.items : [])
+                    : cfgData;
+                escribirLocalSilencioso(storageKey, valorFinal);
                 recibidos++;
             }
 
@@ -2186,11 +2263,44 @@
         }
     });
 
+    async function sincronizarAntesDeSalir() {
+        if (!puedeSincronizarAhora()) return;
+        try {
+            await procesarColaPendiente();
+            const userDoc = state.db.collection('users').doc(state.uid);
+            const myDeviceId = getPcDeviceId();
+            const batch = state.db.batch();
+            let cant = 0;
+
+            for (const [storageKey, meta] of Object.entries(DOCUMENTOS_CONFIG)) {
+                const val = leerJson(storageKey, null);
+                if (!val) continue;
+                let payload = meta.isArray ? { items: Array.isArray(val) ? val : [] } : val;
+                payload = await prepararPayloadConfigSeguro(meta.docId, payload);
+                batch.set(
+                    userDoc.collection('config').doc(meta.docId),
+                    sanitizarParaFirestore({
+                        ...payload,
+                        updatedAtMs: Date.now(),
+                        updatedBy: 'web_pc',
+                        deviceId: myDeviceId
+                    }),
+                    { merge: true }
+                );
+                cant++;
+            }
+            if (cant > 0) await batch.commit();
+        } catch (err) {
+            console.warn('Error guardando configuraciones antes de cerrar sesión:', err);
+        }
+    }
+
     window.CatAlogoSync = {
         forzarSincronizacion: () => forzarSincronizacionBidireccional(false),
         subirBovedaCompleta: subirBovedaCompletaANube,
         bajarBovedaDesdeNube,
         procesarColaPendiente,
+        sincronizarAntesDeSalir,
         ajustarStockAtomico: (prodId, delta) => {
             if (!delta) return;
             encolarOperacion({ tipo: 'atomic', subcol: 'inventario', docId: String(prodId), field: 'stock', delta: Number(delta) });
