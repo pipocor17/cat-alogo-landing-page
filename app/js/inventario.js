@@ -2415,20 +2415,214 @@ if (!window._invToggleStudioDelegado) {
 })();
 
 /* ==========================================================================
-   MODAL PRO: CALCULADORA DE MARGEN & COSTOS EN INVENTARIO
+   MODAL PRO: CALCULADORA DE MARGEN & COSTOS EN INVENTARIO (2 PESTAÑAS)
    ========================================================================== */
 (function () {
+    const STYLE_ID_CALC = 'inv-calc-pro-styles';
+
     const calcState = {
-        modoCalculo: 'markup', // 'markup' (sobre costo) | 'margen' (sobre venta)
-        redondeo: 'none',      // 'none' | '10' | '50' | '100' | '99'
+        tabActiva: 'calculo',   // 'calculo' | 'aplicar'
+        modoCalculo: 'markup',  // 'markup' (sobre costo) | 'margen' (sobre venta)
+        redondeo: 'none',       // 'none' | '10' | '50' | '100' | '99'
+        destinoAplicar: 'normal', // 'normal' | 'oferta'
+        precioOverride: null,   // null = usa fórmula | number = precio editado manualmente o ajustado %
+        precioBaseFormula: 0,   // precio calculado por fórmula antes de override
         precioFinalCalc: 0,
+        precioSinIvaCalc: 0,
+        comisionMontoCalc: 0,
+        gananciaNetaCalc: 0,
+        margenRealPctCalc: 0,
+        markupPctCalc: 0,
         costoTotalCalc: 0,
         costoDirectoCalc: 0
     };
 
+    function asegurarEstilosCalcPro() {
+        if (document.getElementById(STYLE_ID_CALC)) return;
+        const st = document.createElement('style');
+        st.id = STYLE_ID_CALC;
+        st.textContent = `
+            .inv-calc-tabs-nav {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 6px;
+                padding: 4px;
+                background: #f1f5f9;
+                border-radius: 12px;
+                margin-bottom: 0.75rem;
+            }
+            .inv-calc-tab-btn {
+                border: none;
+                background: transparent;
+                color: #475569;
+                font-size: 0.8rem;
+                font-weight: 800;
+                padding: 0.5rem 0.75rem;
+                border-radius: 9px;
+                cursor: pointer;
+                transition: all 0.15s ease;
+                font-family: inherit;
+            }
+            .inv-calc-tab-btn.active {
+                background: #ffffff;
+                color: #0f766e;
+                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+            }
+            .inv-calc-tab-panel { display: none; }
+            .inv-calc-tab-panel.active { display: flex; flex-direction: column; gap: 0.75rem; }
+
+            .inv-calc-res-final-edit {
+                display: flex;
+                align-items: center;
+                gap: 4px;
+                background: #ecfdf5;
+                border: 1.5px solid #10b981;
+                border-radius: 10px;
+                padding: 4px 10px;
+                transition: box-shadow 0.15s ease, border-color 0.15s ease;
+            }
+            .inv-calc-res-final-edit:focus-within {
+                border-color: #047857;
+                box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+                background: #ffffff;
+            }
+            .inv-calc-res-final-edit span {
+                font-size: 1.25rem;
+                font-weight: 900;
+                color: #047857;
+            }
+            .inv-calc-res-final-edit input {
+                width: 125px;
+                border: none;
+                background: transparent;
+                font-size: 1.35rem;
+                font-weight: 900;
+                color: #047857;
+                text-align: right;
+                outline: none;
+                font-family: inherit;
+            }
+            .inv-calc-edit-hint {
+                display: block;
+                font-size: 0.68rem;
+                color: #64748b;
+                font-weight: 600;
+                margin-top: 2px;
+            }
+
+            .inv-calc-semaforo {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+                flex-wrap: wrap;
+                margin-top: 0.55rem;
+                padding: 0.45rem 0.7rem;
+                border-radius: 9px;
+                font-size: 0.76rem;
+                font-weight: 800;
+                border: 1px solid transparent;
+            }
+            .inv-calc-semaforo.is-ok   { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+            .inv-calc-semaforo.is-warn { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+            .inv-calc-semaforo.is-loss { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+
+            .inv-calc-override-tag {
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+                font-size: 0.68rem;
+                font-weight: 800;
+                padding: 2px 7px;
+                border-radius: 999px;
+                background: #eef2ff;
+                color: #4338ca;
+                border: 1px solid #c7d2fe;
+            }
+            .inv-calc-override-tag button {
+                border: none;
+                background: transparent;
+                color: #4338ca;
+                font-weight: 900;
+                cursor: pointer;
+                padding: 0 2px;
+                font-size: 0.74rem;
+            }
+
+            .inv-calc-sync-strip {
+                display: grid;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: 0.5rem;
+                padding: 0.65rem 0.75rem;
+                border-radius: 12px;
+                background: #f8fafc;
+                border: 1px solid #e2e8f0;
+                text-align: center;
+            }
+            .inv-calc-sync-strip small {
+                display: block;
+                font-size: 0.66rem;
+                font-weight: 700;
+                color: #64748b;
+                text-transform: uppercase;
+            }
+            .inv-calc-sync-strip strong {
+                font-size: 0.92rem;
+                font-weight: 900;
+                color: #0f172a;
+            }
+
+            .inv-calc-dest-group {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 0.45rem;
+            }
+            .inv-calc-dest-btn {
+                border: 1.5px solid #cbd5e1;
+                background: #ffffff;
+                color: #334155;
+                font-size: 0.76rem;
+                font-weight: 800;
+                padding: 0.45rem 0.6rem;
+                border-radius: 9px;
+                cursor: pointer;
+                font-family: inherit;
+                transition: all 0.14s ease;
+            }
+            .inv-calc-dest-btn.active {
+                background: #ecfdf5;
+                border-color: #047857;
+                color: #065f46;
+            }
+            .inv-calc-oferta-warn {
+                font-size: 0.72rem;
+                font-weight: 700;
+                color: #b45309;
+                background: #fffbeb;
+                border: 1px solid #fde68a;
+                border-radius: 8px;
+                padding: 0.4rem 0.65rem;
+            }
+            .inv-calc-proy-row {
+                display: flex;
+                justify-content: space-between;
+                font-size: 0.76rem;
+                color: #0369a1;
+                background: #f0f9ff;
+                border: 1px solid #bae6fd;
+                border-radius: 8px;
+                padding: 0.35rem 0.65rem;
+                margin-top: 0.4rem;
+                font-weight: 700;
+            }
+        `;
+        document.head.appendChild(st);
+    }
+
     function fmtArsCalc(val) {
         const n = Number(val) || 0;
-        return `$${n.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+        const signo = n < 0 ? '-' : '';
+        return `${signo}$${Math.abs(n).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
     }
 
     function redondearComercialCalc(val, modo) {
@@ -2465,7 +2659,7 @@ if (!window._invToggleStudioDelegado) {
         btn.type = 'button';
         btn.id = 'btn-abrir-calc-costos';
         btn.className = 'inv-btn inv-btn-light';
-        btn.title = 'Calcular precio de venta según costo, gastos fijos, margen e IVA';
+        btn.title = 'Calcular precio de venta según costo, gastos fijos, comisiones, margen e IVA';
         btn.innerHTML = '🧮 Calc. Costos';
 
         const btnExport = document.getElementById('btn-inv-exportar-imprimir');
@@ -2473,7 +2667,62 @@ if (!window._invToggleStudioDelegado) {
         else actions.prepend(btn);
     }
 
+    function sincronizarChipsPresetsCalc() {
+        const modal = document.getElementById('modal-inv-calc-costos');
+        if (!modal) return;
+
+        // Preset 100% -> 80% cuando el modo es Margen Bruto Real
+        const lastMargenBtn = modal.querySelector('#calc-margen-presets .inv-calc-pill:last-child');
+        const inpMargen = document.getElementById('calc-margen-pct');
+        if (lastMargenBtn) {
+            const valMaxPreset = calcState.modoCalculo === 'margen' ? '80' : '100';
+            lastMargenBtn.setAttribute('data-mval', valMaxPreset);
+            lastMargenBtn.textContent = `${valMaxPreset}%`;
+        }
+        if (inpMargen) {
+            inpMargen.max = calcState.modoCalculo === 'margen' ? '95' : '1000';
+        }
+
+        const mVal = parseFloat(inpMargen?.value);
+        modal.querySelectorAll('#calc-margen-presets .inv-calc-pill').forEach(b => {
+            const v = parseFloat(b.getAttribute('data-mval'));
+            b.classList.toggle('active', !isNaN(mVal) && Math.abs(mVal - v) < 0.01);
+        });
+
+        const iVal = parseFloat(document.getElementById('calc-iva-pct')?.value);
+        modal.querySelectorAll('#calc-iva-presets .inv-calc-pill').forEach(b => {
+            const v = parseFloat(b.getAttribute('data-ival'));
+            b.classList.toggle('active', !isNaN(iVal) && Math.abs(iVal - v) < 0.01);
+        });
+
+        const cVal = parseFloat(document.getElementById('calc-comision-pct')?.value);
+        modal.querySelectorAll('#calc-comision-presets .inv-calc-pill').forEach(b => {
+            const v = parseFloat(b.getAttribute('data-cval'));
+            b.classList.toggle('active', !isNaN(cVal) && Math.abs(cVal - v) < 0.01);
+        });
+
+        modal.querySelectorAll('#calc-round-pills .inv-calc-pill').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-round') === calcState.redondeo);
+        });
+    }
+
+    function cambiarTabCalculadora(tab) {
+        calcState.tabActiva = tab === 'aplicar' ? 'aplicar' : 'calculo';
+        const modal = document.getElementById('modal-inv-calc-costos');
+        if (!modal) return;
+        modal.querySelectorAll('.inv-calc-tab-btn').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-calctab') === calcState.tabActiva);
+        });
+        modal.querySelectorAll('.inv-calc-tab-panel').forEach(p => {
+            p.classList.toggle('active', p.id === `calc-tab-${calcState.tabActiva}`);
+        });
+        if (calcState.tabActiva === 'aplicar') {
+            actualizarComparativaProductoCalc();
+        }
+    }
+
     function asegurarModalCalculadoraCostos() {
+        asegurarEstilosCalcPro();
         let modal = document.getElementById('modal-inv-calc-costos');
         if (modal) return modal;
 
@@ -2484,143 +2733,233 @@ if (!window._invToggleStudioDelegado) {
                     <header class="inv-calc-head">
                         <div>
                             <h3 id="inv-calc-title">🧮 Calculadora de Margen &amp; Costos</h3>
-                            <p>Calcula el precio final cubriendo costo directo, gastos fijos, ganancia e IVA y aplícalo a tu inventario.</p>
+                            <p>Calcula el precio final cubriendo costo, gastos fijos, comisiones e IVA, o simula precios inversos.</p>
                         </div>
                         <button type="button" class="inv-exp-close" id="btn-cerrar-modal-calc">✕</button>
                     </header>
 
                     <div class="inv-calc-body">
-                        <div class="inv-calc-mode-bar" id="inv-calc-mode-bar">
-                            <button type="button" class="inv-calc-mode-btn active" data-cmode="markup" title="Precio = Costo × (1 + Margen%)">
-                                📈 Sobre Costo (Markup)
-                            </button>
-                            <button type="button" class="inv-calc-mode-btn" data-cmode="margen" title="Margen real sobre precio de venta: Costo ÷ (1 - Margen%)">
-                                🎯 Margen Bruto Real
-                            </button>
+                        <!-- NAVEGACIÓN DE 2 PESTAÑAS SINCRONIZADAS -->
+                        <div class="inv-calc-tabs-nav" id="inv-calc-tabs-nav">
+                            <button type="button" class="inv-calc-tab-btn active" data-calctab="calculo">🧮 Cálculo &amp; Precio</button>
+                            <button type="button" class="inv-calc-tab-btn" data-calctab="aplicar">📦 Aplicar al Inventario</button>
                         </div>
 
-                        <div class="inv-calc-field">
-                            <label for="calc-costo-directo">Precio de Compra (Costo Directo)</label>
-                            <div class="inv-calc-inp-wrap">
-                                <span>$</span>
-                                <input type="number" id="calc-costo-directo" min="0" step="0.01" placeholder="Ej: 1000">
+                        <!-- PESTAÑA 1: CÁLCULO & PRECIO -->
+                        <div class="inv-calc-tab-panel active" id="calc-tab-calculo">
+                            <div class="inv-calc-mode-bar" id="inv-calc-mode-bar">
+                                <button type="button" class="inv-calc-mode-btn active" data-cmode="markup" title="Ganancia expresada como % sobre el costo total">
+                                    📈 Sobre Costo (Markup)
+                                </button>
+                                <button type="button" class="inv-calc-mode-btn" data-cmode="margen" title="Ganancia real expresada como % sobre el precio de venta neto">
+                                    🎯 Margen Bruto Real
+                                </button>
                             </div>
-                        </div>
 
-                        <div class="inv-calc-grid-2">
                             <div class="inv-calc-field">
-                                <div class="inv-calc-field-head">
-                                    <label for="calc-gastos-fijos">Gastos Fijos Mensuales</label>
-                                    <button type="button" class="inv-calc-mini-link" id="btn-calc-traer-opex" title="Sumar gastos del mes actual cargados en Finanzas">⚡ Traer de Finanzas</button>
-                                </div>
+                                <label for="calc-costo-directo">Precio de Compra (Costo Directo)</label>
                                 <div class="inv-calc-inp-wrap">
                                     <span>$</span>
-                                    <input type="number" id="calc-gastos-fijos" min="0" step="1" placeholder="Ej: 20000">
+                                    <input type="number" id="calc-costo-directo" min="0" step="0.01" placeholder="Ej: 1000">
                                 </div>
                             </div>
 
+                            <div class="inv-calc-grid-2">
+                                <div class="inv-calc-field">
+                                    <div class="inv-calc-field-head">
+                                        <label for="calc-gastos-fijos">Gastos Fijos Mensuales</label>
+                                        <button type="button" class="inv-calc-mini-link" id="btn-calc-traer-opex" title="Sumar gastos del mes actual cargados en Finanzas">⚡ Traer de Finanzas</button>
+                                    </div>
+                                    <div class="inv-calc-inp-wrap">
+                                        <span>$</span>
+                                        <input type="number" id="calc-gastos-fijos" min="0" step="1" placeholder="Ej: 20000">
+                                    </div>
+                                </div>
+
+                                <div class="inv-calc-field">
+                                    <label for="calc-volumen-mensual">Volumen Mensual (Unidades)</label>
+                                    <div class="inv-calc-inp-wrap">
+                                        <input type="number" id="calc-volumen-mensual" min="1" step="1" placeholder="Ej: 100">
+                                        <span>u.</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="inv-calc-grid-2">
+                                <div class="inv-calc-field">
+                                    <label for="calc-margen-pct">Margen de Ganancia Deseado</label>
+                                    <div class="inv-calc-inp-wrap">
+                                        <input type="number" id="calc-margen-pct" min="0" max="1000" step="0.5" value="30">
+                                        <span>%</span>
+                                    </div>
+                                    <div class="inv-calc-pills-row" id="calc-margen-presets">
+                                        <button type="button" class="inv-calc-pill" data-mval="25">25%</button>
+                                        <button type="button" class="inv-calc-pill active" data-mval="30">30%</button>
+                                        <button type="button" class="inv-calc-pill" data-mval="45">45%</button>
+                                        <button type="button" class="inv-calc-pill" data-mval="60">60%</button>
+                                        <button type="button" class="inv-calc-pill" data-mval="100">100%</button>
+                                    </div>
+                                </div>
+
+                                <div class="inv-calc-field">
+                                    <label for="calc-iva-pct">Tasa de IVA</label>
+                                    <div class="inv-calc-inp-wrap">
+                                        <input type="number" id="calc-iva-pct" min="0" max="100" step="0.5" value="0">
+                                        <span>%</span>
+                                    </div>
+                                    <div class="inv-calc-pills-row" id="calc-iva-presets">
+                                        <button type="button" class="inv-calc-pill active" data-ival="0">0% (Exento/Mono)</button>
+                                        <button type="button" class="inv-calc-pill" data-ival="10.5">10.5%</button>
+                                        <button type="button" class="inv-calc-pill" data-ival="21">21%</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- COMISIONES / COSTOS VARIABLES (%) -->
                             <div class="inv-calc-field">
-                                <label for="calc-volumen-mensual">Volumen Mensual (Unidades)</label>
-                                <div class="inv-calc-inp-wrap">
-                                    <input type="number" id="calc-volumen-mensual" min="1" step="1" placeholder="Ej: 100">
-                                    <span>u.</span>
+                                <label for="calc-comision-pct">Comisiones / Costos Variables (Tarjetas, MP, QR, IIBB)</label>
+                                <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                                    <div class="inv-calc-inp-wrap" style="width:120px; flex-shrink:0;">
+                                        <input type="number" id="calc-comision-pct" min="0" max="60" step="0.5" value="0">
+                                        <span>%</span>
+                                    </div>
+                                    <div class="inv-calc-pills-row" id="calc-comision-presets" style="margin-top:0;">
+                                        <button type="button" class="inv-calc-pill active" data-cval="0">0%</button>
+                                        <button type="button" class="inv-calc-pill" data-cval="3">3%</button>
+                                        <button type="button" class="inv-calc-pill" data-cval="6">6%</button>
+                                        <button type="button" class="inv-calc-pill" data-cval="10">10%</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- TARJETA DE RESULTADO + PRECIO FINAL EDITABLE (INVERSO) + SEMÁFORO -->
+                            <div class="inv-calc-results">
+                                <div class="inv-calc-res-row">
+                                    <span>Costo Fijo prorrateado por unidad:</span>
+                                    <strong id="calc-res-fijo-unit">$0</strong>
+                                </div>
+                                <div class="inv-calc-res-row">
+                                    <span>Costo Total Unitario (Compra + Fijo):</span>
+                                    <strong id="calc-res-costo-total">$0</strong>
+                                </div>
+                                <div class="inv-calc-res-row" id="calc-res-comision-row" style="display:none;">
+                                    <span id="calc-res-comision-lbl">Comisiones / Variables (0%):</span>
+                                    <strong style="color:#d97706;" id="calc-res-comision-val">-$0</strong>
+                                </div>
+                                <div class="inv-calc-res-row is-profit">
+                                    <span>Ganancia Neta estimada por unidad:</span>
+                                    <strong id="calc-res-ganancia">+$0</strong>
+                                </div>
+                                <div class="inv-calc-res-row">
+                                    <span>Precio de Venta (sin IVA):</span>
+                                    <strong id="calc-res-sin-iva">$0</strong>
+                                </div>
+
+                                <div class="inv-calc-res-final">
+                                    <div>
+                                        <span>Precio Final (con IVA):</span>
+                                        <small class="inv-calc-edit-hint">✏️ Editable para cálculo inverso</small>
+                                    </div>
+                                    <div class="inv-calc-res-final-edit">
+                                        <span>$</span>
+                                        <input type="number" id="calc-res-final-inp" min="0" step="0.01" value="0" title="Escribí un precio final objetivo para calcular tu margen real">
+                                    </div>
+                                </div>
+
+                                <div class="inv-calc-semaforo is-ok" id="calc-semaforo-box">
+                                    <span id="calc-sem-metrics">Margen Real: 0.0% • Markup: 0.0%</span>
+                                    <span id="calc-sem-estado">Listo</span>
+                                </div>
+
+                                <div class="inv-calc-proy-row" id="calc-proy-mensual-row" style="display:none;">
+                                    <span id="calc-proy-lbl">Ganancia mensual estimada:</span>
+                                    <strong id="calc-proy-val">+$0</strong>
+                                </div>
+                            </div>
+
+                            <!-- AJUSTE RÁPIDO SOBRE PRECIO FINAL (%) + REDONDEO -->
+                            <div class="inv-calc-quick-box">
+                                <div class="inv-calc-field">
+                                    <div class="inv-calc-field-head">
+                                        <label for="calc-ajuste-paso">Ajuste sobre Precio Final (%)</label>
+                                        <span class="inv-calc-override-tag" id="calc-override-tag" style="display:none;">
+                                            <span id="calc-override-txt">+0%</span>
+                                            <button type="button" id="btn-calc-reset-override" title="Volver al precio calculado por fórmula">↺</button>
+                                        </span>
+                                    </div>
+                                    <div class="inv-calc-adj-ctrl">
+                                        <button type="button" class="inv-calc-adj-btn is-minus" id="btn-calc-adj-minus" title="Restar % al precio final">−</button>
+                                        <input type="number" id="calc-ajuste-paso" min="0.5" max="100" step="0.5" value="5">
+                                        <button type="button" class="inv-calc-adj-btn is-plus" id="btn-calc-adj-plus" title="Sumar % al precio final">+</button>
+                                    </div>
+                                </div>
+
+                                <div class="inv-calc-field">
+                                    <label>Redondeo Comercial del Precio Final</label>
+                                    <div class="inv-calc-pills-row" id="calc-round-pills">
+                                        <button type="button" class="inv-calc-pill active" data-round="none">Exacto</button>
+                                        <button type="button" class="inv-calc-pill" data-round="10">$10</button>
+                                        <button type="button" class="inv-calc-pill" data-round="50">$50</button>
+                                        <button type="button" class="inv-calc-pill" data-round="100">$100</button>
+                                        <button type="button" class="inv-calc-pill" data-round="99">...99</button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
 
-                        <div class="inv-calc-grid-2">
-                            <div class="inv-calc-field">
-                                <label for="calc-margen-pct">Margen de Ganancia Deseado</label>
-                                <div class="inv-calc-inp-wrap">
-                                    <input type="number" id="calc-margen-pct" min="0" max="1000" step="0.5" value="30">
-                                    <span>%</span>
+                        <!-- PESTAÑA 2: APLICAR AL INVENTARIO (SINCRONIZADA) -->
+                        <div class="inv-calc-tab-panel" id="calc-tab-aplicar">
+                            <div class="inv-calc-sync-strip">
+                                <div>
+                                    <small>Precio Final</small>
+                                    <strong id="calc-sync-precio" style="color:#047857;">$0</strong>
                                 </div>
-                                <div class="inv-calc-pills-row" id="calc-margen-presets">
-                                    <button type="button" class="inv-calc-pill" data-mval="25">25%</button>
-                                    <button type="button" class="inv-calc-pill active" data-mval="30">30%</button>
-                                    <button type="button" class="inv-calc-pill" data-mval="45">45%</button>
-                                    <button type="button" class="inv-calc-pill" data-mval="60">60%</button>
-                                    <button type="button" class="inv-calc-pill" data-mval="100">100%</button>
+                                <div>
+                                    <small>Costo Directo</small>
+                                    <strong id="calc-sync-costo">$0</strong>
                                 </div>
-                            </div>
-
-                            <div class="inv-calc-field">
-                                <label for="calc-iva-pct">Tasa de IVA</label>
-                                <div class="inv-calc-inp-wrap">
-                                    <input type="number" id="calc-iva-pct" min="0" max="100" step="0.5" value="21">
-                                    <span>%</span>
-                                </div>
-                                <div class="inv-calc-pills-row" id="calc-iva-presets">
-                                    <button type="button" class="inv-calc-pill" data-ival="0">0% (Exento/Mono)</button>
-                                    <button type="button" class="inv-calc-pill" data-ival="10.5">10.5%</button>
-                                    <button type="button" class="inv-calc-pill active" data-ival="21">21%</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="inv-calc-results">
-                            <div class="inv-calc-res-row">
-                                <span>Costo Fijo prorrateado por unidad:</span>
-                                <strong id="calc-res-fijo-unit">$0</strong>
-                            </div>
-                            <div class="inv-calc-res-row">
-                                <span>Costo Total Unitario (Compra + Fijo):</span>
-                                <strong id="calc-res-costo-total">$0</strong>
-                            </div>
-                            <div class="inv-calc-res-row is-profit">
-                                <span>Ganancia Neta estimada por unidad:</span>
-                                <strong id="calc-res-ganancia">+$0</strong>
-                            </div>
-                            <div class="inv-calc-res-row">
-                                <span>Precio de Venta (sin IVA):</span>
-                                <strong id="calc-res-sin-iva">$0</strong>
-                            </div>
-                            <div class="inv-calc-res-final">
-                                <span>Precio Final (con IVA):</span>
-                                <strong id="calc-res-final">$0</strong>
-                            </div>
-                        </div>
-
-                        <div class="inv-calc-quick-box">
-                            <div class="inv-calc-field">
-                                <label for="calc-ajuste-paso">Ajuste Rápido de Margen (%)</label>
-                                <div class="inv-calc-adj-ctrl">
-                                    <button type="button" class="inv-calc-adj-btn is-minus" id="btn-calc-adj-minus" title="Restar al margen">−</button>
-                                    <input type="number" id="calc-ajuste-paso" min="1" max="100" step="1" value="10">
-                                    <button type="button" class="inv-calc-adj-btn is-plus" id="btn-calc-adj-plus" title="Sumar al margen">+</button>
+                                <div>
+                                    <small>Margen Real</small>
+                                    <strong id="calc-sync-margen">0.0%</strong>
                                 </div>
                             </div>
 
-                            <div class="inv-calc-field">
-                                <label>Redondeo Comercial del Precio Final</label>
-                                <div class="inv-calc-pills-row" id="calc-round-pills">
-                                    <button type="button" class="inv-calc-pill active" data-round="none">Exacto</button>
-                                    <button type="button" class="inv-calc-pill" data-round="10">$10</button>
-                                    <button type="button" class="inv-calc-pill" data-round="50">$50</button>
-                                    <button type="button" class="inv-calc-pill" data-round="100">$100</button>
-                                    <button type="button" class="inv-calc-pill" data-round="99">...99</button>
+                            <div class="inv-calc-apply-box">
+                                <div class="inv-calc-field">
+                                    <div class="inv-calc-field-head">
+                                        <label for="calc-buscar-prod">Seleccionar Producto del Inventario</label>
+                                        <button type="button" class="inv-calc-mini-link" id="btn-calc-cargar-costo" style="display:none;" title="Traer el costo guardado de este producto a la calculadora">
+                                            ↙ Cargar costo actual
+                                        </button>
+                                    </div>
+                                    <input type="text" id="calc-buscar-prod" class="inv-sort-select" style="width:100%; margin-bottom:0.35rem;" placeholder="🔍 Filtrar producto por nombre o SKU...">
+                                    <select id="calc-select-prod" class="inv-sort-select" style="width:100%; padding:0.52rem 0.65rem;">
+                                        <option value="">-- Selecciona un producto... --</option>
+                                    </select>
                                 </div>
-                            </div>
-                        </div>
 
-                        <div class="inv-calc-apply-box">
-                            <div class="inv-calc-field">
-                                <label for="calc-buscar-prod">Aplicar a Producto del Inventario</label>
-                                <input type="text" id="calc-buscar-prod" class="inv-sort-select" style="width:100%; margin-bottom:0.3rem;" placeholder="🔍 Filtrar producto por nombre o SKU...">
-                                <select id="calc-select-prod" class="inv-sort-select" style="width:100%; padding:0.5rem 0.65rem;">
-                                    <option value="">-- Selecciona un producto... --</option>
-                                </select>
-                            </div>
+                                <div class="inv-calc-field">
+                                    <label>Aplicar precio calculado como:</label>
+                                    <div class="inv-calc-dest-group" id="calc-dest-group">
+                                        <button type="button" class="inv-calc-dest-btn active" data-dest="normal">🏷️ Precio Normal</button>
+                                        <button type="button" class="inv-calc-dest-btn" data-dest="oferta">🔥 Precio Oferta</button>
+                                    </div>
+                                </div>
 
-                            <div class="inv-calc-prod-compare" id="calc-prod-compare" style="display:none;">
-                                <span id="calc-cmp-actual">Actual: $0</span>
-                                <strong id="calc-cmp-diff" style="color:#0f766e;">Nuevo: $0</strong>
-                            </div>
+                                <div class="inv-calc-prod-compare" id="calc-prod-compare" style="display:none;">
+                                    <span id="calc-cmp-actual">Actual: $0</span>
+                                    <strong id="calc-cmp-diff" style="color:#0f766e;">Nuevo: $0</strong>
+                                </div>
 
-                            <label class="inv-calc-chk">
-                                <input type="checkbox" id="calc-chk-guardar-costo" checked>
-                                <span>Guardar también el <strong>Costo Directo</strong> en el producto (para reportes de Finanzas)</span>
-                            </label>
+                                <div class="inv-calc-oferta-warn" id="calc-oferta-warn" style="display:none;">
+                                    ⚠️ El precio de oferta calculado es igual o mayor al Precio Normal actual del producto.
+                                </div>
+
+                                <label class="inv-calc-chk">
+                                    <input type="checkbox" id="calc-chk-guardar-costo" checked>
+                                    <span>Guardar también el <strong>Costo Directo</strong> en el producto (para reportes de Finanzas)</span>
+                                </label>
+                            </div>
                         </div>
                     </div>
 
@@ -2669,76 +3008,199 @@ if (!window._invToggleStudioDelegado) {
         }
     }
 
-    function recalcularMargenYCostos() {
+    function recalcularMargenYCostos(respetarOverride = false) {
+        if (!respetarOverride) {
+            calcState.precioOverride = null;
+        }
+
         const costoDirecto = Math.max(0, parseFloat(document.getElementById('calc-costo-directo')?.value) || 0);
         const gastosFijos = Math.max(0, parseFloat(document.getElementById('calc-gastos-fijos')?.value) || 0);
         const volumen = Math.max(0, parseFloat(document.getElementById('calc-volumen-mensual')?.value) || 0);
-        let margenPct = Math.max(0, parseFloat(document.getElementById('calc-margen-pct')?.value) || 0);
+        const margenPct = Math.max(0, parseFloat(document.getElementById('calc-margen-pct')?.value) || 0);
         const ivaPct = Math.max(0, parseFloat(document.getElementById('calc-iva-pct')?.value) || 0);
+        const comisionPct = Math.max(0, Math.min(60, parseFloat(document.getElementById('calc-comision-pct')?.value) || 0));
+
+        const t = ivaPct / 100;
+        const c = comisionPct / 100;
+        const m = margenPct / 100;
 
         const fijoUnit = (gastosFijos > 0 && volumen > 0) ? (gastosFijos / volumen) : 0;
         const costoTotal = costoDirecto + fijoUnit;
 
-        let precioSinIva = 0;
+        // 1. Precio calculado por fórmula (cubriendo costo, ganancia, comisiones sobre final e IVA)
+        let precioFormulaBruto = 0;
         if (costoTotal > 0) {
             if (calcState.modoCalculo === 'margen') {
-                const mSeg = Math.min(99, margenPct);
-                precioSinIva = costoTotal / (1 - (mSeg / 100));
+                const denom = Math.max(0.01, 1 - Math.min(0.95, m) - c * (1 + t));
+                precioFormulaBruto = (costoTotal / denom) * (1 + t);
             } else {
-                precioSinIva = costoTotal * (1 + (margenPct / 100));
+                const denom = Math.max(0.01, (1 / (1 + t)) - c);
+                precioFormulaBruto = (costoTotal * (1 + m)) / denom;
             }
         }
+        const precioBaseFormula = redondearComercialCalc(precioFormulaBruto, calcState.redondeo);
+        calcState.precioBaseFormula = precioBaseFormula;
 
-        const precioConIvaBruto = precioSinIva * (1 + (ivaPct / 100));
-        const precioFinal = redondearComercialCalc(precioConIvaBruto, calcState.redondeo);
-        const precioSinIvaFinal = ivaPct > 0 ? (precioFinal / (1 + (ivaPct / 100))) : precioFinal;
-        const gananciaNeta = Math.max(0, precioSinIvaFinal - costoTotal);
+        // 2. Precio final efectivo (fórmula o manual/ajustado)
+        const precioFinal = calcState.precioOverride !== null
+            ? Math.max(0, Math.round(calcState.precioOverride * 100) / 100)
+            : precioBaseFormula;
+
+        const precioSinIva = t > 0 ? (precioFinal / (1 + t)) : precioFinal;
+        const comisionMonto = precioFinal * c;
+        const gananciaNeta = precioSinIva - costoTotal - comisionMonto;
+
+        const margenRealPct = precioSinIva > 0 ? Math.round((gananciaNeta / precioSinIva) * 1000) / 10 : 0;
+        const markupPct = costoTotal > 0 ? Math.round((gananciaNeta / costoTotal) * 1000) / 10 : 0;
 
         calcState.costoDirectoCalc = Math.round(costoDirecto * 100) / 100;
         calcState.costoTotalCalc = Math.round(costoTotal * 100) / 100;
         calcState.precioFinalCalc = precioFinal;
+        calcState.precioSinIvaCalc = Math.round(precioSinIva * 100) / 100;
+        calcState.comisionMontoCalc = Math.round(comisionMonto * 100) / 100;
+        calcState.gananciaNetaCalc = Math.round(gananciaNeta * 100) / 100;
+        calcState.margenRealPctCalc = margenRealPct;
+        calcState.markupPctCalc = markupPct;
 
-        const setTxt = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+        const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
         setTxt('calc-res-fijo-unit', fmtArsCalc(Math.round(fijoUnit * 100) / 100));
-        setTxt('calc-res-costo-total', fmtArsCalc(Math.round(costoTotal * 100) / 100));
-        setTxt('calc-res-ganancia', `+${fmtArsCalc(Math.round(gananciaNeta * 100) / 100)}`);
-        setTxt('calc-res-sin-iva', fmtArsCalc(Math.round(precioSinIva * 100) / 100));
-        setTxt('calc-res-final', fmtArsCalc(precioFinal));
+        setTxt('calc-res-costo-total', fmtArsCalc(calcState.costoTotalCalc));
 
+        const comRow = document.getElementById('calc-res-comision-row');
+        if (comRow) {
+            comRow.style.display = comisionPct > 0 ? 'flex' : 'none';
+            setTxt('calc-res-comision-lbl', `Comisiones / Variables (${comisionPct}%):`);
+            setTxt('calc-res-comision-val', `-${fmtArsCalc(calcState.comisionMontoCalc)}`);
+        }
+
+        const ganEl = document.getElementById('calc-res-ganancia');
+        if (ganEl) {
+            ganEl.textContent = `${calcState.gananciaNetaCalc >= 0 ? '+' : ''}${fmtArsCalc(calcState.gananciaNetaCalc)}`;
+            ganEl.style.color = calcState.gananciaNetaCalc < 0 ? '#dc2626' : '#059669';
+        }
+        setTxt('calc-res-sin-iva', fmtArsCalc(calcState.precioSinIvaCalc));
+
+        const inpFinal = document.getElementById('calc-res-final-inp');
+        if (inpFinal && document.activeElement !== inpFinal) {
+            inpFinal.value = precioFinal;
+        }
+
+        // Semáforo + doble indicador
+        const semBox = document.getElementById('calc-semaforo-box');
+        const semMet = document.getElementById('calc-sem-metrics');
+        const semEst = document.getElementById('calc-sem-estado');
+        if (semBox && semMet && semEst) {
+            semMet.textContent = `Margen Real: ${margenRealPct.toFixed(1)}% • Markup: ${markupPct.toFixed(1)}%`;
+            semBox.classList.remove('is-ok', 'is-warn', 'is-loss');
+            if (precioFinal <= 0 && costoTotal <= 0) {
+                semBox.classList.add('is-ok');
+                semEst.textContent = 'Ingresá un costo o precio';
+            } else if (calcState.gananciaNetaCalc < 0) {
+                semBox.classList.add('is-loss');
+                semEst.textContent = '🔴 Pérdida';
+            } else if (margenRealPct < 15) {
+                semBox.classList.add('is-warn');
+                semEst.textContent = '⚠️ Margen bajo';
+            } else {
+                semBox.classList.add('is-ok');
+                semEst.textContent = '✅ Rentable';
+            }
+        }
+
+        // Proyección mensual (solo si cargó volumen)
+        const proyRow = document.getElementById('calc-proy-mensual-row');
+        if (proyRow) {
+            if (volumen > 0 && precioFinal > 0) {
+                const ganMes = Math.round(calcState.gananciaNetaCalc * volumen * 100) / 100;
+                proyRow.style.display = 'flex';
+                setTxt('calc-proy-lbl', `Ganancia mensual est. (${volumen} u.):`);
+                setTxt('calc-proy-val', `${ganMes >= 0 ? '+' : ''}${fmtArsCalc(ganMes)}`);
+            } else {
+                proyRow.style.display = 'none';
+            }
+        }
+
+        // Indicador de ajuste / precio manual sobre base
+        const ovTag = document.getElementById('calc-override-tag');
+        const ovTxt = document.getElementById('calc-override-txt');
+        if (ovTag && ovTxt) {
+            if (calcState.precioOverride !== null && calcState.precioBaseFormula > 0) {
+                const diffPct = Math.round(((precioFinal - calcState.precioBaseFormula) / calcState.precioBaseFormula) * 1000) / 10;
+                ovTag.style.display = 'inline-flex';
+                ovTxt.textContent = `${diffPct >= 0 ? '+' : ''}${diffPct}% sobre base`;
+            } else if (calcState.precioOverride !== null) {
+                ovTag.style.display = 'inline-flex';
+                ovTxt.textContent = 'Precio manual';
+            } else {
+                ovTag.style.display = 'none';
+            }
+        }
+
+        // Sincronizar resumen superior de la Pestaña 2
+        setTxt('calc-sync-precio', fmtArsCalc(precioFinal));
+        setTxt('calc-sync-costo', fmtArsCalc(calcState.costoDirectoCalc));
+        const syncMargEl = document.getElementById('calc-sync-margen');
+        if (syncMargEl) {
+            syncMargEl.textContent = `${margenRealPct.toFixed(1)}%`;
+            syncMargEl.style.color = calcState.gananciaNetaCalc < 0 ? '#dc2626' : (margenRealPct < 15 ? '#d97706' : '#047857');
+        }
+
+        sincronizarChipsPresetsCalc();
         actualizarComparativaProductoCalc();
     }
 
     function actualizarComparativaProductoCalc() {
         const box = document.getElementById('calc-prod-compare');
         const sel = document.getElementById('calc-select-prod');
+        const btnCargarCosto = document.getElementById('btn-calc-cargar-costo');
+        const warnOferta = document.getElementById('calc-oferta-warn');
         if (!box || !sel) return;
 
         const prod = obtenerProductosCalc().find(p => String(p.id) === String(sel.value));
         if (!prod) {
             box.style.display = 'none';
+            if (btnCargarCosto) btnCargarCosto.style.display = 'none';
+            if (warnOferta) warnOferta.style.display = 'none';
             return;
         }
 
-        const actual = Number(prod.precioNormal) || 0;
+        if (btnCargarCosto) {
+            const tieneCosto = Number(prod.precioCosto) > 0;
+            btnCargarCosto.style.display = tieneCosto ? 'inline-block' : 'none';
+            if (tieneCosto) btnCargarCosto.textContent = `↙ Cargar costo (${fmtArsCalc(prod.precioCosto)})`;
+        }
+
+        const esOferta = calcState.destinoAplicar === 'oferta';
+        const actualRef = esOferta
+            ? (Number(prod.precioOferta) > 0 ? Number(prod.precioOferta) : Number(prod.precioNormal) || 0)
+            : (Number(prod.precioNormal) || 0);
         const nuevo = calcState.precioFinalCalc;
-        const diff = Math.round((nuevo - actual) * 100) / 100;
-        const pct = actual > 0 ? Math.round((diff / actual) * 1000) / 10 : 0;
+        const diff = Math.round((nuevo - actualRef) * 100) / 100;
+        const pct = actualRef > 0 ? Math.round((diff / actualRef) * 1000) / 10 : 0;
         const signo = diff >= 0 ? '+' : '';
 
         box.style.display = 'flex';
-        document.getElementById('calc-cmp-actual').textContent = `Precio actual: ${fmtArsCalc(actual)} (Costo: ${fmtArsCalc(prod.precioCosto || 0)})`;
+        document.getElementById('calc-cmp-actual').textContent =
+            `${esOferta ? 'Ref. actual' : 'Actual'}: ${fmtArsCalc(actualRef)} (Normal: ${fmtArsCalc(prod.precioNormal || 0)})`;
         const elDiff = document.getElementById('calc-cmp-diff');
-        elDiff.textContent = `Nuevo: ${fmtArsCalc(nuevo)} (${signo}${fmtArsCalc(diff)}${actual > 0 ? ` / ${signo}${pct}%` : ''})`;
+        elDiff.textContent = `Nuevo: ${fmtArsCalc(nuevo)} (${signo}${fmtArsCalc(diff)}${actualRef > 0 ? ` • ${signo}${pct}%` : ''})`;
         elDiff.style.color = diff >= 0 ? '#0f766e' : '#dc2626';
+
+        if (warnOferta) {
+            const pNorm = Number(prod.precioNormal) || 0;
+            warnOferta.style.display = (esOferta && pNorm > 0 && nuevo >= pNorm) ? 'block' : 'none';
+        }
     }
 
     function abrirModalCalculadoraCostos() {
         const modal = asegurarModalCalculadoraCostos();
         poblarSelectorProductosCalc(document.getElementById('calc-buscar-prod')?.value || '');
-        recalcularMargenYCostos();
+        recalcularMargenYCostos(calcState.precioOverride !== null);
         modal.classList.add('active');
         modal.setAttribute('aria-hidden', 'false');
-        document.getElementById('calc-costo-directo')?.focus();
+        if (calcState.tabActiva === 'calculo') {
+            document.getElementById('calc-costo-directo')?.focus();
+        }
     }
 
     function cerrarModalCalculadoraCostos() {
@@ -2755,45 +3217,93 @@ if (!window._invToggleStudioDelegado) {
                 return;
             }
 
+            const tabBtn = e.target.closest('.inv-calc-tab-btn');
+            if (tabBtn) {
+                cambiarTabCalculadora(tabBtn.getAttribute('data-calctab'));
+                return;
+            }
+
             const modeBtn = e.target.closest('.inv-calc-mode-btn');
             if (modeBtn) {
                 calcState.modoCalculo = modeBtn.getAttribute('data-cmode') || 'markup';
                 modal.querySelectorAll('.inv-calc-mode-btn').forEach(b => b.classList.toggle('active', b === modeBtn));
-                recalcularMargenYCostos();
+                const inpMargen = document.getElementById('calc-margen-pct');
+                if (calcState.modoCalculo === 'margen' && parseFloat(inpMargen?.value) >= 95) {
+                    inpMargen.value = '80';
+                }
+                recalcularMargenYCostos(false);
                 return;
             }
 
             const mPill = e.target.closest('#calc-margen-presets .inv-calc-pill');
             if (mPill) {
                 document.getElementById('calc-margen-pct').value = mPill.getAttribute('data-mval');
-                modal.querySelectorAll('#calc-margen-presets .inv-calc-pill').forEach(b => b.classList.toggle('active', b === mPill));
-                recalcularMargenYCostos();
+                recalcularMargenYCostos(false);
                 return;
             }
 
             const iPill = e.target.closest('#calc-iva-presets .inv-calc-pill');
             if (iPill) {
                 document.getElementById('calc-iva-pct').value = iPill.getAttribute('data-ival');
-                modal.querySelectorAll('#calc-iva-presets .inv-calc-pill').forEach(b => b.classList.toggle('active', b === iPill));
-                recalcularMargenYCostos();
+                recalcularMargenYCostos(false);
+                return;
+            }
+
+            const cPill = e.target.closest('#calc-comision-presets .inv-calc-pill');
+            if (cPill) {
+                document.getElementById('calc-comision-pct').value = cPill.getAttribute('data-cval');
+                recalcularMargenYCostos(false);
                 return;
             }
 
             const rPill = e.target.closest('#calc-round-pills .inv-calc-pill');
             if (rPill) {
                 calcState.redondeo = rPill.getAttribute('data-round') || 'none';
-                modal.querySelectorAll('#calc-round-pills .inv-calc-pill').forEach(b => b.classList.toggle('active', b === rPill));
-                recalcularMargenYCostos();
+                if (calcState.precioOverride !== null) {
+                    calcState.precioOverride = redondearComercialCalc(calcState.precioOverride, calcState.redondeo);
+                    recalcularMargenYCostos(true);
+                } else {
+                    recalcularMargenYCostos(false);
+                }
                 return;
             }
 
+            // Ajuste rápido sobre Precio Final (%)
             if (e.target.closest('#btn-calc-adj-plus') || e.target.closest('#btn-calc-adj-minus')) {
-                const paso = Math.max(1, parseFloat(document.getElementById('calc-ajuste-paso')?.value) || 10);
-                const inpMargen = document.getElementById('calc-margen-pct');
-                const actual = parseFloat(inpMargen.value) || 0;
-                const delta = e.target.closest('#btn-calc-adj-plus') ? paso : -paso;
-                inpMargen.value = Math.max(0, Math.round((actual + delta) * 10) / 10);
-                recalcularMargenYCostos();
+                const baseActual = calcState.precioFinalCalc;
+                if (baseActual <= 0) {
+                    document.getElementById('calc-costo-directo')?.focus();
+                    return;
+                }
+                const paso = Math.max(0.1, parseFloat(document.getElementById('calc-ajuste-paso')?.value) || 5);
+                const factor = e.target.closest('#btn-calc-adj-plus') ? (1 + paso / 100) : Math.max(0, 1 - paso / 100);
+                calcState.precioOverride = redondearComercialCalc(baseActual * factor, calcState.redondeo);
+                recalcularMargenYCostos(true);
+                return;
+            }
+
+            if (e.target.closest('#btn-calc-reset-override')) {
+                calcState.precioOverride = null;
+                recalcularMargenYCostos(false);
+                return;
+            }
+
+            const destBtn = e.target.closest('.inv-calc-dest-btn');
+            if (destBtn) {
+                calcState.destinoAplicar = destBtn.getAttribute('data-dest') || 'normal';
+                modal.querySelectorAll('.inv-calc-dest-btn').forEach(b => b.classList.toggle('active', b === destBtn));
+                actualizarComparativaProductoCalc();
+                return;
+            }
+
+            if (e.target.closest('#btn-calc-cargar-costo')) {
+                const prodId = document.getElementById('calc-select-prod')?.value;
+                const prod = obtenerProductosCalc().find(p => String(p.id) === String(prodId));
+                if (prod && Number(prod.precioCosto) > 0) {
+                    document.getElementById('calc-costo-directo').value = Number(prod.precioCosto);
+                    recalcularMargenYCostos(false);
+                    cambiarTabCalculadora('calculo');
+                }
                 return;
             }
 
@@ -2813,12 +3323,12 @@ if (!window._invToggleStudioDelegado) {
                         .reduce((acc, m) => acc + (Number(m.monto) || 0), 0);
 
                     if (suma <= 0) {
-                        alert('No se encontraron gastos registrados en Finanzas para este mes. Puedes ingresar el monto manualmente.');
+                        alert('No se encontraron gastos registrados en Finanzas para este mes. Podés ingresar el monto manualmente.');
                     } else {
                         document.getElementById('calc-gastos-fijos').value = Math.round(suma);
                         const vol = document.getElementById('calc-volumen-mensual');
                         if (vol && !vol.value) vol.value = '100';
-                        recalcularMargenYCostos();
+                        recalcularMargenYCostos(false);
                     }
                 } catch {
                     alert('No se pudieron leer los gastos de Finanzas.');
@@ -2831,20 +3341,24 @@ if (!window._invToggleStudioDelegado) {
                 document.getElementById('calc-gastos-fijos').value = '';
                 document.getElementById('calc-volumen-mensual').value = '';
                 document.getElementById('calc-margen-pct').value = '30';
-                document.getElementById('calc-iva-pct').value = '21';
-                recalcularMargenYCostos();
+                document.getElementById('calc-iva-pct').value = '0';
+                document.getElementById('calc-comision-pct').value = '0';
+                calcState.redondeo = 'none';
+                calcState.precioOverride = null;
+                recalcularMargenYCostos(false);
                 return;
             }
 
             if (e.target.closest('#btn-calc-aplicar')) {
                 const prodId = document.getElementById('calc-select-prod')?.value;
                 if (!prodId) {
-                    alert('Selecciona primero un producto del listado para aplicar el precio.');
-                    document.getElementById('calc-select-prod')?.focus();
+                    cambiarTabCalculadora('aplicar');
+                    document.getElementById('calc-buscar-prod')?.focus();
                     return;
                 }
                 if (calcState.precioFinalCalc <= 0) {
-                    alert('Ingresa un costo de compra para calcular un precio final mayor a $0.');
+                    alert('Calculá o ingresá un precio final mayor a $0 antes de aplicar.');
+                    cambiarTabCalculadora('calculo');
                     document.getElementById('calc-costo-directo')?.focus();
                     return;
                 }
@@ -2853,8 +3367,14 @@ if (!window._invToggleStudioDelegado) {
                 const prod = lista.find(p => String(p.id) === String(prodId));
                 if (!prod) return;
 
+                const esOferta = calcState.destinoAplicar === 'oferta';
                 const guardarCosto = !!document.getElementById('calc-chk-guardar-costo')?.checked;
-                prod.precioNormal = calcState.precioFinalCalc;
+
+                if (esOferta) {
+                    prod.precioOferta = calcState.precioFinalCalc;
+                } else {
+                    prod.precioNormal = calcState.precioFinalCalc;
+                }
                 if (guardarCosto && calcState.costoDirectoCalc > 0) {
                     prod.precioCosto = calcState.costoDirectoCalc;
                 }
@@ -2869,9 +3389,10 @@ if (!window._invToggleStudioDelegado) {
                 actualizarComparativaProductoCalc();
 
                 alert(
-                    `✅ Precio aplicado a "${prod.nombre}":\n` +
-                    `• Nuevo Precio de Venta: ${fmtArsCalc(prod.precioNormal)}\n` +
-                    (guardarCosto ? `• Costo guardado: ${fmtArsCalc(prod.precioCosto)}` : '')
+                    `✅ ${esOferta ? 'Precio de Oferta' : 'Precio Normal'} aplicado a "${prod.nombre}":\n` +
+                    `• Nuevo ${esOferta ? 'Precio Oferta' : 'Precio de Venta'}: ${fmtArsCalc(calcState.precioFinalCalc)}\n` +
+                    `• Margen Real estimado: ${calcState.margenRealPctCalc.toFixed(1)}%` +
+                    (guardarCosto && calcState.costoDirectoCalc > 0 ? `\n• Costo guardado: ${fmtArsCalc(prod.precioCosto)}` : '')
                 );
             }
         });
@@ -2881,18 +3402,27 @@ if (!window._invToggleStudioDelegado) {
                 poblarSelectorProductosCalc(e.target.value);
                 return;
             }
-            if (['calc-costo-directo', 'calc-gastos-fijos', 'calc-volumen-mensual', 'calc-margen-pct', 'calc-iva-pct'].includes(e.target.id)) {
-                recalcularMargenYCostos();
+            if (e.target.id === 'calc-res-final-inp') {
+                const val = parseFloat(e.target.value);
+                calcState.precioOverride = isNaN(val) ? 0 : Math.max(0, val);
+                recalcularMargenYCostos(true);
+                return;
+            }
+            if (['calc-costo-directo', 'calc-gastos-fijos', 'calc-volumen-mensual', 'calc-margen-pct', 'calc-iva-pct', 'calc-comision-pct'].includes(e.target.id)) {
+                recalcularMargenYCostos(false);
             }
         });
 
         modal.addEventListener('change', (e) => {
             if (e.target.id === 'calc-select-prod') {
                 const prod = obtenerProductosCalc().find(p => String(p.id) === String(e.target.value));
-                if (prod && Number(prod.precioCosto) > 0) {
-                    document.getElementById('calc-costo-directo').value = Number(prod.precioCosto);
+                const inpCosto = document.getElementById('calc-costo-directo');
+                if (prod && Number(prod.precioCosto) > 0 && (!inpCosto.value || Number(inpCosto.value) === 0)) {
+                    inpCosto.value = Number(prod.precioCosto);
+                    recalcularMargenYCostos(false);
+                } else {
+                    actualizarComparativaProductoCalc();
                 }
-                recalcularMargenYCostos();
             }
         });
     }
