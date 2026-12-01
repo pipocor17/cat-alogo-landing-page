@@ -429,9 +429,24 @@ function renderizarDirectorioProveedoresStock() {
         lblInfo.textContent = `${proveedores.length} ${proveedores.length === 1 ? 'proveedor registrado' : 'proveedores registrados'}`;
     }
 
+    const statsPorProv = new Map();
+    for (let i = 0; i < productos.length; i++) {
+        const p = productos[i];
+        const keyProv = String(p.proveedor || '').trim().toLowerCase();
+        if (!keyProv || keyProv === 'sin proveedor') continue;
+        let entry = statsPorProv.get(keyProv);
+        if (!entry) {
+            entry = { total: 0, criticos: 0 };
+            statsPorProv.set(keyProv, entry);
+        }
+        entry.total++;
+        if (evaluarEstadoProductoStock(p).critico) entry.criticos++;
+    }
+
     grid.innerHTML = proveedores.map(prov => {
-        const asignados = productos.filter(p => (p.proveedor || '').toLowerCase() === prov.nombre.toLowerCase());
-        const criticos = asignados.filter(p => evaluarEstadoProductoStock(p).critico).length;
+        const stProv = statsPorProv.get(String(prov.nombre || '').trim().toLowerCase()) || { total: 0, criticos: 0 };
+        const asignadosCount = stProv.total;
+        const criticos = stProv.criticos;
 
         const entregaLower = (prov.entrega || '').toLowerCase();
         const badgeClass = entregaLower.includes('24') ? 'fast' : (entregaLower.includes('48') ? 'med' : 'prog');
@@ -446,7 +461,7 @@ function renderizarDirectorioProveedoresStock() {
                 <span class="stk-prov-rubro">${escaparHtmlStock(prov.rubro || 'Proveedor General')}</span>
                 <span class="stk-prov-phone">📞 ${escaparHtmlStock(prov.whatsapp || 'Sin WhatsApp cargado')}</span>
                 <span class="stk-prov-meta">
-                    ${asignados.length} ${asignados.length === 1 ? 'producto' : 'productos'}
+                    ${asignadosCount} ${asignadosCount === 1 ? 'producto' : 'productos'}
                     ${criticos > 0 ? `• <strong class="text-danger">${criticos} bajo mínimo</strong>` : ''}
                 </span>
                 <div class="stk-prov-card-actions">
@@ -1939,9 +1954,19 @@ function renderizarTablaControlStock() {
     const filtro = window.stockState.filtroActivo;
     const q = (window.stockState.busqueda || '').trim().toLowerCase();
 
+    const estadoCache = new Map();
+    const getEstado = (p) => {
+        let est = estadoCache.get(p);
+        if (!est) {
+            est = evaluarEstadoProductoStock(p);
+            estadoCache.set(p, est);
+        }
+        return est;
+    };
+
     const filtrados = productos.filter(p => {
         if (filtro === 'criticos') {
-            if (!evaluarEstadoProductoStock(p).critico) return false;
+            if (!getEstado(p).critico) return false;
         } else if (filtro.startsWith('cat:')) {
             const buscada = filtro.slice(4);
             if ((p.categoria || 'General').toLowerCase() !== buscada) return false;
@@ -1958,8 +1983,8 @@ function renderizarTablaControlStock() {
     });
 
     filtrados.sort((a, b) => {
-        const critA = evaluarEstadoProductoStock(a).critico ? 0 : 1;
-        const critB = evaluarEstadoProductoStock(b).critico ? 0 : 1;
+        const critA = getEstado(a).critico ? 0 : 1;
+        const critB = getEstado(b).critico ? 0 : 1;
         if (critA !== critB) return critA - critB;
         return String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es', { sensitivity: 'base' });
     });
@@ -1999,7 +2024,7 @@ function renderizarTablaControlStock() {
 
         const abrev = abrevUnidadStock(p.unidadMedida);
         const umbral = obtenerUmbralProducto(p);
-        const estado = evaluarEstadoProductoStock(p);
+        const estado = getEstado(p);
         const stockTxt = formatearCantidadStock(p.stock, p.familiaMedicion, p.unidadMedida);
         const umbralTxt = formatearCantidadStock(umbral, p.familiaMedicion, p.unidadMedida);
 
@@ -2011,7 +2036,9 @@ function renderizarTablaControlStock() {
 
         const maxRef = Math.max(umbral * 2, Number(p.stock) || 1, 1);
         const pctBar = Math.min(100, Math.max(Number(p.stock) > 0 ? 6 : 0, Math.round(((Number(p.stock) || 0) / maxRef) * 100)));
-        const foto = (p.imagenes && p.imagenes[0]) ? p.imagenes[0] : '../img/producto.png';
+        const fallbackImg = window.CAT_PLACEHOLDER_PRODUCTO_SVG || '../img/producto.png';
+        const rawFoto = (p.imagenes && p.imagenes[0]) ? String(p.imagenes[0]).trim() : '';
+        const foto = (rawFoto && !rawFoto.includes('producto.png')) ? rawFoto : fallbackImg;
 
         filasHtml.push(`
             <tr class="stk-main-row" data-prod-id="${p.id}">
@@ -2021,7 +2048,7 @@ function renderizarTablaControlStock() {
                             ? `<button type="button" class="stk-expand-btn ${expandido ? 'open' : ''}" data-expand-id="${p.id}" title="Ver variantes">▶</button>`
                             : `<span class="stk-expand-spacer"></span>`
                         }
-                        <img src="${foto}" alt="${escaparHtmlStock(p.nombre)}" class="stk-prod-thumb">
+                        <img src="${foto}" alt="${escaparHtmlStock(p.nombre)}" class="stk-prod-thumb" loading="lazy" decoding="async">
                         <div>
                             <div class="stk-prod-name-row">
                                 <strong>${escaparHtmlStock(p.nombre)}</strong>
@@ -2194,17 +2221,33 @@ function cerrarModalAjusteStock() {
    EVENTOS DEL MÓDULO (ETAPAS 1 A 4 COMPLETAS)
    ========================================================================== */
 function inicializarEventosControlStock() {
-    document.getElementById('stock-search-input')?.addEventListener('input', (e) => {
-        window.stockState.busqueda = e.target.value;
+    const debounceStock = (fn, ms = 160) => {
+        let timer = null;
+        return (...args) => {
+            clearTimeout(timer);
+            timer = setTimeout(() => fn(...args), ms);
+        };
+    };
+
+    const onSearchStock = debounceStock(() => {
         window.stockState.paginaActual = 1;
         renderizarTablaControlStock();
+    }, 160);
+
+    document.getElementById('stock-search-input')?.addEventListener('input', (e) => {
+        window.stockState.busqueda = e.target.value;
+        onSearchStock();
     });
+
+    const onUmbralGlobalChange = debounceStock(() => {
+        renderizarTodoControlStock();
+    }, 220);
 
     document.getElementById('stock-umbral-global')?.addEventListener('input', (e) => {
         const val = Math.max(0, parseFloat(e.target.value) || 0);
         window.stockState.umbralGlobal = val;
         localStorage.setItem(STORAGE_KEY_UMBRAL_GLOBAL, String(val));
-        renderizarTodoControlStock();
+        onUmbralGlobalChange();
     });
 
     document.getElementById('stock-table-tbody')?.addEventListener('click', (e) => {
@@ -2271,9 +2314,10 @@ function inicializarEventosControlStock() {
         if (item) seleccionarProveedorEnAgenda(item.getAttribute('data-prov-id'));
     });
 
+    const onProvSearch = debounceStock(() => renderizarChecklistAsignacionProductos(), 160);
     document.getElementById('prov-prod-search')?.addEventListener('input', (e) => {
         window.stockState.provBusquedaProductos = e.target.value;
-        renderizarChecklistAsignacionProductos();
+        onProvSearch();
     });
 
     document.querySelectorAll('.stk-mini-filter[data-pfilter]').forEach(btn => {
@@ -2322,9 +2366,10 @@ function inicializarEventosControlStock() {
         renderizarListaItemsPedido();
     });
 
+    const onPedSearch = debounceStock(() => renderizarListaItemsPedido(), 160);
     document.getElementById('ped-buscar-item')?.addEventListener('input', (e) => {
         window.stockState.pedBusqueda = e.target.value;
-        renderizarListaItemsPedido();
+        onPedSearch();
     });
 
     document.getElementById('btn-ped-auto-criticos')?.addEventListener('click', () => {
@@ -2443,10 +2488,13 @@ function inicializarEventosControlStock() {
         renderizarBandejaRecepcion();
     });
 
-    document.getElementById('rec-search-input')?.addEventListener('input', (e) => {
-        window.stockState.recBusqueda = e.target.value;
+    const onRecSearch = debounceStock(() => {
         window.stockState.recLimiteVisible = 25;
         renderizarBandejaRecepcion();
+    }, 160);
+    document.getElementById('rec-search-input')?.addEventListener('input', (e) => {
+        window.stockState.recBusqueda = e.target.value;
+        onRecSearch();
     });
 
     document.getElementById('rec-filter-prov')?.addEventListener('change', (e) => {
