@@ -387,27 +387,31 @@
                 </div>
             </div>
 
-            <!-- PESTAÑA 2: BORRADOR DE FONDO (REMOVE.BG REAL) -->
+            <!-- PESTAÑA 2: BORRADOR DE FONDO (IA 100% LOCAL — GRATIS E ILIMITADO) -->
             <div class="studio-tab-content" id="tab-remover">
                 <div class="remover-header-line">
-                    <span>Borrador Inteligente (Remove.bg)</span>
-                    <span class="badge-margin" id="remover-api-status">Sin API Key</span>
+                    <span>🪄 Borrador IA Local (Gratis)</span>
+                    <span class="badge-margin" id="remover-api-status">100% Local • Sin límites</span>
                 </div>
 
-                <div class="api-key-box">
-                    <div class="api-key-top">
-                        <label for="input-removebg-key">🔑 API Key de Remove.bg</label>
-                        <a href="https://www.remove.bg/es/api" target="_blank" rel="noopener">Obtener gratis ↗</a>
-                    </div>
-                    <div class="api-key-row">
-                        <input type="password" id="input-removebg-key" placeholder="Pega tu clave de remove.bg aquí...">
-                        <button type="button" class="mini-btn" id="btn-guardar-apikey">Guardar</button>
-                    </div>
-                </div>
+                <p style="font-size:0.73rem; color:#64748b; margin:0 0 0.7rem; line-height:1.4;">
+                    Corre directo en tu PC sin API Keys ni créditos. La 1ª vez descarga el motor de IA (~40 MB) y luego funciona incluso sin internet.
+                </p>
 
-                <button type="button" class="inv-btn inv-btn-indigo btn-full" id="btn-ejecutar-removebg" style="margin-bottom: 0.9rem;">
-                    🪄 Borrar Fondo con IA (PNG Transparente)
+                <button type="button" class="inv-btn inv-btn-indigo btn-full" id="btn-ejecutar-removebg" style="margin-bottom: 0.65rem;">
+                    🪄 Borrar Fondo con IA (Gratis)
                 </button>
+
+                <!-- Barra de progreso real de descarga/procesamiento -->
+                <div id="remover-progress-wrap" style="display:none; margin-bottom:0.85rem; padding:0.55rem 0.7rem; border-radius:10px; background:#eff6ff; border:1px solid #bfdbfe;">
+                    <div style="display:flex; justify-content:space-between; font-size:0.72rem; font-weight:700; color:#1d4ed8; margin-bottom:5px;">
+                        <span id="remover-progress-text">Iniciando motor IA...</span>
+                        <span id="remover-progress-pct">0%</span>
+                    </div>
+                    <div style="width:100%; height:6px; background:#dbeafe; border-radius:999px; overflow:hidden;">
+                        <div id="remover-progress-bar" style="width:0%; height:100%; background:#2563eb; border-radius:999px; transition:width 0.2s ease;"></div>
+                    </div>
+                </div>
 
                 <div class="before-after-grid">
                     <div class="ba-card before-card">
@@ -452,6 +456,19 @@
                         <span class="bg-swatch" style="background:#e7d3b7;"></span>
                         Madera Nórdica
                     </button>
+                </div>
+
+                
+
+                <div style="display:flex; flex-direction:column; gap:0.4rem; margin:0.85rem 0; padding:0.65rem 0.75rem; border-radius:10px; background:#f8fafc; border:1px solid #e2e8f0; font-size:0.76rem; color:#334155;">
+                    <label style="display:flex; align-items:center; gap:0.45rem; cursor:pointer; font-weight:600;">
+                        <input type="checkbox" id="chk-remover-autocentrar" checked>
+                        <span>📐 Auto-recortar y centrar (1:1 con margen 8%)</span>
+                    </label>
+                    <label style="display:flex; align-items:center; gap:0.45rem; cursor:pointer; font-weight:600;">
+                        <input type="checkbox" id="chk-remover-sombra">
+                        <span>☁️ Agregar sombra suave de estudio</span>
+                    </label>
                 </div>
 
                 <div class="remover-final-actions">

@@ -1093,15 +1093,51 @@ function renderizarGaleriaSlots() {
                 <img src="${imgSrc}" alt="Foto ${i + 1}">
                 ${i === 0 ? '<span class="slot-cover-tag">PORTADA</span>' : ''}
                 ${esExterna ? '<span title="Enlace externo: puede fallar en PNG/PDF" style="position:absolute;bottom:4px;left:4px;background:rgba(180,83,9,0.9);color:#fff;font-size:9px;padding:1px 4px;border-radius:4px;font-weight:700;">🌐 URL</span>' : ''}
+                <button type="button" class="slot-bg-btn" title="Quitar fondo con IA local (auto-centra 1:1 y optimiza WebP)" style="position:absolute;bottom:4px;right:4px;width:24px;height:24px;border-radius:999px;border:none;background:rgba(79,70,229,0.92);color:#fff;font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.25);">🪄</button>
                 <button type="button" class="slot-remove-btn" title="Quitar foto">✕</button>
             `;
 
             slot.addEventListener('click', (e) => {
-                if (e.target.classList.contains('slot-remove-btn')) return;
+                if (e.target.closest('.slot-remove-btn, .slot-bg-btn')) return;
                 if (i > 0) {
                     const seleccionada = galeriaImagenes.splice(i, 1)[0];
                     galeriaImagenes.unshift(seleccionada);
                     renderizarGaleriaSlots();
+                }
+            });
+
+            slot.querySelector('.slot-bg-btn').addEventListener('click', async (e) => {
+                e.stopPropagation();
+                if (!window.CatAlogoBgRemover) {
+                    mostrarEstadoCargaImagen('error', '⚠️ Motor IA local no cargado. Recargá con Ctrl + F5.');
+                    return;
+                }
+                const btnMagia = e.currentTarget;
+                btnMagia.disabled = true;
+                btnMagia.textContent = '⏳';
+                try {
+                    const recortePng = await window.CatAlogoBgRemover.quitarFondoLocal(
+                        galeriaImagenes[i],
+                        (pct, msg) => mostrarEstadoCargaImagen('info', `🪄 ${msg} (${pct}%)`)
+                    );
+                    const finalWebp = await window.CatAlogoBgRemover.procesarRecorteEstudio(recortePng, {
+                        fondo: 'transparent',
+                        autoCentrar: true,
+                        margenPct: 8,
+                        sombraSuave: false,
+                        formato: 'image/webp',
+                        calidad: 0.86,
+                        maxLado: 900
+                    });
+                    galeriaImagenes[i] = finalWebp;
+                    renderizarGaleriaSlots();
+                    mostrarEstadoCargaImagen('success', '✅ Fondo eliminado, centrado 1:1 y optimizado en WebP liviano.');
+                } catch (err) {
+                    console.error(err);
+                    mostrarEstadoCargaImagen('error', `❌ ${err?.message || 'No se pudo quitar el fondo.'}`);
+                } finally {
+                    btnMagia.disabled = false;
+                    btnMagia.textContent = '🪄';
                 }
             });
 

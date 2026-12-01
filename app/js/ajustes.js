@@ -894,38 +894,6 @@ function renderizarEtapa2NegocioCfg() {
     `;
 }
 
-function renderizarTarjetaRemoveBgCfg() {
-    const panelPos = document.getElementById('cfg-panel-pos');
-    if (!panelPos || document.getElementById('cfg-card-removebg')) return;
-
-    const savedKey = localStorage.getItem('cat_alogo_removebg_key') || '';
-    const card = document.createElement('article');
-    card.className = 'cfg-card';
-    card.id = 'cfg-card-removebg';
-    card.innerHTML = `
-        <div class="cfg-card-head">
-            <div>
-                <h3>🪄 Quitar Fondos con IA (Remove.bg API Key)</h3>
-                <p>Comparte la misma clave con el Estudio Creativo IA de Inventario para borrar fondos en 1 clic.</p>
-            </div>
-            <span class="${savedKey ? 'cfg-badge-ok' : 'cfg-badge-soft'}" id="cfg-rmbg-badge">${savedKey ? 'API Lista ✓' : 'Sin API Key'}</span>
-        </div>
-        <div class="cfg-form-grid-2">
-            <div class="cfg-field">
-                <label for="cfg-inp-rmbg-key">Clave API de Remove.bg</label>
-                <input type="password" id="cfg-inp-rmbg-key" class="cfg-input" value="${escaparHtmlCfg(savedKey)}" placeholder="Pega tu clave de remove.bg/api">
-            </div>
-            <div class="cfg-field" style="display:flex; align-items:flex-end; gap:0.45rem;">
-                <button type="button" class="cfg-btn cfg-btn-primary" id="btn-cfg-save-rmbg">💾 Guardar Clave</button>
-                <a href="https://www.remove.bg/es/api" target="_blank" rel="noopener" class="cfg-btn cfg-btn-light">Obtener gratis ↗</a>
-            </div>
-        </div>
-    `;
-
-    const anchorPos = document.getElementById('cfg-stage3-pos-anchor');
-    if (anchorPos) panelPos.insertBefore(card, anchorPos);
-    else panelPos.appendChild(card);
-}
 
 /* ==========================================================================
    ETAPA 3: CONFIG PRO, NUBE, OPTIMIZADOR WEBP, PIN Y ESTUDIO DE TICKETS
@@ -1840,7 +1808,6 @@ function inicializarConfiguracion() {
     if (!root) return;
 
     renderizarEtapa2NegocioCfg();
-    renderizarTarjetaRemoveBgCfg();
     renderizarEtapa3PosCfg();
     renderizarEtapa3NubeCfg();
     renderizarEtapa3MantCfg();
@@ -2071,20 +2038,7 @@ function enlazarEventosConfiguracionEtapa2() {
         cfg.modoOscuro = e.target.checked;
         guardarConfigSistemaCfg(cfg);
     });
-
-    document.getElementById('btn-cfg-save-rmbg')?.addEventListener('click', () => {
-        const key = (document.getElementById('cfg-inp-rmbg-key')?.value || '').trim();
-        const badge = document.getElementById('cfg-rmbg-badge');
-        if (!key) {
-            localStorage.removeItem('cat_alogo_removebg_key');
-            if (badge) { badge.className = 'cfg-badge-soft'; badge.textContent = 'Sin API Key'; }
-            alert('API Key de Remove.bg eliminada.');
-            return;
-        }
-        localStorage.setItem('cat_alogo_removebg_key', key);
-        if (badge) { badge.className = 'cfg-badge-ok'; badge.textContent = 'API Lista ✓'; }
-        alert('✅ API Key de Remove.bg guardada (ya disponible en Inventario → Estudio IA).');
-    });
+    
 }
 
 function enlazarEventosConfiguracionEtapa3() {

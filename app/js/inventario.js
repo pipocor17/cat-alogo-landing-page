@@ -1,7 +1,7 @@
 /* ==========================================================================
    LÓGICA INTERACTIVA DEL MÓDULO INVENTARIO + ESTUDIO IA (9:16 + REMOVE.BG)
    ========================================================================== */
-const STORAGE_KEY_REMOVEBG = 'cat_alogo_removebg_key';
+
 window.productoEstudioActualId = null;
 window.imagenRecortadaActual = null;
 window.fondoSalidaSeleccionado = 'transparent';
@@ -896,37 +896,18 @@ function dibujarRectRedondeado(ctx, x, y, w, h, r) {
 /* ==========================================================================
    MOTOR REAL DE BORRADOR DE FONDOS (API REMOVE.BG)
    ========================================================================== */
+/* ==========================================================================
+   MOTOR LOCAL DE BORRADOR DE FONDOS CON IA (GRATIS, OFFLINE Y ACABADO PRO)
+   ========================================================================== */
 function inicializarBorradorRemoveBg() {
     window.fondoSalidaSeleccionado = 'transparent';
 
-    const inputKey = document.getElementById('input-removebg-key');
-    const btnGuardarKey = document.getElementById('btn-guardar-apikey');
-    const statusBadge = document.getElementById('remover-api-status');
     const btnEjecutar = document.getElementById('btn-ejecutar-removebg');
     const btnAplicar = document.getElementById('btn-aplicar-recorte');
     const btnDescargar = document.getElementById('btn-descargar-recorte');
     const bgPreviewBox = document.getElementById('bg-preview-box');
-
-    const savedKey = localStorage.getItem(STORAGE_KEY_REMOVEBG) || '';
-    if (inputKey && savedKey) {
-        inputKey.value = savedKey;
-        if (statusBadge) statusBadge.textContent = 'API Lista ✓';
-    }
-
-    if (btnGuardarKey) {
-        btnGuardarKey.addEventListener('click', () => {
-            const key = inputKey.value.trim();
-            if (!key) {
-                localStorage.removeItem(STORAGE_KEY_REMOVEBG);
-                if (statusBadge) statusBadge.textContent = 'Sin API Key';
-                alert('API Key eliminada.');
-                return;
-            }
-            localStorage.setItem(STORAGE_KEY_REMOVEBG, key);
-            if (statusBadge) statusBadge.textContent = 'API Lista ✓';
-            alert('API Key de Remove.bg guardada en tu navegador.');
-        });
-    }
+    const chkCentrar = document.getElementById('chk-remover-autocentrar');
+    const chkSombra = document.getElementById('chk-remover-sombra');
 
     document.querySelectorAll('.bg-opt').forEach(opt => {
         opt.addEventListener('click', () => {
@@ -935,27 +916,64 @@ function inicializarBorradorRemoveBg() {
             const bg = opt.getAttribute('data-bg');
             window.fondoSalidaSeleccionado = bg;
 
-            if (!bgPreviewBox) return;
-            if (bg === 'transparent') {
-                bgPreviewBox.style.background = '';
-                bgPreviewBox.classList.add('checkerboard-bg');
-            } else {
-                bgPreviewBox.classList.remove('checkerboard-bg');
-                bgPreviewBox.style.background = bg;
+            if (bgPreviewBox) {
+                if (bg === 'transparent') {
+                    bgPreviewBox.style.background = '';
+                    bgPreviewBox.classList.add('checkerboard-bg');
+                } else {
+                    bgPreviewBox.classList.remove('checkerboard-bg');
+                    bgPreviewBox.style.background = bg;
+                }
             }
+            actualizarVistaPreviaRecorteEstudio();
         });
     });
+
+    chkCentrar?.addEventListener('change', actualizarVistaPreviaRecorteEstudio);
+    chkSombra?.addEventListener('change', actualizarVistaPreviaRecorteEstudio);
 
     if (btnEjecutar) btnEjecutar.addEventListener('click', ejecutarRemoveBg);
     if (btnAplicar) btnAplicar.addEventListener('click', aplicarRecorteAlProducto);
     if (btnDescargar) btnDescargar.addEventListener('click', descargarRecortePNG);
 }
 
+function obtenerOpcionesEstudioRecorte(paraGuardarEnBoveda = true) {
+    return {
+        fondo: window.fondoSalidaSeleccionado || 'transparent',
+        autoCentrar: document.getElementById('chk-remover-autocentrar')?.checked !== false,
+        margenPct: 8,
+        sombraSuave: !!document.getElementById('chk-remover-sombra')?.checked,
+        formato: paraGuardarEnBoveda ? 'image/webp' : 'image/png',
+        calidad: 0.86,
+        maxLado: paraGuardarEnBoveda ? 900 : 1200
+    };
+}
+
+async function actualizarVistaPreviaRecorteEstudio() {
+    if (!window.imagenRecortadaActual || !window.CatAlogoBgRemover) return;
+    try {
+        const previewUrl = await window.CatAlogoBgRemover.procesarRecorteEstudio(
+            window.imagenRecortadaActual,
+            obtenerOpcionesEstudioRecorte(true)
+        );
+        const imgAfter = document.getElementById('remover-img-after');
+        if (imgAfter) {
+            imgAfter.src = previewUrl;
+            imgAfter.style.display = 'block';
+        }
+        const storyImg = document.getElementById('preview-story-img');
+        if (storyImg) {
+            storyImg.src = previewUrl;
+            storyImg.style.display = 'block';
+        }
+    } catch (err) {
+        console.warn('Error actualizando vista previa del recorte:', err);
+    }
+}
+
 async function ejecutarRemoveBg() {
-    const apiKey = (document.getElementById('input-removebg-key')?.value || localStorage.getItem(STORAGE_KEY_REMOVEBG) || '').trim();
-    if (!apiKey) {
-        alert('Primero pega y guarda tu API Key gratuita de remove.bg/api.');
-        document.getElementById('input-removebg-key')?.focus();
+    if (!window.CatAlogoBgRemover) {
+        alert('No se cargó el módulo de IA local (borrador-ia-local.js). Recargá la página con Ctrl + F5.');
         return;
     }
 
@@ -964,105 +982,68 @@ async function ejecutarRemoveBg() {
     const phAfter = document.getElementById('remover-placeholder-after');
     const btnEjecutar = document.getElementById('btn-ejecutar-removebg');
     const afterLabel = document.getElementById('remover-after-label');
+    const progWrap = document.getElementById('remover-progress-wrap');
+    const progText = document.getElementById('remover-progress-text');
+    const progPct = document.getElementById('remover-progress-pct');
+    const progBar = document.getElementById('remover-progress-bar');
 
     const srcActual = imgBefore ? (imgBefore.getAttribute('src') || '').trim() : '';
     if (!imgBefore || imgBefore.style.display === 'none' || !srcActual) {
-        alert('Primero selecciona un producto con foto usando el botón "✨ Estudio IA" en el listado.');
+        alert('Primero seleccioná un producto con foto usando el botón "✨ Estudio IA" en el listado.');
         return;
     }
 
     const textoOriginal = btnEjecutar.textContent;
     btnEjecutar.disabled = true;
-    btnEjecutar.textContent = '⏳ Recortando fondo con IA...';
+    btnEjecutar.textContent = '⏳ Procesando con IA local...';
+    if (progWrap) progWrap.style.display = 'block';
+
+    const actualizarProgreso = (pct, msg) => {
+        if (progText) progText.textContent = msg;
+        if (progPct) progPct.textContent = `${pct}%`;
+        if (progBar) progBar.style.width = `${pct}%`;
+    };
 
     try {
-        const formData = new FormData();
-        formData.append('size', 'auto');
-
-        if (imgBefore.src.startsWith('data:') || imgBefore.src.startsWith(window.location.origin)) {
-            const blobImg = await fetch(imgBefore.src).then(r => r.blob());
-            formData.append('image_file', blobImg, 'producto.png');
-        } else {
-            formData.append('image_url', imgBefore.src);
-        }
-
-        const resp = await fetch('https://api.remove.bg/v1.0/removebg', {
-            method: 'POST',
-            headers: { 'X-Api-Key': apiKey },
-            body: formData
-        });
-
-        if (!resp.ok) {
-            if (resp.status === 403) throw new Error('API Key inválida. Verifícala en remove.bg.');
-            if (resp.status === 402) throw new Error('Te quedaste sin créditos en tu cuenta de Remove.bg.');
-            throw new Error(`Error de Remove.bg (código ${resp.status}).`);
-        }
-
-        const pngBlob = await resp.blob();
-        const dataUrlTransparente = await blobADataURL(pngBlob);
+        const dataUrlTransparente = await window.CatAlogoBgRemover.quitarFondoLocal(
+            imgBefore.src || srcActual,
+            actualizarProgreso
+        );
 
         window.imagenRecortadaActual = dataUrlTransparente;
-        if (imgAfter) {
-            imgAfter.src = dataUrlTransparente;
-            imgAfter.style.display = 'block';
-        }
         if (phAfter) phAfter.style.display = 'none';
-        if (afterLabel) afterLabel.textContent = 'DESPUÉS: PNG Transparente ✓';
+        if (afterLabel) afterLabel.textContent = 'DESPUÉS: Recorte IA Listo ✓';
 
-        const storyImg = document.getElementById('preview-story-img');
         const placeholder = document.getElementById('preview-story-placeholder');
-        if (storyImg) {
-            storyImg.src = dataUrlTransparente;
-            storyImg.style.display = 'block';
-        }
         if (placeholder) placeholder.style.display = 'none';
 
+        await actualizarVistaPreviaRecorteEstudio();
     } catch (err) {
-        console.error(err);
-        alert(err.message || 'No se pudo borrar el fondo. Revisa tu conexión y tu API Key.');
+        console.error('Error IA local borrador de fondo:', err);
+        alert(err?.message || 'No se pudo borrar el fondo. Verificá que la imagen esté cargada localmente.');
     } finally {
         btnEjecutar.disabled = false;
         btnEjecutar.textContent = textoOriginal;
+        setTimeout(() => {
+            if (progWrap) progWrap.style.display = 'none';
+        }, 1200);
     }
-}
-
-async function generarImagenConFondoElegido() {
-    if (!window.imagenRecortadaActual) return null;
-
-    if (window.fondoSalidaSeleccionado === 'transparent') {
-        return window.imagenRecortadaActual;
-    }
-
-    const img = await cargarImagenCanvas(window.imagenRecortadaActual);
-    const canvas = document.createElement('canvas');
-    canvas.width = img.width;
-    canvas.height = img.height;
-    const ctx = canvas.getContext('2d');
-
-    if (window.fondoSalidaSeleccionado.includes('gradient')) {
-        const g = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-        g.addColorStop(0, '#dcfce7');
-        g.addColorStop(1, '#86efac');
-        ctx.fillStyle = g;
-    } else {
-        ctx.fillStyle = window.fondoSalidaSeleccionado;
-    }
-
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0);
-    return canvas.toDataURL('image/png');
 }
 
 async function aplicarRecorteAlProducto() {
-    if (!window.imagenRecortadaActual) {
-        alert('Primero presiona "Borrar Fondo con IA" para generar el recorte.');
+    if (!window.imagenRecortadaActual || !window.CatAlogoBgRemover) {
+        alert('Primero presioná "🪄 Borrar Fondo con IA" para generar el recorte.');
         return;
     }
 
-    const imagenFinal = await generarImagenConFondoElegido();
+    const imagenFinalWebp = await window.CatAlogoBgRemover.procesarRecorteEstudio(
+        window.imagenRecortadaActual,
+        obtenerOpcionesEstudioRecorte(true)
+    );
+
     const storyImg = document.getElementById('preview-story-img');
-    if (storyImg && imagenFinal) {
-        storyImg.src = imagenFinal;
+    if (storyImg && imagenFinalWebp) {
+        storyImg.src = imagenFinalWebp;
         storyImg.style.display = 'block';
     }
 
@@ -1072,40 +1053,40 @@ async function aplicarRecorteAlProducto() {
             if (!Array.isArray(window.bovedaProductos[idx].imagenes)) {
                 window.bovedaProductos[idx].imagenes = [];
             }
-            window.bovedaProductos[idx].imagenes[window.indiceFotoEstudio || 0] = imagenFinal;
+            window.bovedaProductos[idx].imagenes[window.indiceFotoEstudio || 0] = imagenFinalWebp;
             if (typeof guardarBovedaLocal === 'function') guardarBovedaLocal();
             if (typeof renderizarProductosCreados === 'function') renderizarProductosCreados();
-            alert('✅ Foto sin fondo aplicada y guardada en el producto.');
+            alert('✅ Foto sin fondo (optimizada en WebP liviano) aplicada y guardada en el producto.');
             return;
         }
     }
 
-    alert('Recorte listo en el Estudio IA. Para guardarlo en una ficha, selecciona primero un producto creado con el botón "✨ Estudio IA".');
+    alert('Recorte listo en el Estudio IA. Para guardarlo en una ficha, seleccioná primero un producto con el botón "✨ Estudio IA".');
 }
 
 async function descargarRecortePNG() {
-    if (!window.imagenRecortadaActual) {
-        alert('Primero presiona "Borrar Fondo con IA" para generar el PNG sin fondo.');
+    if (!window.imagenRecortadaActual || !window.CatAlogoBgRemover) {
+        alert('Primero presioná "🪄 Borrar Fondo con IA" para generar el recorte.');
         return;
     }
 
-    const imagenFinal = await generarImagenConFondoElegido();
+    const imagenPng = await window.CatAlogoBgRemover.procesarRecorteEstudio(
+        window.imagenRecortadaActual,
+        obtenerOpcionesEstudioRecorte(false)
+    );
     const title = document.getElementById('preview-title')?.textContent.trim() || 'producto';
     const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    const nombreArchivo = `${slug || 'producto'}-sin-fondo.png`;
 
-    const link = document.createElement('a');
-    link.download = `${slug || 'producto'}-sin-fondo.png`;
-    link.href = imagenFinal;
-    link.click();
-}
-
-function blobADataURL(blob) {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-    });
+    if (window.CatAlogoDescargas?.guardarBlob) {
+        const blob = await fetch(imagenPng).then(r => r.blob());
+        await window.CatAlogoDescargas.guardarBlob(blob, nombreArchivo, 'Catalogos');
+    } else {
+        const link = document.createElement('a');
+        link.download = nombreArchivo;
+        link.href = imagenPng;
+        link.click();
+    }
 }
 
 /* ==========================================================================
