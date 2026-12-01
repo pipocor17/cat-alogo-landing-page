@@ -232,7 +232,27 @@ function resolverIndiceVarianteEnProductoPos(prod, itemTicket) {
 
 function esProductoBalanzaPos(prod) {
     const fam = (prod.familiaMedicion || prod.familia || '').toLowerCase();
-    return fam === 'peso' || fam === 'longitud';
+    return fam === 'peso' || fam === 'longitud' || fam === 'volumen' || fam === 'superficie';
+}
+
+function obtenerBadgeFraccionablePos(prod) {
+    const abrev = String(abrevUnidadPos(prod?.unidadMedida) || '').trim().toLowerCase();
+    const uRaw = String(prod?.unidadMedida || '').trim().toLowerCase();
+    const fam = String(prod?.familiaMedicion || prod?.familia || '').trim().toLowerCase();
+
+    if (/^(l|lt|lts|ml|cc|cm3)$/.test(abrev) || /litro|mililitro|volumen|liquido|líquido/.test(uRaw) || fam === 'volumen') {
+        return { texto: '💧 A GRANEL', clase: 'is-liquido' };
+    }
+    if (/^(m2|m²|cm2|cm²)$/.test(abrev) || /m2|m²|cuadrado|superficie/.test(uRaw) || fam === 'superficie') {
+        return { texto: '📐 POR M²', clase: 'is-superficie' };
+    }
+    if (/^(m|mt|mts|cm|mm)$/.test(abrev) || /metro|centimetro|centímetro|milimetro|milímetro|longitud/.test(uRaw) || fam === 'longitud') {
+        return { texto: '📏 POR METRO', clase: 'is-longitud' };
+    }
+    if (/^(kg|g|gr|mg|lb|oz)$/.test(abrev) || /kilo|gramo|peso|libra|onza/.test(uRaw) || fam === 'peso') {
+        return { texto: '⚖️ BALANZA', clase: 'is-peso' };
+    }
+    return { texto: '🔢 FRACCIONABLE', clase: 'is-fraccion' };
 }
 
 function obtenerDatosComercioPos() {
@@ -764,10 +784,12 @@ function renderizarCatalogoPos() {
             `;
         }
 
+        const badgeFrac = esBalanza ? obtenerBadgeFraccionablePos(p) : null;
+
         return `
             <article class="pos-prod-card ${sinStock ? 'out-of-stock' : ''}" data-prod-id="${p.id}">
                 <div class="pos-prod-img-wrap">
-                    ${esBalanza ? '<span class="pos-badge-tl">⚖️ BALANZA</span>' : ''}
+                    ${badgeFrac ? `<span class="pos-badge-tl ${badgeFrac.clase}">${badgeFrac.texto}</span>` : ''}
                     <span class="pos-badge-tr ${badgeStockClass}">${sinStock ? 'SIN STOCK' : `Stock: ${stockTxt} ${escaparHtmlPos(abrev)}`}</span>
                     <img src="${foto}" alt="${escaparHtmlPos(p.nombre)}">
                 </div>
@@ -3936,11 +3958,13 @@ if (!window._posNotaTicketHooked) {
                 `;
             }
 
+            const badgeFrac = esBalanza ? obtenerBadgeFraccionablePos(p) : null;
+
             return `
                 <article class="pos-prod-card ${sinStock ? 'out-of-stock' : ''} ${isPinned ? 'is-pinned' : ''}" data-prod-id="${p.id}">
                     <button type="button" class="pos-pin-btn ${isPinned ? 'is-pinned' : ''}" data-pin-id="${p.id}" title="${isPinned ? 'Quitar anclado' : 'Anclar arriba en el catálogo'}">📌</button>
                     <div class="pos-prod-img-wrap">
-                        ${esBalanza ? '<span class="pos-badge-tl">⚖️ BALANZA</span>' : ''}
+                        ${badgeFrac ? `<span class="pos-badge-tl ${badgeFrac.clase}">${badgeFrac.texto}</span>` : ''}
                         <span class="pos-badge-tr ${badgeStockClass}">${sinStock ? 'SIN STOCK' : `Stock: ${stockTxt} ${escaparHtmlPos(abrev)}`}</span>
                         <img src="${foto}" alt="${escaparHtmlPos(p.nombre)}" loading="lazy">
                     </div>

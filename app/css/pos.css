@@ -2758,3 +2758,10 @@
     color: #b45309;
 }
 
+/* Colores semánticos para etiquetas de venta fraccionada en POS */
+.pos-badge-tl.is-peso       { background: #047857; color: #ffffff; }
+.pos-badge-tl.is-liquido    { background: #0284c7; color: #ffffff; }
+.pos-badge-tl.is-longitud   { background: #7c3aed; color: #ffffff; }
+.pos-badge-tl.is-superficie { background: #d97706; color: #ffffff; }
+.pos-badge-tl.is-fraccion   { background: #475569; color: #ffffff; }
+
