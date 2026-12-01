@@ -1294,200 +1294,151 @@ function guardarProductoFormulario(e) {
     cerrarModalNuevoProducto();
 }
 
-function renderizarProductosCreados() {
-    const contenedor = document.getElementById('inv-productos-creados');
-    if (!contenedor) return;
+window.generarHtmlTarjetaProductoInv = function (prod) {
+    asegurarVariantesDetalle(prod);
 
-    const productosOrdenados = obtenerProductosOrdenados(window.bovedaProductos);
+    const placeholderSvg = window.CAT_PLACEHOLDER_PRODUCTO_SVG || '../img/producto.png';
+    const rawPortada = (prod.imagenes && prod.imagenes[0]) ? String(prod.imagenes[0]).trim() : '';
+    const fotoPortada = (rawPortada && !rawPortada.includes('producto.png')) ? rawPortada : placeholderSvg;
 
-    contenedor.innerHTML = productosOrdenados.map(prod => {
-        asegurarVariantesDetalle(prod);
+    const tieneOferta = prod.precioOferta > 0 && prod.precioOferta < prod.precioNormal;
+    const precioFinal = tieneOferta ? prod.precioOferta : prod.precioNormal;
+    const precioFinalTxt = `$${precioFinal.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+    const precioNormalTxt = `$${prod.precioNormal.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+    const abrevUnidad = window.obtenerAbrevUnidad(prod.unidadMedida);
+    const unidadPrecioHtml = `<span style="font-size:0.72em; font-weight:600; opacity:0.72; margin-left:2px;">/ ${escaparHtml(abrevUnidad)}</span>`;
+    const stockFormateado = window.formatearStockProducto(prod.stock, prod.familiaMedicion, prod.unidadMedida);
+    const margenPct = prod.precioCosto > 0 && precioFinal > 0
+        ? (((precioFinal - prod.precioCosto) / precioFinal) * 100).toFixed(1)
+        : null;
 
-        const fotoPortada = (prod.imagenes && prod.imagenes[0]) ? prod.imagenes[0] : '../img/producto.png';
-        const tieneOferta = prod.precioOferta > 0 && prod.precioOferta < prod.precioNormal;
-        const precioFinal = tieneOferta ? prod.precioOferta : prod.precioNormal;
-        const precioFinalTxt = `$${precioFinal.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
-        const precioNormalTxt = `$${prod.precioNormal.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
-        const abrevUnidad = window.obtenerAbrevUnidad(prod.unidadMedida);
-        const unidadPrecioHtml = `<span style="font-size:0.72em; font-weight:600; opacity:0.72; margin-left:2px;">/ ${escaparHtml(abrevUnidad)}</span>`;
-        const stockFormateado = window.formatearStockProducto(prod.stock, prod.familiaMedicion, prod.unidadMedida);
-        const margenPct = prod.precioCosto > 0 && precioFinal > 0
-            ? (((precioFinal - prod.precioCosto) / precioFinal) * 100).toFixed(1)
-            : null;
+    const badgeFotos = prod.imagenes && prod.imagenes.length > 1
+        ? `<span class="sku-tag">📸 ${prod.imagenes.length} fotos</span>`
+        : '';
+    const badgeSinStock = prod.stock <= 0
+        ? '<span class="badge-danger-solid">SIN STOCK</span>'
+        : '';
+    const catLimpia = (prod.categoria || 'General').toLowerCase();
+    const incluirEnPdf = prod.incluirPdf !== false;
+    const dataCat = `${catLimpia} ${tieneOferta ? 'oferta' : ''} ${prod.stock <= 0 ? 'sinstock' : ''} ${!prod.publicarWeb ? 'ocultos' : ''}`;
 
-        const badgeFotos = prod.imagenes && prod.imagenes.length > 1
-            ? `<span class="sku-tag">📸 ${prod.imagenes.length} fotos</span>`
-            : '';
-        const badgeSinStock = prod.stock <= 0
-            ? '<span class="badge-danger-solid">SIN STOCK</span>'
-            : '';
-        const catLimpia = (prod.categoria || 'General').toLowerCase();
-        const incluirEnPdf = prod.incluirPdf !== false;
-        const dataCat = `${catLimpia} ${tieneOferta ? 'oferta' : ''} ${prod.stock <= 0 ? 'sinstock' : ''} ${!prod.publicarWeb ? 'ocultos' : ''}`;
+    // TARJETA EXPANDIDA (PRODUCTOS CON VARIANTES / TALLES / PRESENTACIONES)
+    if (prod.variantesDetalle && prod.variantesDetalle.length > 0) {
+        const etiquetaVar = obtenerEtiquetaVarianteProd(prod);
 
-        // TARJETA EXPANDIDA (PRODUCTOS CON VARIANTES / TALLES / PRESENTACIONES)
-        if (prod.variantesDetalle && prod.variantesDetalle.length > 0) {
-            const etiquetaVar = obtenerEtiquetaVarianteProd(prod);
-
-            const variantesHtml = prod.variantesDetalle.map((v, idx) => {
-                const colorDot = v.color || COLORES_VARIANTES_DEFAULT[idx % COLORES_VARIANTES_DEFAULT.length];
-                const precioVar = typeof v.precio === 'number' ? v.precio : precioFinal;
-                const ofertaVar = Number(v.precioOferta) || 0;
-                const tieneOfertaVar = ofertaVar > 0 && ofertaVar < precioVar;
-                const precioVarTxt = `$${precioVar.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
-                const ofertaVarTxt = `$${ofertaVar.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
-                const fotoVarHtml = v.imagen_url
-                    ? `<img src="${escaparHtml(v.imagen_url)}" alt="${escaparHtml(v.nombre)}" style="width:28px; height:28px; border-radius:6px; object-fit:cover; border:1px solid #e2e8f0; flex-shrink:0;">`
-                    : '';
-
-                return `
-                    <div class="variant-card">
-                        <div class="variant-top">
-                            <div style="display:flex; align-items:center; gap:0.45rem; min-width:0;">
-                                ${fotoVarHtml}
-                                <div style="min-width:0;">
-                                    <span class="color-dot" style="background:${escaparHtml(colorDot)};"></span>
-                                    <strong>${escaparHtml(v.nombre)}</strong>
-                                    <div class="variant-sku">${escaparHtml(v.sku)}</div>
-                                </div>
-                            </div>
-                            <button type="button" class="variant-price btn-editar-variante"
-                                data-prod-id="${prod.id}"
-                                data-var-idx="${idx}"
-                                title="Clic para editar precio, oferta, foto, color, código y stock de esta opción"
-                                style="display:flex; flex-direction:column; align-items:flex-end; line-height:1.15;">
-                                ${tieneOfertaVar
-                                    ? `<span style="color:#dc2626; font-weight:800;">${ofertaVarTxt}</span><del style="font-size:0.72em; color:#94a3b8; font-weight:600;">${precioVarTxt}</del>`
-                                    : precioVarTxt}
-                            </button>
-                        </div>
-                        <div class="variant-stock-ctrl">
-                            <span>Stock rápido</span>
-                            <div class="stepper">
-                                <button type="button" class="step-btn" data-action="minus" data-prod-id="${prod.id}" data-var-idx="${idx}">−</button>
-                                <span class="step-val" data-var-idx="${idx}">${v.stock}</span>
-                                <button type="button" class="step-btn" data-action="plus" data-prod-id="${prod.id}" data-var-idx="${idx}">+</button>
-                            </div>
-                        </div>
-                    </div>
-                `;
-            }).join('');
+        const variantesHtml = prod.variantesDetalle.map((v, idx) => {
+            const colorDot = v.color || COLORES_VARIANTES_DEFAULT[idx % COLORES_VARIANTES_DEFAULT.length];
+            const precioVar = typeof v.precio === 'number' ? v.precio : precioFinal;
+            const ofertaVar = Number(v.precioOferta) || 0;
+            const tieneOfertaVar = ofertaVar > 0 && ofertaVar < precioVar;
+            const precioVarTxt = `$${precioVar.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+            const ofertaVarTxt = `$${ofertaVar.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+            const fotoVarHtml = v.imagen_url
+                ? `<img src="${escaparHtml(v.imagen_url)}" alt="${escaparHtml(v.nombre)}" loading="lazy" decoding="async" style="width:28px; height:28px; border-radius:6px; object-fit:cover; border:1px solid #e2e8f0; flex-shrink:0;">`
+                : '';
 
             return `
-                <article class="inv-product-card expanded" data-prod-id="${prod.id}" data-prod-cat="${escaparHtml(catLimpia)}" data-category="${escaparHtml(dataCat)}">
-                    <div class="prod-main-row">
-                        <div class="prod-thumb-wrap">
-                            <span class="thumb-badge ${tieneOferta ? 'badge-amber-solid' : 'badge-dark'}">
-                                ${prod.variantesDetalle.length} ${escaparHtml(etiquetaVar)}
-                            </span>
-                            <img src="${fotoPortada}" alt="${escaparHtml(prod.nombre)}">
-                        </div>
-
-                        <div class="prod-details">
-                            <div class="prod-top-line">
-                                <div>
-                                    <h3 class="prod-name">
-                                        ${escaparHtml(prod.nombre)}
-                                        <span class="sku-tag">${escaparHtml(prod.sku)}</span>
-                                        ${badgeFotos}
-                                        ${badgeSinStock}
-                                    </h3>
-                                    <p class="prod-sub">🏷️ ${escaparHtml(prod.categoria)} • 🏭 ${escaparHtml(prod.proveedor || 'Sin proveedor')}</p>
-                                </div>
-                                <div class="visibility-pills-group">
-                                    <button type="button" class="visibility-pill btn-toggle-visibilidad ${prod.publicarWeb ? 'visible' : 'hidden'}" data-id="${prod.id}" title="Cambiar visibilidad en Catálogo Web">
-                                        ${prod.publicarWeb ? '👁️ Visible en Web' : '🚫 Oculto en Web'}
-                                    </button>
-                                    <button type="button" class="visibility-pill btn-toggle-pdf ${incluirEnPdf ? 'pdf-visible' : 'hidden'}" data-id="${prod.id}" title="Incluir o quitar del Catálogo PDF">
-                                        ${incluirEnPdf ? '📄 En Catálogo PDF' : '🚫 Oculto en PDF'}
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div class="prod-metrics-grid">
-                                <div class="metric-box">
-                                    <span class="metric-label">P. PÚBLICO</span>
-                                    <div class="metric-val">${precioFinalTxt}${unidadPrecioHtml} ${tieneOferta ? `<del>${precioNormalTxt}</del>` : ''}</div>
-                                </div>
-                                <div class="metric-box">
-                                    <span class="metric-label">COSTO INTERNO</span>
-                                    <div class="metric-val">${prod.precioCosto > 0 ? `$${prod.precioCosto.toLocaleString('es-AR')} 🔒` : '—'}</div>
-                                </div>
-                                <div class="metric-box">
-                                    <span class="metric-label">MARGEN BRUTO</span>
-                                    <div class="metric-val">
-                                        ${margenPct !== null ? `<span class="badge-margin">${margenPct}% GANANCIA</span>` : '<span class="cost-pill">Sin costo</span>'}
-                                    </div>
-                                </div>
-                                <div class="metric-box">
-                                    <span class="metric-label">STOCK TOTAL</span>
-                                    <div class="metric-val prod-total-stock-val">${stockFormateado} ${escaparHtml(abrevUnidad)}</div>
-                                </div>
+                <div class="variant-card">
+                    <div class="variant-top">
+                        <div style="display:flex; align-items:center; gap:0.45rem; min-width:0;">
+                            ${fotoVarHtml}
+                            <div style="min-width:0;">
+                                <span class="color-dot" style="background:${escaparHtml(colorDot)};"></span>
+                                <strong>${escaparHtml(v.nombre)}</strong>
+                                <div class="variant-sku">${escaparHtml(v.sku)}</div>
                             </div>
                         </div>
-                    </div>
-
-                    <div class="variants-drawer">
-                        <div class="variants-header">
-                            <span>🧩 <strong>${prod.variantesDetalle.length} ${escaparHtml(etiquetaVar)}</strong> (clic en el precio para editar foto, oferta y stock) &nbsp;|&nbsp; Suma: <strong class="prod-variants-sum">${stockFormateado} ${escaparHtml(abrevUnidad)}</strong></span>
-                            <button type="button" class="link-btn btn-add-variante" data-id="${prod.id}">+ Añadir Opción</button>
-                        </div>
-                        <div class="variants-grid">
-                            ${variantesHtml}
-                        </div>
-                    </div>
-
-                    <div class="prod-footer-actions">
-                        <div class="left-btns">
-                            <button type="button" class="mini-btn btn-editar-prod" data-id="${prod.id}">✏️ Editar Ficha</button>
-                            <button type="button" class="mini-btn btn-danger-soft btn-eliminar-prod" data-id="${prod.id}">🗑️ Eliminar</button>
-                        </div>
-                        <button type="button" class="mini-btn btn-story-trigger"
-                            data-id="${prod.id}"
-                            data-title="${escaparHtml(prod.nombre)}"
-                            data-price="${precioFinalTxt}"
-                            data-old="${tieneOferta ? precioNormalTxt : ''}"
-                            data-img="${fotoPortada}">
-                            ✨ Estudio IA
+                        <button type="button" class="variant-price btn-editar-variante"
+                            data-prod-id="${prod.id}"
+                            data-var-idx="${idx}"
+                            title="Clic para editar precio, oferta, foto, color, código y stock de esta opción"
+                            style="display:flex; flex-direction:column; align-items:flex-end; line-height:1.15;">
+                            ${tieneOfertaVar
+                                ? `<span style="color:#dc2626; font-weight:800;">${ofertaVarTxt}</span><del style="font-size:0.72em; color:#94a3b8; font-weight:600;">${precioVarTxt}</del>`
+                                : precioVarTxt}
                         </button>
                     </div>
-                </article>
-            `;
-        }
-
-        // TARJETA COMPACTA (PRODUCTOS SIMPLES SIN VARIANTES)
-        const margenTxt = margenPct !== null
-            ? `Costo: $${prod.precioCosto.toLocaleString('es-AR')} (Margen: ${Math.round(margenPct)}%)`
-            : 'Sin costo cargado';
-
-        return `
-            <article class="inv-product-card compact" data-prod-id="${prod.id}" data-prod-cat="${escaparHtml(catLimpia)}" data-category="${escaparHtml(dataCat)}">
-                <div class="compact-left">
-                    <div class="compact-thumb">
-                        ${tieneOferta ? '<span class="thumb-badge badge-amber-solid">OFERTA</span>' : ''}
-                        <img src="${fotoPortada}" alt="${escaparHtml(prod.nombre)}">
-                    </div>
-                    <div>
-                        <h4 class="prod-name">${escaparHtml(prod.nombre)} ${badgeFotos} ${badgeSinStock}</h4>
-                        <p class="prod-sub">SKU: ${escaparHtml(prod.sku)} • ${escaparHtml(prod.categoria)} • Stock: <strong>${stockFormateado} ${escaparHtml(abrevUnidad)}</strong></p>
-                        <div class="compact-pricing">
-                            <strong>${precioFinalTxt}${unidadPrecioHtml}</strong>
-                            ${tieneOferta ? `<del>${precioNormalTxt}</del>` : ''}
-                            <span class="cost-pill">${margenTxt}</span>
+                    <div class="variant-stock-ctrl">
+                        <span>Stock rápido</span>
+                        <div class="stepper">
+                            <button type="button" class="step-btn" data-action="minus" data-prod-id="${prod.id}" data-var-idx="${idx}">−</button>
+                            <span class="step-val" data-var-idx="${idx}">${v.stock}</span>
+                            <button type="button" class="step-btn" data-action="plus" data-prod-id="${prod.id}" data-var-idx="${idx}">+</button>
                         </div>
                     </div>
                 </div>
-                <div class="compact-actions">
-                    <div class="visibility-pills-group compact-pills">
-                        <button type="button" class="visibility-pill btn-toggle-visibilidad ${prod.publicarWeb ? 'visible' : 'hidden'}" data-id="${prod.id}" title="Cambiar visibilidad en Catálogo Web">
-                            ${prod.publicarWeb ? '👁️ Visible en Web' : '🚫 Oculto en Web'}
-                        </button>
-                        <button type="button" class="visibility-pill btn-toggle-pdf ${incluirEnPdf ? 'pdf-visible' : 'hidden'}" data-id="${prod.id}" title="Incluir o quitar del Catálogo PDF">
-                            ${incluirEnPdf ? '📄 En Catálogo PDF' : '🚫 Oculto en PDF'}
-                        </button>
+            `;
+        }).join('');
+
+        return `
+            <article class="inv-product-card expanded" data-prod-id="${prod.id}" data-prod-cat="${escaparHtml(catLimpia)}" data-category="${escaparHtml(dataCat)}">
+                <div class="prod-main-row">
+                    <div class="prod-thumb-wrap">
+                        <span class="thumb-badge ${tieneOferta ? 'badge-amber-solid' : 'badge-dark'}">
+                            ${prod.variantesDetalle.length} ${escaparHtml(etiquetaVar)}
+                        </span>
+                        <img src="${fotoPortada}" alt="${escaparHtml(prod.nombre)}" loading="lazy" decoding="async">
                     </div>
-                    <button type="button" class="mini-btn btn-editar-prod" data-id="${prod.id}">✏️ Editar</button>
-                    <button type="button" class="mini-btn btn-danger-soft btn-eliminar-prod" data-id="${prod.id}" title="Eliminar producto">🗑️ Eliminar</button>
+
+                    <div class="prod-details">
+                        <div class="prod-top-line">
+                            <div>
+                                <h3 class="prod-name">
+                                    ${escaparHtml(prod.nombre)}
+                                    <span class="sku-tag">${escaparHtml(prod.sku)}</span>
+                                    ${badgeFotos}
+                                    ${badgeSinStock}
+                                </h3>
+                                <p class="prod-sub">🏷️ ${escaparHtml(prod.categoria)} • 🏭 ${escaparHtml(prod.proveedor || 'Sin proveedor')}</p>
+                            </div>
+                            <div class="visibility-pills-group">
+                                <button type="button" class="visibility-pill btn-toggle-visibilidad ${prod.publicarWeb ? 'visible' : 'hidden'}" data-id="${prod.id}" title="Cambiar visibilidad en Catálogo Web">
+                                    ${prod.publicarWeb ? '👁️ Visible en Web' : '🚫 Oculto en Web'}
+                                </button>
+                                <button type="button" class="visibility-pill btn-toggle-pdf ${incluirEnPdf ? 'pdf-visible' : 'hidden'}" data-id="${prod.id}" title="Incluir o quitar del Catálogo PDF">
+                                    ${incluirEnPdf ? '📄 En Catálogo PDF' : '🚫 Oculto en PDF'}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="prod-metrics-grid">
+                            <div class="metric-box">
+                                <span class="metric-label">P. PÚBLICO</span>
+                                <div class="metric-val">${precioFinalTxt}${unidadPrecioHtml} ${tieneOferta ? `<del>${precioNormalTxt}</del>` : ''}</div>
+                            </div>
+                            <div class="metric-box">
+                                <span class="metric-label">COSTO INTERNO</span>
+                                <div class="metric-val">${prod.precioCosto > 0 ? `$${prod.precioCosto.toLocaleString('es-AR')} 🔒` : '—'}</div>
+                            </div>
+                            <div class="metric-box">
+                                <span class="metric-label">MARGEN BRUTO</span>
+                                <div class="metric-val">
+                                    ${margenPct !== null ? `<span class="badge-margin">${margenPct}% GANANCIA</span>` : '<span class="cost-pill">Sin costo</span>'}
+                                </div>
+                            </div>
+                            <div class="metric-box">
+                                <span class="metric-label">STOCK TOTAL</span>
+                                <div class="metric-val prod-total-stock-val">${stockFormateado} ${escaparHtml(abrevUnidad)}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="variants-drawer">
+                    <div class="variants-header">
+                        <span>🧩 <strong>${prod.variantesDetalle.length} ${escaparHtml(etiquetaVar)}</strong> (clic en el precio para editar foto, oferta y stock) &nbsp;|&nbsp; Suma: <strong class="prod-variants-sum">${stockFormateado} ${escaparHtml(abrevUnidad)}</strong></span>
+                        <button type="button" class="link-btn btn-add-variante" data-id="${prod.id}">+ Añadir Opción</button>
+                    </div>
+                    <div class="variants-grid">
+                        ${variantesHtml}
+                    </div>
+                </div>
+
+                <div class="prod-footer-actions">
+                    <div class="left-btns">
+                        <button type="button" class="mini-btn btn-editar-prod" data-id="${prod.id}">✏️ Editar Ficha</button>
+                        <button type="button" class="mini-btn btn-danger-soft btn-eliminar-prod" data-id="${prod.id}">🗑️ Eliminar</button>
+                    </div>
                     <button type="button" class="mini-btn btn-story-trigger"
                         data-id="${prod.id}"
                         data-title="${escaparHtml(prod.nombre)}"
@@ -1499,7 +1450,64 @@ function renderizarProductosCreados() {
                 </div>
             </article>
         `;
-    }).join('');
+    }
+
+    // TARJETA COMPACTA (PRODUCTOS SIMPLES SIN VARIANTES)
+    const margenTxt = margenPct !== null
+        ? `Costo: $${prod.precioCosto.toLocaleString('es-AR')} (Margen: ${Math.round(margenPct)}%)`
+        : 'Sin costo cargado';
+
+    return `
+        <article class="inv-product-card compact" data-prod-id="${prod.id}" data-prod-cat="${escaparHtml(catLimpia)}" data-category="${escaparHtml(dataCat)}">
+            <div class="compact-left">
+                <div class="compact-thumb">
+                    ${tieneOferta ? '<span class="thumb-badge badge-amber-solid">OFERTA</span>' : ''}
+                    <img src="${fotoPortada}" alt="${escaparHtml(prod.nombre)}" loading="lazy" decoding="async">
+                </div>
+                <div>
+                    <h4 class="prod-name">${escaparHtml(prod.nombre)} ${badgeFotos} ${badgeSinStock}</h4>
+                    <p class="prod-sub">SKU: ${escaparHtml(prod.sku)} • ${escaparHtml(prod.categoria)} • Stock: <strong>${stockFormateado} ${escaparHtml(abrevUnidad)}</strong></p>
+                    <div class="compact-pricing">
+                        <strong>${precioFinalTxt}${unidadPrecioHtml}</strong>
+                        ${tieneOferta ? `<del>${precioNormalTxt}</del>` : ''}
+                        <span class="cost-pill">${margenTxt}</span>
+                    </div>
+                </div>
+            </div>
+            <div class="compact-actions">
+                <div class="visibility-pills-group compact-pills">
+                    <button type="button" class="visibility-pill btn-toggle-visibilidad ${prod.publicarWeb ? 'visible' : 'hidden'}" data-id="${prod.id}" title="Cambiar visibilidad en Catálogo Web">
+                        ${prod.publicarWeb ? '👁️ Visible en Web' : '🚫 Oculto en Web'}
+                    </button>
+                    <button type="button" class="visibility-pill btn-toggle-pdf ${incluirEnPdf ? 'pdf-visible' : 'hidden'}" data-id="${prod.id}" title="Incluir o quitar del Catálogo PDF">
+                        ${incluirEnPdf ? '📄 En Catálogo PDF' : '🚫 Oculto en PDF'}
+                    </button>
+                </div>
+                <button type="button" class="mini-btn btn-editar-prod" data-id="${prod.id}">✏️ Editar</button>
+                <button type="button" class="mini-btn btn-danger-soft btn-eliminar-prod" data-id="${prod.id}" title="Eliminar producto">🗑️ Eliminar</button>
+                <button type="button" class="mini-btn btn-story-trigger"
+                    data-id="${prod.id}"
+                    data-title="${escaparHtml(prod.nombre)}"
+                    data-price="${precioFinalTxt}"
+                    data-old="${tieneOferta ? precioNormalTxt : ''}"
+                    data-img="${fotoPortada}">
+                    ✨ Estudio IA
+                </button>
+            </div>
+        </article>
+    `;
+};
+
+function renderizarProductosCreados() {
+    const contenedor = document.getElementById('inv-productos-creados');
+    if (!contenedor) return;
+
+    // En modo paginado real (Inventario Pro), no generamos HTML de todo el inventario:
+    // solo actualizamos categorías, stats y delegamos el render de la página visible.
+    if (!window._invProRenderPaginadoActivo) {
+        const productosOrdenados = obtenerProductosOrdenados(window.bovedaProductos);
+        contenedor.innerHTML = productosOrdenados.map(window.generarHtmlTarjetaProductoInv).join('');
+    }
 
     if (typeof sincronizarUIconCategorias === 'function') {
         sincronizarUIconCategorias();

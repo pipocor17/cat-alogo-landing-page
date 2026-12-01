@@ -210,13 +210,17 @@ function inicializarInventario() {
     // 4. Inicializar Borrador de Fondos Real (API Remove.bg)
     inicializarBorradorRemoveBg();
 
-    // 5. Buscador, selector de ordenamiento y cantidad por página
+    // 5. Buscador (con debounce 160ms), selector de ordenamiento y cantidad por página
     const searchInput = document.getElementById('inv-search-input');
     if (searchInput) {
+        let _invSearchTimer = null;
         searchInput.addEventListener('input', () => {
-            if (typeof aplicarFiltrosYPaginacionInventario === 'function') {
-                aplicarFiltrosYPaginacionInventario(true);
-            }
+            clearTimeout(_invSearchTimer);
+            _invSearchTimer = setTimeout(() => {
+                if (typeof aplicarFiltrosYPaginacionInventario === 'function') {
+                    aplicarFiltrosYPaginacionInventario(true);
+                }
+            }, 160);
         });
     }
 
@@ -226,7 +230,9 @@ function inicializarInventario() {
         sortSelect.addEventListener('change', (e) => {
             window.ordenInventarioActual = e.target.value;
             window.paginaActualInventario = 1;
-            if (typeof renderizarProductosCreados === 'function') {
+            if (typeof aplicarFiltrosYPaginacionInventario === 'function') {
+                aplicarFiltrosYPaginacionInventario(true);
+            } else if (typeof renderizarProductosCreados === 'function') {
                 renderizarProductosCreados();
             }
         });
@@ -1116,53 +1122,13 @@ if (typeof window.renderizarProductosCreados === 'function' && !window.renderiza
     window.renderizarProductosCreados._conPlaceholder = true;
 }
 
-// Interceptor global para Dashboard, POS, Control de Stock y Estudio de Diseño PDF
+// Respaldo pasivo si alguna imagen externa se rompe al cargar (sin MutationObserver global)
 if (!window._catPlaceholderObserverActivo) {
-    const iniciarObservadorPlaceholders = () => {
-        reemplazarImagenesGenericasInventario(document);
-
-        const obs = new MutationObserver((mutations) => {
-            for (const m of mutations) {
-                if (m.type === 'attributes' && m.target?.tagName === 'IMG') {
-                    const src = (m.target.getAttribute('src') || '').trim();
-                    if (!src || src.includes('producto.png')) {
-                        m.target.src = CAT_PLACEHOLDER_PRODUCTO_SVG;
-                    }
-                    continue;
-                }
-                m.addedNodes.forEach(node => {
-                    if (node.nodeType !== 1) return;
-                    if (node.tagName === 'IMG') {
-                        const src = (node.getAttribute('src') || '').trim();
-                        if (!src || src.includes('producto.png')) {
-                            node.src = CAT_PLACEHOLDER_PRODUCTO_SVG;
-                        }
-                    } else if (node.querySelectorAll) {
-                        reemplazarImagenesGenericasInventario(node);
-                    }
-                });
-            }
-        });
-
-        obs.observe(document.body, {
-            childList: true,
-            subtree: true,
-            attributes: true,
-            attributeFilter: ['src']
-        });
-    };
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', iniciarObservadorPlaceholders);
-    } else {
-        iniciarObservadorPlaceholders();
-    }
-
-    // Respaldo si alguna imagen externa se rompe al cargar
     document.addEventListener('error', (e) => {
         const el = e.target;
         if (el && el.tagName === 'IMG' && el.src !== CAT_PLACEHOLDER_PRODUCTO_SVG) {
             el.src = CAT_PLACEHOLDER_PRODUCTO_SVG;
+            el.style.objectFit = 'contain';
         }
     }, true);
 
@@ -1609,22 +1575,36 @@ if (!window._invToggleStudioDelegado) {
         const productos = obtenerListaProductosInv();
         const st = window.invProState;
 
-        const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+        let cWeb = 0, cPdf = 0, cPin = 0, cSinStock = 0, cCritico = 0;
+        let cSinFoto = 0, cSinCosto = 0, cOferta = 0, cBalanza = 0, cOcultosWeb = 0;
 
-        setTxt('inv-cnt-en-web', productos.filter(estaEnWebInv).length);
-        setTxt('inv-cnt-en-pdf', productos.filter(estaEnPdfInv).length);
-        setTxt('inv-hcnt-anclados', productos.filter(p => st.pinnedIds.has(String(p.id))).length);
-        setTxt('inv-hcnt-sinstock', productos.filter(p => (Number(p.stock) || 0) <= 0).length);
-        setTxt('inv-hcnt-critico', productos.filter(p => {
+        for (let i = 0; i < productos.length; i++) {
+            const p = productos[i];
+            const enWeb = estaEnWebInv(p);
+            if (enWeb) cWeb++; else cOcultosWeb++;
+            if (estaEnPdfInv(p)) cPdf++;
+            if (st.pinnedIds.has(String(p.id))) cPin++;
             const s = Number(p.stock) || 0;
             const min = Number(p.stockMinimo) || 5;
-            return s > 0 && s <= min;
-        }).length);
-        setTxt('inv-hcnt-sinfoto', productos.filter(p => !tieneFotoRealInv(p)).length);
-        setTxt('inv-hcnt-sincosto', productos.filter(p => (Number(p.precioCosto) || 0) <= 0).length);
-        setTxt('inv-hcnt-oferta', productos.filter(p => Number(p.precioOferta) > 0 && Number(p.precioOferta) < Number(p.precioNormal)).length);
-        setTxt('inv-hcnt-balanza', productos.filter(esBalanzaInv).length);
-        setTxt('inv-hcnt-ocultosweb', productos.filter(p => !estaEnWebInv(p)).length);
+            if (s <= 0) cSinStock++;
+            else if (s <= min) cCritico++;
+            if (!tieneFotoRealInv(p)) cSinFoto++;
+            if ((Number(p.precioCosto) || 0) <= 0) cSinCosto++;
+            if (Number(p.precioOferta) > 0 && Number(p.precioOferta) < Number(p.precioNormal)) cOferta++;
+            if (esBalanzaInv(p)) cBalanza++;
+        }
+
+        const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+        setTxt('inv-cnt-en-web', cWeb);
+        setTxt('inv-cnt-en-pdf', cPdf);
+        setTxt('inv-hcnt-anclados', cPin);
+        setTxt('inv-hcnt-sinstock', cSinStock);
+        setTxt('inv-hcnt-critico', cCritico);
+        setTxt('inv-hcnt-sinfoto', cSinFoto);
+        setTxt('inv-hcnt-sincosto', cSinCosto);
+        setTxt('inv-hcnt-oferta', cOferta);
+        setTxt('inv-hcnt-balanza', cBalanza);
+        setTxt('inv-hcnt-ocultosweb', cOcultosWeb);
 
         document.querySelectorAll('#inv-channel-quick-pills .inv-ch-pill').forEach(btn => {
             btn.classList.toggle('active', btn.getAttribute('data-inv-ch') === st.canalFiltro);
@@ -2026,47 +2006,26 @@ if (!window._invToggleStudioDelegado) {
         const esTabla = window.invProState.viewMode === 'table';
 
         if (esTabla) {
-            if (cardsWrap) cardsWrap.style.display = 'none';
+            if (cardsWrap) {
+                cardsWrap.style.display = 'none';
+                cardsWrap.innerHTML = '';
+            }
             if (tableWrap) tableWrap.style.display = 'block';
             renderizarTablaRapidaInv(paginaItems);
         } else {
             if (tableWrap) tableWrap.style.display = 'none';
             if (cardsWrap) {
                 cardsWrap.style.display = '';
-                inyectarBotonesExtraEnTarjetasInv();
-
-                const mapaDom = new Map();
-                cardsWrap.querySelectorAll('.inv-product-card').forEach(card => {
-                    const pid = card.dataset.invProdId;
-                    if (pid) mapaDom.set(String(pid), card);
-                    card.style.display = 'none';
-                });
-
-                const frag = document.createDocumentFragment();
-                paginaItems.forEach(p => {
-                    const card = mapaDom.get(String(p.id));
-                    if (card) {
-                        card.style.display = '';
-                        frag.appendChild(card);
-                    }
-                });
-                if (frag.childNodes.length > 0) cardsWrap.prepend(frag);
-
-                let emptyBox = document.getElementById('inv-empty-filter-box');
                 if (paginaItems.length === 0) {
-                    if (!emptyBox) {
-                        emptyBox = document.createElement('div');
-                        emptyBox.id = 'inv-empty-filter-box';
-                        emptyBox.style.cssText = 'text-align:center; padding:2rem 1rem; background:#ffffff; border:1px dashed #cbd5e1; border-radius:12px; color:#64748b; font-size:0.84rem; display:flex; flex-direction:column; align-items:center; gap:0.65rem;';
-                        cardsWrap.appendChild(emptyBox);
-                    }
-                    emptyBox.style.display = 'flex';
-                    emptyBox.innerHTML = `
-                        <span>No hay productos que coincidan con los filtros o la búsqueda actual.</span>
-                        <button type="button" class="inv-btn inv-btn-light btn-inv-reset-filtros-all">↺ Limpiar todos los filtros</button>
+                    cardsWrap.innerHTML = `
+                        <div id="inv-empty-filter-box" style="text-align:center; padding:2rem 1rem; background:#ffffff; border:1px dashed #cbd5e1; border-radius:12px; color:#64748b; font-size:0.84rem; display:flex; flex-direction:column; align-items:center; gap:0.65rem;">
+                            <span>No hay productos que coincidan con los filtros o la búsqueda actual.</span>
+                            <button type="button" class="inv-btn inv-btn-light btn-inv-reset-filtros-all">↺ Limpiar todos los filtros</button>
+                        </div>
                     `;
-                } else if (emptyBox) {
-                    emptyBox.style.display = 'none';
+                } else if (typeof window.generarHtmlTarjetaProductoInv === 'function') {
+                    cardsWrap.innerHTML = paginaItems.map(window.generarHtmlTarjetaProductoInv).join('');
+                    inyectarBotonesExtraEnTarjetasInv();
                 }
             }
         }
@@ -2354,21 +2313,13 @@ if (!window._invToggleStudioDelegado) {
         }
     }
 
+    window._invProRenderPaginadoActivo = true;
+
     if (typeof window.aplicarFiltrosYPaginacionInventario === 'function' && !window.aplicarFiltrosYPaginacionInventario._invPro) {
         window.aplicarFiltrosYPaginacionInventario = function (resetPage = false) {
             aplicarVistaYPaginacionInvPro(resetPage);
         };
         window.aplicarFiltrosYPaginacionInventario._invPro = true;
-    }
-
-    if (typeof window.renderizarProductosCreados === 'function' && !window.renderizarProductosCreados._invPro) {
-        const _renderOrigInv = window.renderizarProductosCreados;
-        window.renderizarProductosCreados = function (...args) {
-            const res = _renderOrigInv.apply(this, args);
-            aplicarVistaYPaginacionInvPro(false);
-            return res;
-        };
-        window.renderizarProductosCreados._invPro = true;
     }
 
     if (typeof window.sincronizarUIconCategorias === 'function' && !window.sincronizarUIconCategorias._invPro) {
@@ -2388,7 +2339,6 @@ if (!window._invToggleStudioDelegado) {
             window.invProState.healthFiltro = 'todos';
             const res = _initInvOrig.apply(this, args);
             enlazarEventosInventarioPro();
-            aplicarVistaYPaginacionInvPro(false);
             return res;
         };
         window.inicializarInventario._invPro = true;
