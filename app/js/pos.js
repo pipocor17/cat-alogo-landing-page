@@ -152,9 +152,11 @@ function obtenerIndiceVarianteInicialPos(prod) {
 }
 
 function obtenerInfoVariantePos(prod, varIdx = null) {
-    const portadaPadre = (Array.isArray(prod?.imagenes) && prod.imagenes[0])
-        ? prod.imagenes[0]
-        : (prod?.imagen_url || '../img/producto.png');
+    const fallbackImg = window.CAT_PLACEHOLDER_PRODUCTO_SVG || '../img/producto.png';
+    const rawPortada = (Array.isArray(prod?.imagenes) && prod.imagenes[0])
+        ? String(prod.imagenes[0]).trim()
+        : String(prod?.imagen_url || '').trim();
+    const portadaPadre = (rawPortada && !rawPortada.includes('producto.png')) ? rawPortada : fallbackImg;
     const precioNormPadre = Number(prod?.precioNormal ?? prod?.precio) || 0;
     const precioOfPadre = Number(prod?.precioOferta) || 0;
     const costoPadre = Math.max(0, Number(prod?.precioCosto ?? prod?.precio_costo) || 0);
@@ -2627,13 +2629,18 @@ function inicializarEventosPos() {
 
     const inpSearch = document.getElementById('pos-search-input');
     if (inpSearch) {
+        let _posSearchTimer = null;
         inpSearch.addEventListener('input', (e) => {
             window.posState.busqueda = e.target.value;
-            renderizarCatalogoPos();
+            clearTimeout(_posSearchTimer);
+            _posSearchTimer = setTimeout(() => {
+                renderizarCatalogoPos();
+            }, 150);
         });
 
         inpSearch.addEventListener('keydown', (e) => {
             if (e.key !== 'Enter') return;
+            clearTimeout(_posSearchTimer);
             const q = inpSearch.value.trim().toLowerCase();
             if (!q) return;
 
@@ -3655,17 +3662,28 @@ if (!window._posNotaTicketHooked) {
         document.head.appendChild(st);
     }
 
+    let _posFreqCacheRaw = null;
+    let _posFreqCacheMap = null;
+
     function calcularMapaFrecuenciaVentasPos() {
+        const rawActual = localStorage.getItem(STORAGE_KEY_POS_VENTAS) || '';
+        if (_posFreqCacheMap && _posFreqCacheRaw === rawActual) {
+            return _posFreqCacheMap;
+        }
         const mapa = new Map();
         const ventas = obtenerVentasPos();
-        ventas.forEach(v => {
-            if (v.estado === 'anulada') return;
-            (v.items || []).forEach(it => {
-                const id = String(it.prodId || '');
-                if (!id) return;
-                mapa.set(id, (mapa.get(id) || 0) + (Number(it.cantidad) || 1));
-            });
-        });
+        for (let i = 0; i < ventas.length; i++) {
+            const v = ventas[i];
+            if (!v || v.estado === 'anulada') continue;
+            const items = v.items || [];
+            for (let j = 0; j < items.length; j++) {
+                const id = String(items[j].prodId || '');
+                if (!id) continue;
+                mapa.set(id, (mapa.get(id) || 0) + (Number(items[j].cantidad) || 1));
+            }
+        }
+        _posFreqCacheRaw = rawActual;
+        _posFreqCacheMap = mapa;
         return mapa;
     }
 
@@ -3966,7 +3984,7 @@ if (!window._posNotaTicketHooked) {
                     <div class="pos-prod-img-wrap">
                         ${badgeFrac ? `<span class="pos-badge-tl ${badgeFrac.clase}">${badgeFrac.texto}</span>` : ''}
                         <span class="pos-badge-tr ${badgeStockClass}">${sinStock ? 'SIN STOCK' : `Stock: ${stockTxt} ${escaparHtmlPos(abrev)}`}</span>
-                        <img src="${foto}" alt="${escaparHtmlPos(p.nombre)}" loading="lazy">
+                        <img src="${foto}" alt="${escaparHtmlPos(p.nombre)}" loading="lazy" decoding="async">
                     </div>
                     <div class="pos-prod-body">
                         <div class="pos-prod-main-info">
@@ -4229,8 +4247,6 @@ if (!window._posNotaTicketHooked) {
         window.inicializarPos = function (...args) {
             const res = _initPosPrevPro.apply(this, args);
             enlazarEventosPosPro();
-            renderizarCategoriasPos();
-            renderizarCatalogoPos();
             return res;
         };
     }
