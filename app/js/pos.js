@@ -233,8 +233,10 @@ function resolverIndiceVarianteEnProductoPos(prod, itemTicket) {
 }
 
 function esProductoBalanzaPos(prod) {
-    const fam = (prod.familiaMedicion || prod.familia || '').toLowerCase();
-    return fam === 'peso' || fam === 'longitud' || fam === 'volumen' || fam === 'superficie';
+    const fam = String(prod?.familiaMedicion || prod?.familia || '').toLowerCase();
+    if (fam === 'peso' || fam === 'longitud' || fam === 'volumen' || fam === 'superficie') return true;
+    const abrev = String(abrevUnidadPos(prod?.unidadMedida) || '').toLowerCase();
+    return ['kg', 'g', 'l', 'ml', 'm', 'cm', 'm²', 'm2'].includes(abrev);
 }
 
 function obtenerBadgeFraccionablePos(prod) {
@@ -1040,7 +1042,7 @@ function renderizarTicketActivoPos(autoSincronizarMonto1 = false) {
         cont.innerHTML = items.map(it => {
             const abrev = abrevUnidadPos(it.unidadMedida);
             const sub = Math.round(it.precioUnit * it.cantidad * 100) / 100;
-            const esFraccionable = (it.familiaMedicion === 'peso' || it.familiaMedicion === 'longitud');
+            const esFraccionable = esProductoBalanzaPos(it);
             const step = esFraccionable ? '0.001' : '1';
             const minQty = esFraccionable ? '0.001' : '1';
 
@@ -2692,6 +2694,14 @@ function inicializarEventosPos() {
                     ${info.tieneOferta ? `<span class="pos-prod-old">${formatearMonedaPos(info.precioNormal)}</span>` : ''}
                 `;
             }
+
+            const balanzaInp = card.querySelector('.pos-balanza-qty');
+            if (balanzaInp) {
+                balanzaInp.setAttribute('data-precio', String(info.precioFinal));
+                const cant = Math.max(0, parseFloat(balanzaInp.value) || 0);
+                const btnAdd = card.querySelector('.btn-pos-add-prod');
+                if (btnAdd) btnAdd.textContent = `+ ${formatearMonedaPos(Math.round(info.precioFinal * cant * 100) / 100)}`;
+            }
         });
 
         grid.addEventListener('input', (e) => {
@@ -2743,7 +2753,7 @@ function inicializarEventosPos() {
             const item = window.posState.carrito.find(it => it.key === key);
             if (!item) return;
 
-            const esFraccionable = (item.familiaMedicion === 'peso' || item.familiaMedicion === 'longitud');
+            const esFraccionable = esProductoBalanzaPos(item);
             const minQty = esFraccionable ? 0.001 : 1;
             const rawVal = parseFloat(e.target.value);
             const base = isNaN(rawVal) ? minQty : rawVal;
@@ -3936,11 +3946,23 @@ if (!window._posNotaTicketHooked) {
             const tieneOferta = infoVar.tieneOferta;
             const precioBase = infoVar.precioFinal;
 
+            const varSelectorHtml = tieneVariantes
+                ? `<select class="pos-var-select" data-prod-id="${p.id}">
+                    ${p.variantesDetalle.map((v, idx) => {
+                        const vst = Number(v.stock) || 0;
+                        const vInfo = obtenerInfoVariantePos(p, idx);
+                        const tagOf = vInfo.tieneOferta ? ' ★OF' : '';
+                        return `<option value="${idx}" ${idx === defaultVarIdx ? 'selected' : ''} ${vst <= 0 ? 'disabled' : ''}>${escaparHtmlPos(v.nombre)} — ${formatearMonedaPos(vInfo.precioFinal)}${tagOf} (${formatearCantPos(vst, p.familiaMedicion, p.unidadMedida)} ${escaparHtmlPos(abrev)})</option>`;
+                    }).join('')}
+                   </select>`
+                : '';
+
             let controlHtml = '';
             if (esBalanza) {
-                const cantDef = abrev === 'kg' || abrev === 'L' || abrev === 'm' ? 0.5 : 1;
+                const cantDef = ['kg', 'l', 'm', 'm²'].includes(abrev.toLowerCase()) ? 0.5 : 1;
                 const subDef = Math.round(precioBase * cantDef * 100) / 100;
                 controlHtml = `
+                    ${varSelectorHtml}
                     <div class="pos-prod-ctrl-row">
                         <input type="number" class="pos-qty-input pos-balanza-qty" min="0.001" step="0.001" value="${cantDef}" data-precio="${precioBase}">
                         <span class="pos-prod-unit">${escaparHtmlPos(abrev)}</span>
@@ -3950,17 +3972,6 @@ if (!window._posNotaTicketHooked) {
                     </div>
                 `;
             } else {
-                const varSelectorHtml = tieneVariantes
-                    ? `<select class="pos-var-select" data-prod-id="${p.id}">
-                        ${p.variantesDetalle.map((v, idx) => {
-                            const vst = Number(v.stock) || 0;
-                            const vInfo = obtenerInfoVariantePos(p, idx);
-                            const tagOf = vInfo.tieneOferta ? ' ★OF' : '';
-                            return `<option value="${idx}" ${idx === defaultVarIdx ? 'selected' : ''} ${vst <= 0 ? 'disabled' : ''}>${escaparHtmlPos(v.nombre)} — ${formatearMonedaPos(vInfo.precioFinal)}${tagOf} (${vst} ${escaparHtmlPos(abrev)})</option>`;
-                        }).join('')}
-                       </select>`
-                    : '';
-
                 controlHtml = `
                     ${varSelectorHtml}
                     <div class="pos-prod-ctrl-row">
