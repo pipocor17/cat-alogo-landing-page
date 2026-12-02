@@ -38,6 +38,7 @@
         cat_alogo_ticket_cfg_v1:          { docId: 'tickets' },
         cat_alogo_plantilla_prov_opts_v1: { docId: 'plantilla_prov_opts' },
         cat_alogo_pdf_config_v1:          { docId: 'pdf_config' },
+        cat_alogo_pdf_plantillas_v1:      { docId: 'pdf_plantillas', isArray: true },
         cat_alogo_equipo_v1:              { docId: 'equipo' }
     };
 
@@ -234,8 +235,16 @@
             if (copia.negocio?.logo) copia.negocio.logo = await comprimirDataUrlConfigSiPesada(copia.negocio.logo, 360);
             if (copia.usuario?.avatar) copia.usuario.avatar = await comprimirDataUrlConfigSiPesada(copia.usuario.avatar, 320);
         } else if (docId === 'pdf_config') {
-            if (copia.logoImg) copia.logoImg = await comprimirDataUrlConfigSiPesada(copia.logoImg, 360);
-            if (copia.portadaLogo) copia.portadaLogo = await comprimirDataUrlConfigSiPesada(copia.portadaLogo, 360);
+            if (copia.logoDataUrl) copia.logoDataUrl = await comprimirDataUrlConfigSiPesada(copia.logoDataUrl, 360);
+            if (copia.hojaBgImg) copia.hojaBgImg = await comprimirDataUrlConfigSiPesada(copia.hojaBgImg, 700);
+            if (copia.cardBgImg) copia.cardBgImg = await comprimirDataUrlConfigSiPesada(copia.cardBgImg, 500);
+        } else if (docId === 'pdf_plantillas' && Array.isArray(copia.items)) {
+            for (const tpl of copia.items) {
+                if (!tpl?.config) continue;
+                if (tpl.config.logoDataUrl) tpl.config.logoDataUrl = await comprimirDataUrlConfigSiPesada(tpl.config.logoDataUrl, 360);
+                if (tpl.config.hojaBgImg) tpl.config.hojaBgImg = await comprimirDataUrlConfigSiPesada(tpl.config.hojaBgImg, 600);
+                if (tpl.config.cardBgImg) tpl.config.cardBgImg = await comprimirDataUrlConfigSiPesada(tpl.config.cardBgImg, 450);
+            }
         }
         return copia;
     }
@@ -1768,7 +1777,16 @@
                     window.renderizarEtapa2NegocioCfg();
                 }
             } else if (storageKey === 'cat_alogo_pdf_config_v1') {
+                if (document.getElementById('pdf-studio-root')) {
+                    if (typeof window.cargarConfigPdfGuardada === 'function') window.cargarConfigPdfGuardada();
+                    if (typeof window.sincronizarControlesDesdeConfig === 'function') window.sincronizarControlesDesdeConfig();
+                    if (typeof window.renderizarVisorPdf === 'function') window.renderizarVisorPdf();
+                }
                 window.dispatchEvent(new CustomEvent('cat-alogo:pdf-cfg-actualizado', { detail: dataObj }));
+            } else if (storageKey === 'cat_alogo_pdf_plantillas_v1') {
+                if (document.getElementById('pdf-studio-root') && typeof window.renderizarSelectorPlantillasPdf === 'function') {
+                    window.renderizarSelectorPlantillasPdf();
+                }
             }
             } finally {
             state.aplicandoDesdeNube = false;
