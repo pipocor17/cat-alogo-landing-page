@@ -2718,6 +2718,58 @@ document.addEventListener('DOMContentLoaded', () => {
         const st = document.createElement('style');
         st.id = STYLE_ID;
         st.textContent = `
+            /* Barra de pestañas de Ajustes resaltada */
+            #config-module-root #cfg-tabs-bar {
+                background: linear-gradient(180deg, #eef2ff 0%, #f1f5f9 100%) !important;
+                border: 2px solid #c7d2fe !important;
+                border-radius: 16px !important;
+                padding: 7px !important;
+                gap: 7px !important;
+                box-shadow: 0 4px 14px rgba(79, 70, 229, 0.09) !important;
+            }
+            #config-module-root #cfg-tabs-bar .cfg-tab {
+                background: #ffffff !important;
+                border: 1px solid #cbd5e1 !important;
+                color: #334155 !important;
+                border-radius: 11px !important;
+                font-weight: 700 !important;
+                box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+                transition: all 0.16s ease !important;
+            }
+            #config-module-root #cfg-tabs-bar .cfg-tab:hover:not(.active) {
+                background: #e0e7ff !important;
+                border-color: #818cf8 !important;
+                color: #312e81 !important;
+                transform: translateY(-1px);
+            }
+            #config-module-root #cfg-tabs-bar .cfg-tab.active {
+                background: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%) !important;
+                border-color: #3730a3 !important;
+                color: #ffffff !important;
+                box-shadow: 0 4px 12px rgba(79, 70, 229, 0.34) !important;
+            }
+
+            body.cat-dark-mode #config-module-root #cfg-tabs-bar {
+                background: #1e293b !important;
+                border-color: #475569 !important;
+                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35) !important;
+            }
+            body.cat-dark-mode #config-module-root #cfg-tabs-bar .cfg-tab {
+                background: #0f172a !important;
+                border-color: #334155 !important;
+                color: #cbd5e1 !important;
+            }
+            body.cat-dark-mode #config-module-root #cfg-tabs-bar .cfg-tab:hover:not(.active) {
+                background: #334155 !important;
+                border-color: #6366f1 !important;
+                color: #ffffff !important;
+            }
+            body.cat-dark-mode #config-module-root #cfg-tabs-bar .cfg-tab.active {
+                background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%) !important;
+                border-color: #818cf8 !important;
+                color: #ffffff !important;
+            }
+
             /* Botón "Cómo funciona" resaltado en Ajustes */
             #btn-cfg-guia-app {
                 background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%) !important;
