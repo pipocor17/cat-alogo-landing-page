@@ -14,11 +14,31 @@
     const STORAGE_KEY_GDRIVE = 'cat_alogo_gdrive_state_v1';
     const MAX_COPIAS_PC_DEFAULT = 5;
 
+    const SESSION_KEY_GDRIVE_TOKEN = 'cat_alogo_gdrive_tok_sess_v1';
+
+    function leerTokenSesion() {
+        try {
+            const raw = JSON.parse(sessionStorage.getItem(SESSION_KEY_GDRIVE_TOKEN) || 'null');
+            if (raw?.accessToken && Number(raw.tokenExpiresAt) > Date.now() + 30000) {
+                return { accessToken: raw.accessToken, tokenExpiresAt: Number(raw.tokenExpiresAt) };
+            }
+        } catch { /* ignore */ }
+        return { accessToken: null, tokenExpiresAt: 0 };
+    }
+
+    function guardarTokenSesion(accessToken, tokenExpiresAt) {
+        try {
+            if (!accessToken) sessionStorage.removeItem(SESSION_KEY_GDRIVE_TOKEN);
+            else sessionStorage.setItem(SESSION_KEY_GDRIVE_TOKEN, JSON.stringify({ accessToken, tokenExpiresAt }));
+        } catch { /* ignore */ }
+    }
+
+    const tokInicial = leerTokenSesion();
     const runtime = {
         gisCargado: false,
         tokenClient: null,
-        accessToken: null,
-        tokenExpiresAt: 0,
+        accessToken: tokInicial.accessToken,
+        tokenExpiresAt: tokInicial.tokenExpiresAt,
         ocupado: false
     };
 
@@ -204,6 +224,7 @@
                     }
                     runtime.accessToken = resp.access_token;
                     runtime.tokenExpiresAt = Date.now() + ((Number(resp.expires_in) || 3500) * 1000);
+                    guardarTokenSesion(runtime.accessToken, runtime.tokenExpiresAt);
                     resolve(resp.access_token);
                 },
                 error_callback: (err) => {
@@ -467,6 +488,7 @@
         }
         runtime.accessToken = null;
         runtime.tokenExpiresAt = 0;
+        guardarTokenSesion(null, 0);
         guardarEstadoDrive({
             linked: false,
             email: '',
@@ -892,13 +914,20 @@
         arrancarModuloDrive();
     }
 
+    window.addEventListener('cat-alogo:gdrive-actualizado', () => {
+        if (document.getElementById('cfg-panel-boveda')) {
+            renderizarTarjetaGoogleDrive();
+        }
+    });
+
     // API pública por si se quiere invocar desde otro módulo
     window.CatAlogoGoogleDrive = {
         vincular: vincularGoogleDrive,
         desvincular: desvincularGoogleDrive,
         guardarCopia: guardarCopiaEnDrive,
         abrirRestaurar: abrirModalRestaurarDesdeDrive,
-        obtenerEstado: leerEstadoDrive
+        obtenerEstado: leerEstadoDrive,
+        renderizar: renderizarTarjetaGoogleDrive
     };
 })();
 

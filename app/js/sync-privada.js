@@ -39,6 +39,7 @@
         cat_alogo_plantilla_prov_opts_v1: { docId: 'plantilla_prov_opts' },
         cat_alogo_pdf_config_v1:          { docId: 'pdf_config' },
         cat_alogo_pdf_plantillas_v1:      { docId: 'pdf_plantillas', isArray: true },
+        cat_alogo_gdrive_state_v1:        { docId: 'gdrive_state' },
         cat_alogo_equipo_v1:              { docId: 'equipo' }
     };
 
@@ -1787,6 +1788,8 @@
                 if (document.getElementById('pdf-studio-root') && typeof window.renderizarSelectorPlantillasPdf === 'function') {
                     window.renderizarSelectorPlantillasPdf();
                 }
+            } else if (storageKey === 'cat_alogo_gdrive_state_v1') {
+                window.dispatchEvent(new CustomEvent('cat-alogo:gdrive-actualizado', { detail: dataObj }));
             }
             } finally {
             state.aplicandoDesdeNube = false;
