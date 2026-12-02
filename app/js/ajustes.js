@@ -2399,11 +2399,13 @@ document.addEventListener('DOMContentLoaded', () => {
 })();
 
 /* ==========================================================================
-   CENTRO DE AYUDA INTERACTIVO MULTIPÁGINA (8 SECCIONES + BUSCADOR + ATAJOS)
-   (AUTO-MONTAJE SOBRE #modal-cfg-guia SIN MODIFICAR HTML NI CSS EXTERNOS)
+   CENTRO DE AYUDA INTERACTIVO MULTIPÁGINA (8 SECCIONES + BUSCADOR + ATAJOS
+   + BOTÓN RESALTADO + ACCESO OPCIONAL EN MENÚ LATERAL)
    ========================================================================== */
 (function () {
     const STYLE_ID = 'cat-guia-pro-styles';
+    const SIDEBAR_ITEM_ID = 'sidebar-btn-guia-app';
+    const TOGGLE_BTN_ID = 'btn-cfg-toggle-guia-sidebar';
 
     const PAGINAS_GUIA = [
         {
@@ -2692,11 +2694,87 @@ document.addEventListener('DOMContentLoaded', () => {
         busqueda: ''
     };
 
+    /* --- PREFERENCIA PERSISTENTE (SINCRONIZADA EN cat_alogo_sistema_pro_v1) --- */
+    function estaGuiaEnMenuLateral() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_CFG_PRO) || 'null');
+            if (raw && typeof raw.mostrarGuiaEnMenu === 'boolean') return raw.mostrarGuiaEnMenu;
+        } catch { /* default */ }
+        return true; // Visible por defecto para fácil acceso
+    }
+
+    function guardarGuiaEnMenuLateral(visible) {
+        try {
+            const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_CFG_PRO) || '{}') || {};
+            raw.mostrarGuiaEnMenu = !!visible;
+            localStorage.setItem(STORAGE_KEY_CFG_PRO, JSON.stringify(raw));
+        } catch { /* ignore */ }
+        sincronizarGuiaEnMenuLateral();
+        sincronizarBotonToggleEnAjustes();
+    }
+
     function asegurarEstilosGuiaPro() {
         if (document.getElementById(STYLE_ID)) return;
         const st = document.createElement('style');
         st.id = STYLE_ID;
         st.textContent = `
+            /* Botón "Cómo funciona" resaltado en Ajustes */
+            #btn-cfg-guia-app {
+                background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%) !important;
+                color: #ffffff !important;
+                border: 1px solid #4338ca !important;
+                box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28) !important;
+                font-weight: 800 !important;
+                transition: transform 0.14s ease, box-shadow 0.14s ease !important;
+            }
+            #btn-cfg-guia-app:hover {
+                transform: translateY(-1px);
+                box-shadow: 0 6px 16px rgba(79, 70, 229, 0.38) !important;
+            }
+
+            /* Botón hermano para mostrar/quitar del menú lateral */
+            #${TOGGLE_BTN_ID} {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.35rem;
+                padding: 0.48rem 0.8rem;
+                border-radius: 999px;
+                font-size: 0.76rem;
+                font-weight: 700;
+                cursor: pointer;
+                font-family: inherit;
+                border: 1px solid #cbd5e1;
+                background: #ffffff;
+                color: #475569;
+                transition: all 0.14s ease;
+                white-space: nowrap;
+            }
+            #${TOGGLE_BTN_ID}:hover {
+                border-color: #6366f1;
+                color: #4338ca;
+            }
+            #${TOGGLE_BTN_ID}.is-pinned {
+                background: #eef2ff;
+                border-color: #a5b4fc;
+                color: #3730a3;
+            }
+
+            /* Modal overlay universal (funciona desde cualquier vista) */
+            #modal-cfg-guia.cat-guia-global-overlay {
+                position: fixed;
+                inset: 0;
+                z-index: 99995;
+                background: rgba(15, 23, 42, 0.58);
+                backdrop-filter: blur(3px);
+                display: none;
+                align-items: center;
+                justify-content: center;
+                padding: 1rem;
+            }
+            #modal-cfg-guia.cat-guia-global-overlay.active {
+                display: flex;
+            }
+
             #modal-cfg-guia .cfg-guia-pro-box {
                 width: min(680px, 95vw);
                 max-height: 90vh;
@@ -2769,8 +2847,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 font-family: inherit;
             }
             .cfg-guia-search-wrap input:focus {
-                border-color: #047857;
-                box-shadow: 0 0 0 3px rgba(4, 120, 87, 0.12);
+                border-color: #4f46e5;
+                box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
             }
             .cfg-guia-search-clear {
                 position: absolute;
@@ -2820,9 +2898,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 flex-direction: column;
                 gap: 0.7rem;
             }
-            .cfg-guia-page-head {
-                margin-bottom: 0.15rem;
-            }
+            .cfg-guia-page-head { margin-bottom: 0.15rem; }
             .cfg-guia-page-head h4 {
                 margin: 0;
                 font-size: 0.96rem;
@@ -2954,20 +3030,95 @@ document.addEventListener('DOMContentLoaded', () => {
                 color: #cbd5e1;
             }
             body.cat-dark-mode .cfg-guia-tab.active {
-                background: #047857;
-                border-color: #047857;
+                background: #4f46e5;
+                border-color: #4f46e5;
                 color: #ffffff;
             }
             body.cat-dark-mode .cfg-guia-step-ind { color: #cbd5e1; }
+            body.cat-dark-mode #${TOGGLE_BTN_ID} {
+                background: #1e293b;
+                border-color: #334155;
+                color: #cbd5e1;
+            }
+            body.cat-dark-mode #${TOGGLE_BTN_ID}.is-pinned {
+                background: rgba(99, 102, 241, 0.22);
+                border-color: #6366f1;
+                color: #c7d2fe;
+            }
         `;
         document.head.appendChild(st);
     }
 
+    /* --- MENÚ LATERAL + BOTÓN TOGGLE EN AJUSTES --- */
+    function sincronizarGuiaEnMenuLateral() {
+        asegurarEstilosGuiaPro();
+        const mostrar = estaGuiaEnMenuLateral();
+        const existente = document.getElementById(SIDEBAR_ITEM_ID);
+
+        if (!mostrar) {
+            if (existente) {
+                const wrapper = existente.closest('li[data-guia-sidebar-li="1"]');
+                if (wrapper) wrapper.remove();
+                else existente.remove();
+            }
+            return;
+        }
+
+        if (existente) return;
+
+        const linkAjustes = document.querySelector('.nav-link[data-vista="ajustes"]');
+        if (!linkAjustes) return;
+
+        const enlace = document.createElement('a');
+        enlace.href = '#';
+        enlace.id = SIDEBAR_ITEM_ID;
+        enlace.className = 'nav-link';
+        enlace.title = 'Abrir Guía Rápida y Ayuda de Cat-Alogo PC';
+        enlace.innerHTML = `<span class="nav-icon">📖</span><span>Cómo funciona</span>`;
+        enlace.addEventListener('click', (e) => {
+            e.preventDefault();
+            abrirGuiaInteractivaGlobal();
+        });
+
+        const parentLi = linkAjustes.parentElement;
+        if (parentLi && parentLi.tagName === 'LI') {
+            const li = document.createElement('li');
+            li.setAttribute('data-guia-sidebar-li', '1');
+            li.className = parentLi.className || '';
+            li.appendChild(enlace);
+            parentLi.insertAdjacentElement('afterend', li);
+        } else {
+            linkAjustes.insertAdjacentElement('afterend', enlace);
+        }
+    }
+
+    function sincronizarBotonToggleEnAjustes() {
+        asegurarEstilosGuiaPro();
+        const btnGuia = document.getElementById('btn-cfg-guia-app');
+        if (!btnGuia) return;
+
+        let btnToggle = document.getElementById(TOGGLE_BTN_ID);
+        if (!btnToggle) {
+            btnToggle = document.createElement('button');
+            btnToggle.type = 'button';
+            btnToggle.id = TOGGLE_BTN_ID;
+            btnToggle.addEventListener('click', () => {
+                guardarGuiaEnMenuLateral(!estaGuiaEnMenuLateral());
+            });
+            btnGuia.insertAdjacentElement('afterend', btnToggle);
+        }
+
+        const activo = estaGuiaEnMenuLateral();
+        btnToggle.classList.toggle('is-pinned', activo);
+        btnToggle.textContent = activo ? '📌 En menú lateral' : '➕ Poner en menú';
+        btnToggle.title = activo
+            ? 'Visible en el menú lateral. Hacé clic para quitarlo del menú.'
+            : 'Oculto del menú lateral. Hacé clic para fijarlo debajo de Ajustes.';
+    }
+
     function renderizarTarjetaHtml(card, etiquetaSeccion = '') {
         let contenido = '';
-        if (card.cuerpo) {
-            contenido += `<p>${card.cuerpo}</p>`;
-        }
+        if (card.cuerpo) contenido += `<p>${card.cuerpo}</p>`;
         if (Array.isArray(card.lista)) {
             contenido += `<ul>${card.lista.map(li => `<li>${li}</li>`).join('')}</ul>`;
         }
@@ -3066,10 +3217,27 @@ document.addEventListener('DOMContentLoaded', () => {
         body.scrollTop = 0;
     }
 
+    function asegurarOverlayUnicoGuia() {
+        const todos = document.querySelectorAll('#modal-cfg-guia');
+        if (todos.length > 1) {
+            for (let i = 1; i < todos.length; i++) todos[i].remove();
+        }
+        let overlay = document.getElementById('modal-cfg-guia');
+        if (!overlay) {
+            overlay = document.createElement('div');
+            overlay.id = 'modal-cfg-guia';
+            document.body.appendChild(overlay);
+        } else if (overlay.parentElement !== document.body) {
+            document.body.appendChild(overlay);
+        }
+        overlay.classList.add('cat-guia-global-overlay');
+        return overlay;
+    }
+
     function montarGuiaInteractivaEnModal() {
         asegurarEstilosGuiaPro();
-        const overlay = document.getElementById('modal-cfg-guia');
-        if (!overlay || overlay.dataset.guiaProReady === '1') return;
+        const overlay = asegurarOverlayUnicoGuia();
+        if (overlay.dataset.guiaProReady === '1') return overlay;
 
         overlay.dataset.guiaProReady = '1';
         const tabsHtml = PAGINAS_GUIA.map((pg, idx) => `
@@ -3111,6 +3279,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const cerrar = () => overlay.classList.remove('active');
 
+        overlay.addEventListener('click', (e) => {
+            if (e.target === overlay) cerrar();
+        });
         overlay.querySelector('#btn-cfg-cerrar-guia')?.addEventListener('click', cerrar);
         overlay.querySelector('#btn-cfg-guia-ok')?.addEventListener('click', cerrar);
 
@@ -3151,16 +3322,24 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         renderizarContenidoGuiaPro();
+        return overlay;
+    }
+
+    function abrirGuiaInteractivaGlobal() {
+        const overlay = montarGuiaInteractivaEnModal();
+        stateGuia.busqueda = '';
+        const inp = document.getElementById('cfg-guia-search-inp');
+        if (inp) inp.value = '';
+        renderizarContenidoGuiaPro();
+        overlay.classList.add('active');
     }
 
     if (!window._catGuiaProBound) {
         document.addEventListener('click', (e) => {
             if (!e.target.closest('#btn-cfg-guia-app')) return;
-            montarGuiaInteractivaEnModal();
-            stateGuia.busqueda = '';
-            const inp = document.getElementById('cfg-guia-search-inp');
-            if (inp) inp.value = '';
-            renderizarContenidoGuiaPro();
+            e.preventDefault();
+            e.stopPropagation();
+            abrirGuiaInteractivaGlobal();
         }, true);
 
         document.addEventListener('keydown', (e) => {
@@ -3180,6 +3359,29 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
+        document.addEventListener('DOMContentLoaded', () => {
+            sincronizarGuiaEnMenuLateral();
+            sincronizarBotonToggleEnAjustes();
+        });
+
+        window.addEventListener('cat-alogo:pro-cfg-actualizado', () => {
+            sincronizarGuiaEnMenuLateral();
+            sincronizarBotonToggleEnAjustes();
+        });
+
+        if (typeof window.inicializarConfiguracion === 'function' && !window.inicializarConfiguracion._conGuiaSidebar) {
+            const _initCfgGuiaPrev = window.inicializarConfiguracion;
+            window.inicializarConfiguracion = function (...args) {
+                const res = _initCfgGuiaPrev.apply(this, args);
+                sincronizarBotonToggleEnAjustes();
+                sincronizarGuiaEnMenuLateral();
+                return res;
+            };
+            window.inicializarConfiguracion._conGuiaSidebar = true;
+        }
+
+        sincronizarGuiaEnMenuLateral();
+        sincronizarBotonToggleEnAjustes();
         window._catGuiaProBound = true;
     }
 })();
