@@ -255,11 +255,15 @@
     /* --- 3. LIMPIEZA Y TRADUCCIÓN DE PAYLOADS --- */
     function sanitizarParaFirestore(obj) {
         if (obj === null || obj === undefined) return null;
-        if (Array.isArray(obj)) return obj.map(sanitizarParaFirestore);
+        if (typeof obj === 'number' && !Number.isFinite(obj)) return 0;
+        if (typeof obj === 'string' && obj.length > 900000) return '';
+        if (Array.isArray(obj)) {
+            return obj.map(item => Array.isArray(item) ? JSON.stringify(item) : sanitizarParaFirestore(item));
+        }
         if (typeof obj === 'object') {
             const limpio = {};
             Object.entries(obj).forEach(([k, v]) => {
-                if (v === undefined || typeof v === 'function') return;
+                if (!k || v === undefined || typeof v === 'function') return;
                 limpio[k] = sanitizarParaFirestore(v);
             });
             return limpio;
@@ -2069,11 +2073,12 @@
             }
 
             const cfgBatch = state.db.batch();
-            Object.entries(DOCUMENTOS_CONFIG).forEach(([storageKey, meta]) => {
+            for (const [storageKey, meta] of Object.entries(DOCUMENTOS_CONFIG)) {
                 const val = leerJson(storageKey, null);
-                if (!val) return;
+                if (!val) continue;
                 const ref = userDoc.collection('config').doc(meta.docId);
-                const payload = Array.isArray(val) ? { items: val } : val;
+                let payload = meta.isArray ? { items: Array.isArray(val) ? val : [] } : val;
+                payload = await prepararPayloadConfigSeguro(meta.docId, payload);
                 cfgBatch.set(ref, sanitizarParaFirestore({
                     ...payload,
                     updatedAtMs: Date.now(),
@@ -2081,7 +2086,7 @@
                     deviceId: myDeviceId
                 }), { merge: true });
                 totalDocs++;
-            });
+            }
             await cfgBatch.commit();
             await publicarPunteroEstadoCajaMaestra();
 
