@@ -2398,3 +2398,789 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 })();
 
+/* ==========================================================================
+   CENTRO DE AYUDA INTERACTIVO MULTIPÁGINA (8 SECCIONES + BUSCADOR + ATAJOS)
+   (AUTO-MONTAJE SOBRE #modal-cfg-guia SIN MODIFICAR HTML NI CSS EXTERNOS)
+   ========================================================================== */
+(function () {
+    const STYLE_ID = 'cat-guia-pro-styles';
+
+    const PAGINAS_GUIA = [
+        {
+            id: 'inicio',
+            icono: '🏁',
+            corto: 'Inicio',
+            titulo: 'Primeros Pasos y Bóveda Local',
+            subtitulo: 'Cómo funciona el ecosistema Cat-Alogo (PC, App Android y Tienda Web).',
+            tarjetas: [
+                {
+                    tipo: 'blue',
+                    icono: '🔒',
+                    titulo: 'Privacidad y Velocidad (Bóveda Local)',
+                    cuerpo: 'Tus productos, ventas, clientes e imágenes se guardan en la memoria local de tu equipo para que el POS y el Inventario respondan al instante, incluso si se corta internet.'
+                },
+                {
+                    tipo: 'amber',
+                    icono: '☁️',
+                    titulo: 'Ecosistema Sincronizado (App ↔ PC ↔ Web)',
+                    cuerpo: 'Con tu sesión activa, tus cambios se espejan en tiempo real con la App Android y Cat-Web. Revisá siempre el semáforo superior: <strong>🟢 Sincronizado</strong> (al día), <strong>🟡 Pendiente</strong> (subiendo cambios) o <strong>🔴 Sin conexión</strong>.'
+                },
+                {
+                    tipo: 'green',
+                    icono: '🚀',
+                    titulo: 'Checklist de arranque en 3 minutos',
+                    lista: [
+                        '<strong>1. Perfil y Cobros:</strong> cargá el nombre de tu local, WhatsApp y tu Alias/CBU en <em>Ajustes → Negocio y Pagos</em>.',
+                        '<strong>2. Catálogo:</strong> creá tus primeros productos en <em>Inventario</em> o importá tu planilla Excel/CSV.',
+                        '<strong>3. Primera venta:</strong> entrá a <em>Punto de Venta</em>, abrí tu turno de caja con el fondo inicial y ya podés cobrar.'
+                    ]
+                },
+                {
+                    tipo: 'red',
+                    icono: '⚠️',
+                    titulo: 'Regla de Navegador y Cierre de Sesión',
+                    cuerpo: 'Al cerrar sesión el sistema sube tus configuraciones a la nube y limpia este navegador por seguridad. Evitá activar en Chrome/Edge la opción <em>"Borrar datos al cerrar"</em> y abrí siempre Cat-Alogo desde la misma dirección web.'
+                }
+            ]
+        },
+        {
+            id: 'inventario',
+            icono: '📦',
+            corto: 'Inventario',
+            titulo: 'Inventario Inteligente y Variantes',
+            subtitulo: 'Carga rápida, precios sin desfasajes, balanza y edición de fotos con IA.',
+            tarjetas: [
+                {
+                    tipo: 'blue',
+                    icono: '🧩',
+                    titulo: 'Variantes vs. Balanza (Peso / Granel)',
+                    cuerpo: 'Usá <strong>Peso / Granel</strong> para artículos sueltos (ej. harina por Kg) y <strong>Variantes / Talles</strong> para colores, tamaños o sabores. Si vendés variantes por peso (ej. <em>Semillas: Blanco, Negro, Integral</em>), elegí <strong>Variantes</strong> y seleccioná <strong>Kilogramo (Kg)</strong> o <strong>Gramo (g)</strong> en Unidad de Medida para cobrar decimales exactos como <code>0.150 kg</code>.'
+                },
+                {
+                    tipo: 'green',
+                    icono: '☰',
+                    titulo: 'Tabla Rápida vs. Vista Tarjetas',
+                    lista: [
+                        '<strong>☰ Tabla Rápida:</strong> ideal para actualizar costos, precios y stock de productos simples presionando <kbd>Enter</kbd>. Los productos con variantes se protegen mostrando su rango real (<code>🧩</code>).',
+                        '<strong>▦ Tarjetas:</strong> usala para editar precio, oferta, foto y stock individual de cada variante haciendo clic sobre su precio.'
+                    ]
+                },
+                {
+                    tipo: 'amber',
+                    icono: '📌',
+                    titulo: 'Anclar, Duplicar y Calculadora de Costos',
+                    lista: [
+                        '<strong>📌 Anclar:</strong> fijá tus productos más vendidos arriba de todo en Inventario y POS.',
+                        '<strong>📋 Duplicar:</strong> cloná una ficha en 1 clic para cargar otro sabor o presentación similar.',
+                        '<strong>🧮 Calc. Costos:</strong> calculá tu precio final cubriendo gastos fijos, comisiones (MP/tarjetas) e IVA, o editá el precio final para ver tu margen real (cálculo inverso).'
+                    ]
+                },
+                {
+                    tipo: 'blue',
+                    icono: '🪄',
+                    titulo: 'Fotos sin Fondo (IA Local) y Pegado Rápido',
+                    cuerpo: 'Al crear o editar un producto podés pegar imágenes directo con <kbd>Ctrl</kbd> + <kbd>V</kbd> desde el portapapeles. Usá el botón <strong>🪄</strong> para quitar el fondo localmente, centrar la foto y optimizarla a WebP liviano.'
+                }
+            ]
+        },
+        {
+            id: 'pos',
+            icono: '💳',
+            corto: 'POS',
+            titulo: 'Punto de Venta (POS) y Cobros',
+            subtitulo: 'Cobro ágil de mostrador, pagos divididos, fiado y devoluciones.',
+            tarjetas: [
+                {
+                    tipo: 'blue',
+                    icono: '🔀',
+                    titulo: 'Cobro Mixto (2 Medios) y Recargos Automáticos',
+                    cuerpo: 'Activá <strong>+ Dividir cobro en 2 medios</strong> para cobrar una parte en Efectivo y el resto con Tarjeta o Transferencia. Podés activar o pausar los recargos/descuentos automáticos del medio elegido desde la casilla inferior antes de confirmar.'
+                },
+                {
+                    tipo: 'green',
+                    icono: '📒',
+                    titulo: 'Ventas a Crédito / Cuenta Corriente (Fiado)',
+                    cuerpo: 'Seleccioná un cliente en la parte superior del ticket para ver su deuda actual y cupo disponible. Al elegir <strong>Cuenta Corriente</strong> (total o parcial), el saldo se suma automáticamente a su ficha en <em>Clientes</em>.'
+                },
+                {
+                    tipo: 'amber',
+                    icono: '⏸️',
+                    titulo: 'Pausar Ticket (Ventas en Espera)',
+                    cuerpo: 'Si un cliente se olvidó algo y hay fila en el mostrador, presioná <strong>Pausar Ticket</strong> con una referencia breve. Podés cobrar a otros clientes y retomarlo después desde <strong>Tickets en Espera</strong> sin perder los ítems.'
+                },
+                {
+                    tipo: 'red',
+                    icono: '🧾',
+                    titulo: 'Reimpresión, WhatsApp y Anulación Segura',
+                    cuerpo: 'Presioná <kbd>F6</kbd> para auditar todos los tickets en formato térmico (80 mm / 58 mm), reenviarlos por WhatsApp (con tu Alias incluido) o <strong>Anular Venta</strong>: el sistema devuelve automáticamente el stock exacto (incluso por variante) y revierte el fiado.'
+                }
+            ]
+        },
+        {
+            id: 'caja',
+            icono: '🔐',
+            corto: 'Caja',
+            titulo: 'Arqueo, Retiros y Cierres (Corte X / Z)',
+            subtitulo: 'Control de efectivo físico en gaveta sin descuadres.',
+            tarjetas: [
+                {
+                    tipo: 'blue',
+                    icono: '💵',
+                    titulo: 'Retiros y Gastos de Gaveta (F8)',
+                    cuerpo: 'Cada vez que saques plata de la caja (para pagar a un proveedor, comprar insumos o guardar en caja fuerte), registralo con <kbd>F8</kbd>. Así el efectivo teórico de tu arqueo siempre coincide con el dinero real.'
+                },
+                {
+                    tipo: 'green',
+                    icono: '🙈',
+                    titulo: 'Arqueo de Caja y Modo Ciego (F9)',
+                    cuerpo: 'Con <kbd>F9</kbd> abrís el contador rápido de billetes y monedas. Activando <strong>Modo Ciego</strong>, el cajero cuenta el dinero sin ver el saldo teórico hasta guardar, evitando sesgos en el control.'
+                },
+                {
+                    tipo: 'amber',
+                    icono: '📊',
+                    titulo: 'Diferencia entre Corte X y Corte Z',
+                    lista: [
+                        '<strong>Corte X (Parcial):</strong> consulta ventas, medios de pago, top productos y efectivo estimado en cualquier momento <em>sin cerrar la caja</em>.',
+                        '<strong>Corte Z (Cierre Definitivo):</strong> cierra el turno en PC y App Móvil, descarga el comprobante 80 mm y dispara el auto-respaldo <code>.catbak</code>.'
+                    ]
+                },
+                {
+                    tipo: 'red',
+                    icono: '⚠️',
+                    titulo: 'Alerta de Capacidad de Gaveta',
+                    cuerpo: 'Dentro del Corte X podés fijar un límite máximo de efectivo en caja (ej. $75.000). Cuando lo superás, el sistema te avisa y te sugiere un <strong>Retiro de Custodia</strong> en 1 clic.'
+                }
+            ]
+        },
+        {
+            id: 'stock',
+            icono: '🚚',
+            corto: 'Stock',
+            titulo: 'Control de Stock y Proveedores',
+            subtitulo: 'Alertas de faltantes, pedidos por WhatsApp y recepción de facturas.',
+            tarjetas: [
+                {
+                    tipo: 'blue',
+                    icono: '🚦',
+                    titulo: 'Semáforo de Stock Crítico y Umbrales',
+                    cuerpo: 'Definí un <strong>Umbral Global</strong> en Control de Stock (ej. 5 unidades) o un mínimo propio dentro de cada producto. En artículos con variantes, el sistema alerta aunque solo una variante esté agotada o bajo mínimo.'
+                },
+                {
+                    tipo: 'green',
+                    icono: '📲',
+                    titulo: 'Pedidos a Proveedores en 1 Clic',
+                    cuerpo: 'Cargá tus proveedores en <strong>Agenda y Productos</strong> y asignales sus artículos. Luego usá <strong>Solicitar Stock</strong> o <strong>Auto-Orden</strong> para armar el pedido con cantidades sugeridas y enviarlo por WhatsApp o PDF.'
+                },
+                {
+                    tipo: 'amber',
+                    icono: '📥',
+                    titulo: 'Recepción en Tránsito (F8) y Cuentas por Pagar',
+                    lista: [
+                        'Todo pedido enviado pasa automáticamente a estado <strong>En Espera</strong>.',
+                        'Cuando llega la mercadería, abrí <kbd>F8</kbd>, cargá las cantidades reales recibidas y el costo de factura (se actualiza en Inventario si cambió).',
+                        'Registrá si pagaste el total, un adelanto o si quedó saldo pendiente en <em>Finanzas → Cuentas por Pagar</em>.'
+                    ]
+                }
+            ]
+        },
+        {
+            id: 'catalogos',
+            icono: '🎨',
+            corto: 'PDF / Web',
+            titulo: 'Catálogo PDF y Tienda Cat-Web',
+            subtitulo: 'Mostrá tus productos con diseño profesional y recibí pedidos online.',
+            tarjetas: [
+                {
+                    tipo: 'blue',
+                    icono: '👁️',
+                    titulo: 'Visibilidad Independiente (Web vs. PDF)',
+                    cuerpo: 'En cada producto podés activar o apagar por separado <strong>👁️ Visible en Web</strong> y <strong>📄 En Catálogo PDF</strong>. Así podés tener una lista mayorista en PDF distinta a tu catálogo público online.'
+                },
+                {
+                    tipo: 'green',
+                    icono: '⭐',
+                    titulo: 'Mis Plantillas Guardadas en Estudio PDF',
+                    cuerpo: 'Personalizá columnas, tipografía, portada, hoja de cierre y colores, y tocá <strong>💾 Guardar Plantilla</strong>. Tus plantillas se sincronizan con tu cuenta para reutilizarlas cuando cambien tus precios.'
+                },
+                {
+                    tipo: 'amber',
+                    icono: '📤',
+                    titulo: '¿Qué formato de exportación elegir?',
+                    lista: [
+                        '<strong>PDF HD:</strong> máxima nitidez para imprimir o enviar por correo.',
+                        '<strong>PDF WhatsApp:</strong> archivo liviano optimizado para enviar rápido por chat.',
+                        '<strong>PNG HD / ZIP:</strong> exporta una hoja o todas como imágenes listas para Estados de WhatsApp e Instagram.'
+                    ]
+                },
+                {
+                    tipo: 'blue',
+                    icono: '📡',
+                    titulo: 'Tienda Cat-Web y Pedidos Online',
+                    cuerpo: 'Tus clientes eligen productos, variantes (incluso cantidades decimales por peso) y modalidad de envío o retiro, y te envían el pedido listo por WhatsApp mientras queda registrado en tu sistema.'
+                }
+            ]
+        },
+        {
+            id: 'atajos',
+            icono: '⌨️',
+            corto: 'Atajos',
+            titulo: 'Atajos de Teclado y Escáner USB',
+            subtitulo: 'Trabajá a velocidad de mostrador sin depender del mouse.',
+            tarjetas: [
+                {
+                    tipo: 'blue',
+                    icono: '⚡',
+                    titulo: 'Atajos Principales del Sistema',
+                    atajos: [
+                        { tecla: 'F2', desc: 'Ir directo al buscador / lector en <strong>Inventario</strong> y <strong>POS</strong>.' },
+                        { tecla: 'F4', desc: 'Aplicar descuento global rápido en <strong>Punto de Venta</strong>.' },
+                        { tecla: 'F6', desc: 'Abrir Auditoría, Reimpresión y Anulación de Tickets en <strong>POS</strong>.' },
+                        { tecla: 'F8', desc: 'Registrar Retiro de Gaveta (<strong>POS</strong>) o Recepción en Tránsito (<strong>Stock</strong>).' },
+                        { tecla: 'F9', desc: 'Abrir Arqueo de Caja / Conteo de billetes en <strong>POS</strong>.' },
+                        { tecla: 'Ctrl + V', desc: 'Pegar foto desde el portapapeles al crear o editar un producto/variante.' },
+                        { tecla: 'Ctrl + Z / Y', desc: 'Deshacer y rehacer cambios en el <strong>Estudio de Diseño PDF</strong>.' }
+                    ]
+                },
+                {
+                    tipo: 'green',
+                    icono: '🔫',
+                    titulo: 'Lector de Código de Barras USB (Siempre Activo)',
+                    lista: [
+                        '<strong>En Punto de Venta:</strong> escaneá directo sin hacer clic en el buscador; si el SKU coincide (producto o variante), se suma al ticket con sonido acústico.',
+                        '<strong>En Inventario:</strong> si el SKU existe, abre su ficha para editar; si es nuevo, abre el formulario de creación con el código ya cargado.'
+                    ]
+                }
+            ]
+        },
+        {
+            id: 'consejos',
+            icono: '🛡️',
+            corto: 'Consejos',
+            titulo: 'Buenas Prácticas y Soluciones Rápidas',
+            subtitulo: 'Mantené tu comercio ágil, seguro y respaldado todos los días.',
+            tarjetas: [
+                {
+                    tipo: 'green',
+                    icono: '💾',
+                    titulo: 'Regla de Oro de Copias de Seguridad',
+                    cuerpo: 'Activá el <strong>Auto-respaldo al cerrar caja</strong> y hacé una copia manual <code>.catbak</code> semanal. Si la subís a Google Drive o a un pendrive compartido, activá el <strong>cifrado AES-256 con contraseña</strong>.'
+                },
+                {
+                    tipo: 'amber',
+                    icono: '⚡',
+                    titulo: 'Si notás la PC lenta o sin espacio local',
+                    cuerpo: 'Andá a <em>Ajustes → Seguridad &amp; Mantenimiento</em> y ejecutá <strong>⚡ Optimizar Todas las Fotos a WebP</strong>. Comprime tus fotos automáticamente y libera memoria sin perder calidad visual.'
+                },
+                {
+                    tipo: 'blue',
+                    icono: '🔄',
+                    titulo: 'Si un cambio tarda en verse entre App y PC',
+                    cuerpo: 'Hacé clic en el indicador superior <strong>🟢 Sincronizado</strong> (o en <em>Ajustes → Nube</em>) y presioná <strong>🔄 Forzar Sincronización Ahora</strong>. Para restaurar datos de la nube en una PC recién abierta, usá <strong>⬇️ Traer de la Nube</strong>.'
+                },
+                {
+                    tipo: 'red',
+                    icono: '👥',
+                    titulo: 'Control de Empleados (Modo Equipo y PIN)',
+                    cuerpo: 'En <em>Ajustes → Equipo &amp; Roles</em> podés crear operadores con tope máximo de descuento, <strong>Modo Ciego obligatorio</strong> en arqueos y PIN de supervisor para anulaciones o retiros de efectivo.'
+                }
+            ]
+        }
+    ];
+
+    const stateGuia = {
+        pagina: 0,
+        busqueda: ''
+    };
+
+    function asegurarEstilosGuiaPro() {
+        if (document.getElementById(STYLE_ID)) return;
+        const st = document.createElement('style');
+        st.id = STYLE_ID;
+        st.textContent = `
+            #modal-cfg-guia .cfg-guia-pro-box {
+                width: min(680px, 95vw);
+                max-height: 90vh;
+                background: #ffffff;
+                border-radius: 20px;
+                box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+                border: 1px solid #e2e8f0;
+            }
+            .cfg-guia-pro-head {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 0.75rem;
+                padding: 1rem 1.25rem 0.75rem;
+                border-bottom: 1px solid #e2e8f0;
+            }
+            .cfg-guia-pro-head h3 {
+                margin: 0;
+                font-size: 1.05rem;
+                font-weight: 800;
+                color: #0f172a;
+                display: flex;
+                align-items: center;
+                gap: 0.45rem;
+            }
+            .cfg-guia-pro-head small {
+                display: block;
+                font-size: 0.74rem;
+                color: #64748b;
+                margin-top: 2px;
+            }
+            .cfg-guia-pro-close {
+                width: 34px;
+                height: 34px;
+                border-radius: 10px;
+                border: 1px solid #e2e8f0;
+                background: #f8fafc;
+                color: #475569;
+                font-weight: 800;
+                cursor: pointer;
+                flex-shrink: 0;
+            }
+            .cfg-guia-pro-close:hover { background: #e2e8f0; color: #0f172a; }
+
+            .cfg-guia-pro-toolbar {
+                padding: 0.65rem 1.25rem;
+                background: #f8fafc;
+                border-bottom: 1px solid #e2e8f0;
+                display: flex;
+                flex-direction: column;
+                gap: 0.55rem;
+            }
+            .cfg-guia-search-wrap {
+                position: relative;
+                display: flex;
+                align-items: center;
+            }
+            .cfg-guia-search-wrap input {
+                width: 100%;
+                padding: 0.48rem 2rem 0.48rem 0.75rem;
+                border: 1px solid #cbd5e1;
+                border-radius: 10px;
+                font-size: 0.79rem;
+                background: #ffffff;
+                color: #0f172a;
+                outline: none;
+                font-family: inherit;
+            }
+            .cfg-guia-search-wrap input:focus {
+                border-color: #047857;
+                box-shadow: 0 0 0 3px rgba(4, 120, 87, 0.12);
+            }
+            .cfg-guia-search-clear {
+                position: absolute;
+                right: 6px;
+                border: none;
+                background: transparent;
+                color: #64748b;
+                font-weight: 800;
+                cursor: pointer;
+                padding: 2px 6px;
+                display: none;
+            }
+            .cfg-guia-tabs {
+                display: flex;
+                gap: 0.35rem;
+                overflow-x: auto;
+                padding-bottom: 2px;
+            }
+            .cfg-guia-tab {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.3rem;
+                padding: 0.35rem 0.62rem;
+                border-radius: 999px;
+                border: 1px solid #cbd5e1;
+                background: #ffffff;
+                color: #475569;
+                font-size: 0.72rem;
+                font-weight: 700;
+                cursor: pointer;
+                white-space: nowrap;
+                font-family: inherit;
+                transition: all 0.14s ease;
+            }
+            .cfg-guia-tab:hover { border-color: #94a3b8; color: #0f172a; }
+            .cfg-guia-tab.active {
+                background: #0f172a;
+                border-color: #0f172a;
+                color: #ffffff;
+            }
+
+            .cfg-guia-pro-body {
+                padding: 1rem 1.25rem;
+                overflow-y: auto;
+                flex: 1;
+                display: flex;
+                flex-direction: column;
+                gap: 0.7rem;
+            }
+            .cfg-guia-page-head {
+                margin-bottom: 0.15rem;
+            }
+            .cfg-guia-page-head h4 {
+                margin: 0;
+                font-size: 0.96rem;
+                font-weight: 800;
+                color: #0f172a;
+            }
+            .cfg-guia-page-head p {
+                margin: 2px 0 0;
+                font-size: 0.77rem;
+                color: #64748b;
+            }
+
+            .cfg-guia-card {
+                border-radius: 13px;
+                padding: 0.85rem 0.95rem;
+                border: 1px solid transparent;
+                font-size: 0.8rem;
+                line-height: 1.48;
+            }
+            .cfg-guia-card.is-blue  { background: #eff6ff; border-color: #bfdbfe; color: #1e3a8a; }
+            .cfg-guia-card.is-green { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+            .cfg-guia-card.is-amber { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+            .cfg-guia-card.is-red   { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+
+            .cfg-guia-card-title {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 0.5rem;
+                font-weight: 800;
+                font-size: 0.84rem;
+                margin-bottom: 0.32rem;
+                color: #0f172a;
+            }
+            .cfg-guia-card-tag {
+                font-size: 0.66rem;
+                font-weight: 700;
+                padding: 2px 7px;
+                border-radius: 999px;
+                background: rgba(15, 23, 42, 0.08);
+                color: #334155;
+            }
+            .cfg-guia-card p { margin: 0; }
+            .cfg-guia-card ul {
+                margin: 0.2rem 0 0;
+                padding-left: 1.15rem;
+                display: flex;
+                flex-direction: column;
+                gap: 0.3rem;
+            }
+            .cfg-guia-card kbd {
+                display: inline-block;
+                padding: 1px 6px;
+                font-size: 0.72rem;
+                font-weight: 800;
+                font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                color: #0f172a;
+                background: #ffffff;
+                border: 1px solid #cbd5e1;
+                border-bottom-width: 2px;
+                border-radius: 5px;
+            }
+            .cfg-guia-card code {
+                background: rgba(15, 23, 42, 0.08);
+                padding: 1px 5px;
+                border-radius: 4px;
+                font-size: 0.74rem;
+                font-weight: 700;
+            }
+            .cfg-guia-kbd-list {
+                display: flex;
+                flex-direction: column;
+                gap: 0.45rem;
+                margin-top: 0.35rem;
+            }
+            .cfg-guia-kbd-row {
+                display: flex;
+                align-items: center;
+                gap: 0.65rem;
+                background: rgba(255, 255, 255, 0.7);
+                padding: 0.4rem 0.55rem;
+                border-radius: 8px;
+                border: 1px solid rgba(148, 163, 184, 0.35);
+            }
+            .cfg-guia-kbd-row kbd { min-width: 78px; text-align: center; flex-shrink: 0; }
+
+            .cfg-guia-pro-foot {
+                padding: 0.75rem 1.25rem;
+                border-top: 1px solid #e2e8f0;
+                background: #ffffff;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 0.6rem;
+                flex-wrap: wrap;
+            }
+            .cfg-guia-nav-btns {
+                display: flex;
+                align-items: center;
+                gap: 0.45rem;
+            }
+            .cfg-guia-step-ind {
+                font-size: 0.75rem;
+                font-weight: 800;
+                color: #475569;
+                padding: 0 0.35rem;
+            }
+
+            body.cat-dark-mode #modal-cfg-guia .cfg-guia-pro-box {
+                background: #0f172a;
+                border-color: #334155;
+            }
+            body.cat-dark-mode .cfg-guia-pro-head,
+            body.cat-dark-mode .cfg-guia-pro-toolbar,
+            body.cat-dark-mode .cfg-guia-pro-foot {
+                background: #0f172a;
+                border-color: #1e293b;
+            }
+            body.cat-dark-mode .cfg-guia-pro-head h3,
+            body.cat-dark-mode .cfg-guia-page-head h4 { color: #f8fafc; }
+            body.cat-dark-mode .cfg-guia-search-wrap input {
+                background: #1e293b;
+                border-color: #334155;
+                color: #f8fafc;
+            }
+            body.cat-dark-mode .cfg-guia-tab {
+                background: #1e293b;
+                border-color: #334155;
+                color: #cbd5e1;
+            }
+            body.cat-dark-mode .cfg-guia-tab.active {
+                background: #047857;
+                border-color: #047857;
+                color: #ffffff;
+            }
+            body.cat-dark-mode .cfg-guia-step-ind { color: #cbd5e1; }
+        `;
+        document.head.appendChild(st);
+    }
+
+    function renderizarTarjetaHtml(card, etiquetaSeccion = '') {
+        let contenido = '';
+        if (card.cuerpo) {
+            contenido += `<p>${card.cuerpo}</p>`;
+        }
+        if (Array.isArray(card.lista)) {
+            contenido += `<ul>${card.lista.map(li => `<li>${li}</li>`).join('')}</ul>`;
+        }
+        if (Array.isArray(card.atajos)) {
+            contenido += `<div class="cfg-guia-kbd-list">${card.atajos.map(a => `
+                <div class="cfg-guia-kbd-row">
+                    <kbd>${a.tecla}</kbd>
+                    <span>${a.desc}</span>
+                </div>
+            `).join('')}</div>`;
+        }
+
+        return `
+            <div class="cfg-guia-card is-${card.tipo || 'blue'}">
+                <div class="cfg-guia-card-title">
+                    <span>${card.icono} ${card.titulo}</span>
+                    ${etiquetaSeccion ? `<span class="cfg-guia-card-tag">${etiquetaSeccion}</span>` : ''}
+                </div>
+                ${contenido}
+            </div>
+        `;
+    }
+
+    function renderizarContenidoGuiaPro() {
+        const body = document.getElementById('cfg-guia-pro-body');
+        const ind = document.getElementById('cfg-guia-step-ind');
+        const btnPrev = document.getElementById('btn-cfg-guia-prev');
+        const btnNext = document.getElementById('btn-cfg-guia-next');
+        const btnClear = document.getElementById('btn-cfg-guia-clear-search');
+        if (!body) return;
+
+        const q = stateGuia.busqueda.trim().toLowerCase();
+        if (btnClear) btnClear.style.display = q ? 'inline-block' : 'none';
+
+        document.querySelectorAll('#cfg-guia-tabs .cfg-guia-tab').forEach((btn, idx) => {
+            btn.classList.toggle('active', !q && idx === stateGuia.pagina);
+        });
+
+        if (q) {
+            const matches = [];
+            PAGINAS_GUIA.forEach(pg => {
+                pg.tarjetas.forEach(c => {
+                    const texto = [
+                        pg.titulo,
+                        c.titulo,
+                        c.cuerpo || '',
+                        ...(c.lista || []),
+                        ...((c.atajos || []).map(a => `${a.tecla} ${a.desc}`))
+                    ].join(' ').replace(/<[^>]+>/g, ' ').toLowerCase();
+
+                    if (texto.includes(q)) {
+                        matches.push({ card: c, sec: `${pg.icono} ${pg.corto}` });
+                    }
+                });
+            });
+
+            if (matches.length === 0) {
+                body.innerHTML = `
+                    <div style="text-align:center; padding:2.2rem 1rem; color:#64748b; font-size:0.84rem;">
+                        🔍 No encontramos temas con "<strong>${escaparHtmlCfg(stateGuia.busqueda)}</strong>".<br>
+                        Probá buscar: <em>fiado, variantes, F9, PDF, respaldo, USB</em>.
+                    </div>
+                `;
+            } else {
+                body.innerHTML = `
+                    <div class="cfg-guia-page-head">
+                        <h4>🔎 Resultados de búsqueda (${matches.length})</h4>
+                        <p>Mostrando coincidencias en todas las secciones de la guía.</p>
+                    </div>
+                    ${matches.map(m => renderizarTarjetaHtml(m.card, m.sec)).join('')}
+                `;
+            }
+
+            if (ind) ind.textContent = `${matches.length} resultado(s)`;
+            if (btnPrev) btnPrev.disabled = true;
+            if (btnNext) btnNext.disabled = true;
+            body.scrollTop = 0;
+            return;
+        }
+
+        const pg = PAGINAS_GUIA[stateGuia.pagina] || PAGINAS_GUIA[0];
+        body.innerHTML = `
+            <div class="cfg-guia-page-head">
+                <h4>${pg.icono} ${pg.titulo}</h4>
+                <p>${pg.subtitulo}</p>
+            </div>
+            ${pg.tarjetas.map(c => renderizarTarjetaHtml(c)).join('')}
+        `;
+
+        if (ind) ind.textContent = `Página ${stateGuia.pagina + 1} de ${PAGINAS_GUIA.length}`;
+        if (btnPrev) btnPrev.disabled = stateGuia.pagina <= 0;
+        if (btnNext) {
+            btnNext.disabled = stateGuia.pagina >= PAGINAS_GUIA.length - 1;
+            btnNext.textContent = stateGuia.pagina >= PAGINAS_GUIA.length - 1 ? 'Fin ✓' : 'Siguiente →';
+        }
+        body.scrollTop = 0;
+    }
+
+    function montarGuiaInteractivaEnModal() {
+        asegurarEstilosGuiaPro();
+        const overlay = document.getElementById('modal-cfg-guia');
+        if (!overlay || overlay.dataset.guiaProReady === '1') return;
+
+        overlay.dataset.guiaProReady = '1';
+        const tabsHtml = PAGINAS_GUIA.map((pg, idx) => `
+            <button type="button" class="cfg-guia-tab ${idx === 0 ? 'active' : ''}" data-gidx="${idx}">
+                <span>${pg.icono}</span> ${pg.corto}
+            </button>
+        `).join('');
+
+        overlay.innerHTML = `
+            <div class="cfg-guia-pro-box" role="dialog" aria-labelledby="cfg-guia-pro-title">
+                <header class="cfg-guia-pro-head">
+                    <div>
+                        <h3 id="cfg-guia-pro-title">📖 Guía Rápida y Ayuda de Cat-Alogo PC</h3>
+                        <small>Tutoriales, trucos de mostrador y atajos para aprovechar el sistema al 100%.</small>
+                    </div>
+                    <button type="button" class="cfg-guia-pro-close" id="btn-cfg-cerrar-guia" title="Cerrar (Esc)">✕</button>
+                </header>
+
+                <div class="cfg-guia-pro-toolbar">
+                    <div class="cfg-guia-search-wrap">
+                        <input type="text" id="cfg-guia-search-inp" placeholder="🔍 Buscar ayuda (ej: fiado, variantes, F9, PDF, respaldo, USB)...">
+                        <button type="button" class="cfg-guia-search-clear" id="btn-cfg-guia-clear-search" title="Limpiar búsqueda">✕</button>
+                    </div>
+                    <div class="cfg-guia-tabs" id="cfg-guia-tabs">${tabsHtml}</div>
+                </div>
+
+                <div class="cfg-guia-pro-body" id="cfg-guia-pro-body"></div>
+
+                <footer class="cfg-guia-pro-foot">
+                    <div class="cfg-guia-nav-btns">
+                        <button type="button" class="cfg-btn cfg-btn-light cfg-btn-sm" id="btn-cfg-guia-prev">← Anterior</button>
+                        <span class="cfg-guia-step-ind" id="cfg-guia-step-ind">Página 1 de ${PAGINAS_GUIA.length}</span>
+                        <button type="button" class="cfg-btn cfg-btn-light cfg-btn-sm" id="btn-cfg-guia-next">Siguiente →</button>
+                    </div>
+                    <button type="button" class="cfg-btn cfg-btn-primary cfg-btn-sm" id="btn-cfg-guia-ok">Entendido</button>
+                </footer>
+            </div>
+        `;
+
+        const cerrar = () => overlay.classList.remove('active');
+
+        overlay.querySelector('#btn-cfg-cerrar-guia')?.addEventListener('click', cerrar);
+        overlay.querySelector('#btn-cfg-guia-ok')?.addEventListener('click', cerrar);
+
+        overlay.querySelector('#cfg-guia-tabs')?.addEventListener('click', (e) => {
+            const btn = e.target.closest('.cfg-guia-tab');
+            if (!btn) return;
+            stateGuia.busqueda = '';
+            const inp = overlay.querySelector('#cfg-guia-search-inp');
+            if (inp) inp.value = '';
+            stateGuia.pagina = parseInt(btn.getAttribute('data-gidx'), 10) || 0;
+            renderizarContenidoGuiaPro();
+        });
+
+        overlay.querySelector('#btn-cfg-guia-prev')?.addEventListener('click', () => {
+            if (stateGuia.pagina > 0) {
+                stateGuia.pagina--;
+                renderizarContenidoGuiaPro();
+            }
+        });
+
+        overlay.querySelector('#btn-cfg-guia-next')?.addEventListener('click', () => {
+            if (stateGuia.pagina < PAGINAS_GUIA.length - 1) {
+                stateGuia.pagina++;
+                renderizarContenidoGuiaPro();
+            }
+        });
+
+        overlay.querySelector('#cfg-guia-search-inp')?.addEventListener('input', (e) => {
+            stateGuia.busqueda = e.target.value || '';
+            renderizarContenidoGuiaPro();
+        });
+
+        overlay.querySelector('#btn-cfg-guia-clear-search')?.addEventListener('click', () => {
+            stateGuia.busqueda = '';
+            const inp = overlay.querySelector('#cfg-guia-search-inp');
+            if (inp) { inp.value = ''; inp.focus(); }
+            renderizarContenidoGuiaPro();
+        });
+
+        renderizarContenidoGuiaPro();
+    }
+
+    if (!window._catGuiaProBound) {
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('#btn-cfg-guia-app')) return;
+            montarGuiaInteractivaEnModal();
+            stateGuia.busqueda = '';
+            const inp = document.getElementById('cfg-guia-search-inp');
+            if (inp) inp.value = '';
+            renderizarContenidoGuiaPro();
+        }, true);
+
+        document.addEventListener('keydown', (e) => {
+            const overlay = document.getElementById('modal-cfg-guia');
+            if (!overlay || !overlay.classList.contains('active')) return;
+            if (e.key === 'Escape') {
+                overlay.classList.remove('active');
+                return;
+            }
+            if (document.activeElement?.id === 'cfg-guia-search-inp') return;
+            if (e.key === 'ArrowRight' && stateGuia.pagina < PAGINAS_GUIA.length - 1) {
+                stateGuia.pagina++;
+                renderizarContenidoGuiaPro();
+            } else if (e.key === 'ArrowLeft' && stateGuia.pagina > 0) {
+                stateGuia.pagina--;
+                renderizarContenidoGuiaPro();
+            }
+        });
+
+        window._catGuiaProBound = true;
+    }
+})();
+
