@@ -170,6 +170,13 @@ function abrevUnidadStock(unidadMedida) {
     return 'u.';
 }
 
+function esFraccionableStock(familia, unidad) {
+    if (familia === 'peso' || familia === 'longitud') return true;
+    const u = String(unidad || '').trim().toLowerCase();
+    if (['kg', 'g', 'gr', 'l', 'ml', 'm', 'cm', 'm²', 'm2'].includes(u)) return true;
+    return /kilogramo|gramo|litro|mililitro|metro|cent[ií]metro|m²|m2/.test(u);
+}
+
 function formatearCantidadStock(valor, familia, unidad) {
     if (typeof window.formatearStockProducto === 'function') {
         return window.formatearStockProducto(valor, familia, unidad);
@@ -788,7 +795,7 @@ function construirLineasCatalogoParaPedido() {
 function sugerirCantidadPedidoLinea(linea) {
     const objetivo = Math.max(linea.umbral * 2, linea.umbral + 1, 5);
     const faltante = Math.max(1, objetivo - linea.stock);
-    if (linea.familiaMedicion === 'peso' || linea.familiaMedicion === 'longitud') {
+    if (esFraccionableStock(linea.familiaMedicion, linea.unidadMedida)) {
         return Math.round(faltante * 1000) / 1000;
     }
     return Math.ceil(faltante);
@@ -934,7 +941,9 @@ function renderizarListaItemsPedido() {
         const estado = evaluarEstadoStock(l.stock, l.umbral);
         const stockTxt = formatearCantidadStock(l.stock, l.familiaMedicion, l.unidadMedida);
         const umbralTxt = formatearCantidadStock(l.umbral, l.familiaMedicion, l.unidadMedida);
-        const stepCant = (l.familiaMedicion === 'peso' || l.familiaMedicion === 'longitud') ? '0.001' : '1';
+        const esFracc = esFraccionableStock(l.familiaMedicion, l.unidadMedida);
+        const stepCant = esFracc ? '0.001' : '1';
+        const minCant = esFracc ? '0.001' : '1';
 
         return `
             <div class="stk-ped-item-row ${st.checked ? 'selected' : ''}" data-line-key="${escaparHtmlStock(l.key)}">
@@ -950,7 +959,7 @@ function renderizarListaItemsPedido() {
                 </div>
                 <div class="stk-ped-num-col">
                     <span>Cant. (${escaparHtmlStock(abrev)})</span>
-                    <input type="number" class="stk-ped-num-input ped-item-cant" min="0.001" step="${stepCant}" value="${st.cantidad}">
+                    <input type="number" class="stk-ped-num-input ped-item-cant" min="${minCant}" step="${stepCant}" value="${st.cantidad}">
                 </div>
                 <div class="stk-ped-num-col">
                     <span>Costo u. ($)</span>
@@ -1467,7 +1476,7 @@ function renderizarDetalleOrdenRecepcion(pedido) {
         const recVal = it.cantidadRecibida ?? it.cantidadPedida;
         const costoVal = Number(it.costoUnitario) || 0;
         const sub = Math.round(recVal * costoVal * 100) / 100;
-        const stepCant = (it.familiaMedicion === 'peso' || it.familiaMedicion === 'longitud') ? '0.001' : '1';
+        const stepCant = esFraccionableStock(it.familiaMedicion, it.unidadMedida) ? '0.001' : '1';
 
         return `
             <tr data-rec-idx="${idx}">
@@ -2182,7 +2191,7 @@ function abrirModalAjusteStock(prodId, varIdx = null) {
         `${formatearCantidadStock(stockActual, prod.familiaMedicion, prod.unidadMedida)} ${abrev}`;
 
     const inpCant = document.getElementById('ajuste-cantidad');
-    inpCant.step = (prod.familiaMedicion === 'peso' || prod.familiaMedicion === 'longitud') ? '0.001' : '1';
+    inpCant.step = esFraccionableStock(prod.familiaMedicion, prod.unidadMedida) ? '0.001' : '1';
     inpCant.value = '1';
     document.getElementById('ajuste-tipo').value = 'sumar';
     document.getElementById('ajuste-motivo').value = '';
