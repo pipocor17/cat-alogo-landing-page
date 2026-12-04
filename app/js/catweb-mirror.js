@@ -807,11 +807,34 @@
         conectarEspejoConAuth();
     });
 
+    async function vaciarCatalogoPublicoRemoto() {
+        if (!state.db || !state.uid) return { productos: 0, pedidos: 0 };
+        const vendorRef = state.db.collection('vendors').doc(state.uid);
+        let borradosProd = 0;
+        let borradosPed = 0;
+
+        for (const sub of ['products', 'orders']) {
+            const snap = await vendorRef.collection(sub).get();
+            if (snap.empty) continue;
+            const docs = snap.docs;
+            for (let i = 0; i < docs.length; i += 400) {
+                const batch = state.db.batch();
+                docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
+                await batch.commit();
+            }
+            if (sub === 'products') borradosProd = docs.length;
+            else borradosPed = docs.length;
+        }
+        return { productos: borradosProd, pedidos: borradosPed };
+    }
+
     window.CatWebMirror = {
         publicarCatalogo: publicarCatalogoPublicoEnVivo,
         reservarFacturacionPedido: reservarFacturacionPedidoPublico,
         descontarStockPublicoAtomico,
-        sincronizarEstadoPedido: sincronizarEstadoPedidoPublico
+        sincronizarEstadoPedido: sincronizarEstadoPedidoPublico,
+        detenerEscuchas: detenerTodasLasEscuchas,
+        vaciarCatalogoPublico: vaciarCatalogoPublicoRemoto
     };
 })();
 

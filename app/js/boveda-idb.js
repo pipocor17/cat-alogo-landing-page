@@ -367,11 +367,74 @@
         }
     });
 
+    async function limpiarBovedaSegura(opciones = {}) {
+        const conservar = new Set([
+            'cat_alogo_firebase_cfg_v1',
+            'cat_alogo_pc_device_id_v1',
+            'cat_alogo_trial_device_used_v1',
+            FLAG_MIGRADO,
+            ...(Array.isArray(opciones.conservarClaves) ? opciones.conservarClaves : [])
+        ]);
+
+        try { await readyPromise; } catch { /* continuar */ }
+        await esperarPendientes();
+
+        let borradas = 0;
+
+        // 1. Limpiar caché en RAM
+        Array.from(ramCache.keys()).forEach((k) => {
+            if (!conservar.has(k)) {
+                ramCache.delete(k);
+                borradas++;
+            }
+        });
+
+        // 2. Limpiar claves espejadas en localStorage nativo
+        const len = origLengthDesc ? origLengthDesc.get.call(window.localStorage) : 0;
+        const lsBorrar = [];
+        for (let i = 0; i < len; i++) {
+            const k = origKey.call(window.localStorage, i);
+            if (k && k.startsWith(PREFIJO) && !conservar.has(k)) {
+                lsBorrar.push(k);
+            }
+        }
+        lsBorrar.forEach((k) => {
+            try { origRemoveItem.call(window.localStorage, k); } catch { /* ignore */ }
+        });
+
+        // 3. Limpiar registros en IndexedDB y esperar a que confirme la transacción
+        if (dbInstancia) {
+            const registros = await leerTodoDeIdb(dbInstancia).catch(() => []);
+            const clavesIdb = registros
+                .map(r => r?.key)
+                .filter(k => typeof k === 'string' && !conservar.has(k));
+
+            if (clavesIdb.length > 0) {
+                await new Promise((resolve) => {
+                    try {
+                        const tx = dbInstancia.transaction(STORE_NAME, 'readwrite');
+                        const store = tx.objectStore(STORE_NAME);
+                        clavesIdb.forEach(k => store.delete(k));
+                        tx.oncomplete = () => resolve();
+                        tx.onerror = () => resolve();
+                        tx.onabort = () => resolve();
+                    } catch {
+                        resolve();
+                    }
+                });
+            }
+        }
+
+        await esperarPendientes();
+        return borradas;
+    }
+
     const readyPromise = inicializarMotorIndexedDB();
 
     window.BovedaIDB = {
         ready: readyPromise,
         esperarPendientes,
+        limpiarBovedaSegura,
         obtenerEstadisticas: obtenerEstadisticasIdb,
         estaActivo: () => idbListo,
         obtenerTodasLasClaves: () => Array.from(ramCache.keys())
