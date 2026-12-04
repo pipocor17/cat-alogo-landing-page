@@ -496,11 +496,32 @@ function aplicarRestauracionBovedaCfg() {
     window.location.reload();
 }
 
+async function reautenticarUsuarioParaBorradoCfg(user) {
+    if (!user) throw new Error('No hay una sesión activa.');
+    const providers = (user.providerData || []).map(p => p?.providerId).filter(Boolean);
+
+    if (providers.includes('google.com') && window.firebase?.auth?.GoogleAuthProvider) {
+        const provider = new window.firebase.auth.GoogleAuthProvider();
+        if (user.email) provider.setCustomParameters({ login_hint: user.email });
+        await user.reauthenticateWithPopup(provider);
+        return;
+    }
+
+    if (providers.includes('password') && user.email && window.firebase?.auth?.EmailAuthProvider) {
+        const pass = prompt(`🔐 Por seguridad, ingresá la contraseña actual de ${user.email} para eliminar la cuenta:`);
+        if (!pass) throw new Error('Verificación cancelada por el usuario.');
+        const cred = window.firebase.auth.EmailAuthProvider.credential(user.email, pass);
+        await user.reauthenticateWithCredential(cred);
+        return;
+    }
+}
+
 async function reiniciarBovedaLocalCfg() {
-    const okPin = await verificarPinAdminSistemaCfg('reiniciar la Bóveda');
+    const okPin = await verificarPinAdminSistemaCfg('reiniciar la Bóveda o eliminar la cuenta');
     if (!okPin) return;
 
-    const haySesionNube = Boolean(window.CatAlogoAuth?.getState?.()?.uid && window.CatAlogoAuth?.getDb?.());
+    const authState = window.CatAlogoAuth?.getState?.();
+    const haySesionNube = Boolean(authState?.uid && window.CatAlogoAuth?.getDb?.());
 
     let modal = document.getElementById('modal-cfg-reset-pro');
     if (!modal) {
@@ -511,33 +532,33 @@ async function reiniciarBovedaLocalCfg() {
     }
 
     modal.innerHTML = `
-        <div style="width:min(540px,95vw);background:#ffffff;color:#0f172a;border-radius:18px;box-shadow:0 24px 60px rgba(15,23,42,0.32);border:1px solid #fecaca;overflow:hidden;font-family:inherit;">
+        <div style="width:min(560px,95vw);max-height:92vh;overflow-y:auto;background:#ffffff;color:#0f172a;border-radius:18px;box-shadow:0 24px 60px rgba(15,23,42,0.32);border:1px solid #fecaca;font-family:inherit;">
             <header style="display:flex;align-items:center;justify-content:space-between;padding:1rem 1.25rem;background:#fef2f2;border-bottom:1px solid #fecaca;">
                 <div>
-                    <h3 style="margin:0;font-size:1rem;font-weight:800;color:#991b1b;">⚠️ Zona de Peligro — Reinicio de Bóveda</h3>
-                    <small style="color:#b91c1c;font-size:0.74rem;">Elegí si querés limpiar solo esta PC o vaciar también los datos en la nube.</small>
+                    <h3 style="margin:0;font-size:1rem;font-weight:800;color:#991b1b;">⚠️ Zona de Peligro — Reinicio y Cuenta</h3>
+                    <small style="color:#b91c1c;font-size:0.74rem;">Elegí el alcance exacto antes de confirmar.</small>
                 </div>
                 <button type="button" id="btn-rst-cerrar" style="border:none;background:transparent;font-size:1.1rem;font-weight:800;color:#991b1b;cursor:pointer;">✕</button>
             </header>
 
-            <div style="padding:1.1rem 1.25rem;display:flex;flex-direction:column;gap:0.85rem;font-size:0.8rem;">
-                <label style="display:flex;gap:0.65rem;align-items:flex-start;padding:0.8rem;border:1.5px solid #cbd5e1;border-radius:12px;cursor:pointer;background:#f8fafc;">
+            <div style="padding:1.1rem 1.25rem;display:flex;flex-direction:column;gap:0.75rem;font-size:0.8rem;">
+                <label style="display:flex;gap:0.65rem;align-items:flex-start;padding:0.75rem;border:1.5px solid #cbd5e1;border-radius:12px;cursor:pointer;background:#f8fafc;">
                     <input type="radio" name="cfg-reset-modo" value="local" checked style="margin-top:3px;">
                     <div>
                         <strong style="display:block;color:#0f172a;">🧹 Opción 1: Limpiar caché local (Solo esta PC)</strong>
-                        <span style="color:#475569;font-size:0.75rem;">Borra <code>localStorage</code> e <code>IndexedDB</code> de este navegador y cierra tu sesión para evitar que se redescargue al instante. <strong>Tus datos en la nube, App Android y Cat-Web quedan intactos.</strong></span>
+                        <span style="color:#475569;font-size:0.74rem;">Borra <code>localStorage</code> e <code>IndexedDB</code> de este navegador y cierra sesión. <strong>Tus datos en la nube, App Android y Cat-Web quedan intactos.</strong></span>
                     </div>
                 </label>
 
-                <label style="display:flex;gap:0.65rem;align-items:flex-start;padding:0.8rem;border:1.5px solid #fca5a5;border-radius:12px;cursor:${haySesionNube ? 'pointer' : 'not-allowed'};background:#fef2f2;opacity:${haySesionNube ? '1' : '0.55'};">
+                <label style="display:flex;gap:0.65rem;align-items:flex-start;padding:0.75rem;border:1.5px solid #fca5a5;border-radius:12px;cursor:${haySesionNube ? 'pointer' : 'not-allowed'};background:#fef2f2;opacity:${haySesionNube ? '1' : '0.55'};">
                     <input type="radio" name="cfg-reset-modo" value="cuenta" ${haySesionNube ? '' : 'disabled'} style="margin-top:3px;">
                     <div>
                         <strong style="display:block;color:#991b1b;">💣 Opción 2: Vaciar datos de mi cuenta (PC + Nube)</strong>
-                        <span style="color:#7f1d1d;font-size:0.75rem;">Elimina productos, ventas, turnos, clientes, proveedores, pedidos y movimientos tanto de esta PC como de Firestore. <strong>Conserva tu cuenta y tu suscripción activa.</strong></span>
+                        <span style="color:#7f1d1d;font-size:0.74rem;">Elimina productos, ventas, turnos, clientes, proveedores y movimientos de esta PC y de Firestore. <strong>Conserva tu cuenta y tu suscripción activa.</strong></span>
                     </div>
                 </label>
 
-                <div id="rst-opciones-nube" style="display:none;flex-direction:column;gap:0.45rem;padding:0.7rem 0.85rem;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;font-size:0.75rem;color:#9a3412;">
+                <div id="rst-opciones-nube" style="display:none;flex-direction:column;gap:0.45rem;padding:0.65rem 0.85rem;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;font-size:0.74rem;color:#9a3412;">
                     <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
                         <input type="checkbox" id="rst-chk-catweb" checked>
                         <span>Vaciar también productos y pedidos publicados en <strong>Cat-Web</strong></span>
@@ -548,8 +569,20 @@ async function reiniciarBovedaLocalCfg() {
                     </label>
                 </div>
 
+                <label style="display:flex;gap:0.65rem;align-items:flex-start;padding:0.75rem;border:2px solid #dc2626;border-radius:12px;cursor:${haySesionNube ? 'pointer' : 'not-allowed'};background:#fff1f2;opacity:${haySesionNube ? '1' : '0.55'};">
+                    <input type="radio" name="cfg-reset-modo" value="eliminar_cuenta" ${haySesionNube ? '' : 'disabled'} style="margin-top:3px;">
+                    <div>
+                        <strong style="display:block;color:#7f1d1d;">☠️ Opción 3: Eliminar mi cuenta permanentemente</strong>
+                        <span style="color:#881337;font-size:0.74rem;">Borra todos tus datos, tu tienda Cat-Web y <strong>elimina tu usuario definitivamente</strong>. Si querés volver con el mismo email deberás crear una cuenta nueva desde cero.</span>
+                    </div>
+                </label>
+
+                <div id="rst-aviso-eliminar" style="display:none;padding:0.65rem 0.85rem;background:#fef2f2;border:1px solid #ef4444;border-radius:10px;font-size:0.73rem;color:#991b1b;line-height:1.45;">
+                    <strong>⚠️ Acción irreversible:</strong> Se te pedirá confirmar tu identidad (Google o contraseña) antes de eliminar la cuenta. Si tenés una suscripción paga activa en Google Play o Paddle, recordá cancelarla antes desde tu tienda de pagos.
+                </div>
+
                 <div style="display:flex;flex-direction:column;gap:0.35rem;">
-                    <label for="rst-inp-confirm" style="font-weight:700;color:#334155;">Escribí <code>BORRAR TODO</code> en mayúsculas para habilitar el botón:</label>
+                    <label for="rst-inp-confirm" style="font-weight:700;color:#334155;">Escribí <code id="rst-frase-req">BORRAR TODO</code> en mayúsculas para habilitar el botón:</label>
                     <input type="text" id="rst-inp-confirm" placeholder="BORRAR TODO" autocomplete="off" style="padding:0.55rem 0.75rem;border:1.5px solid #cbd5e1;border-radius:10px;font-size:0.84rem;font-weight:700;outline:none;">
                 </div>
 
@@ -565,45 +598,78 @@ async function reiniciarBovedaLocalCfg() {
 
     const cerrar = () => { modal.style.display = 'none'; };
     const inpConfirm = modal.querySelector('#rst-inp-confirm');
+    const lblFrase = modal.querySelector('#rst-frase-req');
     const btnEjecutar = modal.querySelector('#btn-rst-ejecutar');
     const boxNube = modal.querySelector('#rst-opciones-nube');
+    const boxAvisoDel = modal.querySelector('#rst-aviso-eliminar');
     const statusMsg = modal.querySelector('#rst-status-msg');
+
+    const obtenerFraseRequerida = () => {
+        const modo = modal.querySelector('input[name="cfg-reset-modo"]:checked')?.value || 'local';
+        return modo === 'eliminar_cuenta' ? 'ELIMINAR CUENTA' : 'BORRAR TODO';
+    };
+
+    const validarConfirmacion = () => {
+        const req = obtenerFraseRequerida();
+        const valido = inpConfirm.value.trim() === req;
+        btnEjecutar.disabled = !valido;
+        btnEjecutar.style.opacity = valido ? '1' : '0.45';
+        btnEjecutar.style.cursor = valido ? 'pointer' : 'not-allowed';
+    };
 
     modal.querySelector('#btn-rst-cerrar').onclick = cerrar;
     modal.querySelector('#btn-rst-cancelar').onclick = cerrar;
 
     modal.querySelectorAll('input[name="cfg-reset-modo"]').forEach((r) => {
         r.addEventListener('change', () => {
-            if (boxNube) boxNube.style.display = r.value === 'cuenta' && r.checked ? 'flex' : 'none';
+            const modo = modal.querySelector('input[name="cfg-reset-modo"]:checked')?.value || 'local';
+            if (boxNube) boxNube.style.display = modo === 'cuenta' ? 'flex' : 'none';
+            if (boxAvisoDel) boxAvisoDel.style.display = modo === 'eliminar_cuenta' ? 'block' : 'none';
+            const frase = obtenerFraseRequerida();
+            if (lblFrase) lblFrase.textContent = frase;
+            inpConfirm.placeholder = frase;
+            inpConfirm.value = '';
+            btnEjecutar.textContent = modo === 'eliminar_cuenta' ? '☠️ Eliminar Cuenta Definitivamente' : '🗑️ Confirmar Reinicio';
+            validarConfirmacion();
         });
     });
 
-    inpConfirm.addEventListener('input', () => {
-        const valido = inpConfirm.value.trim() === 'BORRAR TODO';
-        btnEjecutar.disabled = !valido;
-        btnEjecutar.style.opacity = valido ? '1' : '0.45';
-        btnEjecutar.style.cursor = valido ? 'pointer' : 'not-allowed';
-    });
+    inpConfirm.addEventListener('input', validarConfirmacion);
 
     btnEjecutar.onclick = async () => {
-        if (inpConfirm.value.trim() !== 'BORRAR TODO') return;
         const modo = modal.querySelector('input[name="cfg-reset-modo"]:checked')?.value || 'local';
-        const borrarCatWeb = !!modal.querySelector('#rst-chk-catweb')?.checked;
-        const borrarConfigs = !!modal.querySelector('#rst-chk-configs')?.checked;
+        if (inpConfirm.value.trim() !== obtenerFraseRequerida()) return;
+
+        const borrarCatWeb = modo === 'eliminar_cuenta' || !!modal.querySelector('#rst-chk-catweb')?.checked;
+        const borrarConfigs = modo === 'eliminar_cuenta' || !!modal.querySelector('#rst-chk-configs')?.checked;
 
         btnEjecutar.disabled = true;
         statusMsg.style.display = 'block';
-        statusMsg.textContent = '⏳ Pausando sincronización en tiempo real…';
+        statusMsg.style.background = '#eff6ff';
+        statusMsg.style.borderColor = '#bfdbfe';
+        statusMsg.style.color = '#1e3a8a';
 
         try {
+            const db = window.CatAlogoAuth?.getDb?.();
+            const uid = window.CatAlogoAuth?.getState?.()?.uid;
+            const currentUser = window.firebase?.auth?.()?.currentUser || null;
+
+            // En Opción 3, re-autenticar ANTES de borrar nada en la nube
+            if (modo === 'eliminar_cuenta') {
+                if (!db || !uid || !currentUser) {
+                    throw new Error('Necesitás tener una sesión activa de Firebase para eliminar tu cuenta.');
+                }
+                statusMsg.textContent = '🔐 Verificando tu identidad antes de eliminar la cuenta…';
+                await reautenticarUsuarioParaBorradoCfg(currentUser);
+            }
+
+            statusMsg.textContent = '⏳ Pausando sincronización en tiempo real…';
             window.__CAT_ALOGO_RESETTING__ = true;
             try { window.CatAlogoSync?.detener?.(); } catch { /* ignore */ }
             try { window.CatAlogoSync?.pausar?.(); } catch { /* ignore */ }
             try { window.CatWebMirror?.detenerEscuchas?.(); } catch { /* ignore */ }
 
-            if (modo === 'cuenta') {
-                const db = window.CatAlogoAuth?.getDb?.();
-                const uid = window.CatAlogoAuth?.getState?.()?.uid;
+            if (modo === 'cuenta' || modo === 'eliminar_cuenta') {
                 if (!db || !uid) throw new Error('No se detectó una sesión activa de Firebase.');
 
                 const subcolecciones = [
@@ -631,6 +697,27 @@ async function reiniciarBovedaLocalCfg() {
                     await window.CatWebMirror.vaciarCatalogoPublico();
                 }
 
+                if (modo === 'eliminar_cuenta') {
+                    statusMsg.textContent = '⏳ Eliminando ficha de usuario y tienda en Firestore…';
+                    try { await db.collection('vendors').doc(uid).delete(); } catch { /* puede no existir */ }
+                    try { await userDoc.delete(); } catch { /* verificar reglas Firestore */ }
+
+                    statusMsg.textContent = '⏳ Eliminando cuenta de acceso en Firebase Auth…';
+                    await currentUser.delete();
+
+                    statusMsg.textContent = '⏳ Limpiando Bóveda IndexedDB y caché local…';
+                    if (window.BovedaIDB?.limpiarBovedaSegura) {
+                        await window.BovedaIDB.limpiarBovedaSegura();
+                    }
+                    window.bovedaProductos = [];
+                    try { sessionStorage.clear(); } catch { /* ignore */ }
+
+                    alert('✅ Tu cuenta y todos tus datos fueron eliminados permanentemente. Si querés volver a usar Cat-Alogo deberás registrarte de nuevo.');
+                    window.location.reload();
+                    return;
+                }
+
+                // Fin Opción 2 (Vaciar datos conservando cuenta y suscripción)
                 statusMsg.textContent = '⏳ Limpiando Bóveda IndexedDB y caché local…';
                 const conservarConfigs = borrarConfigs ? [] : [
                     'cat_alogo_sistema_cfg_v1',
@@ -652,7 +739,7 @@ async function reiniciarBovedaLocalCfg() {
                 return;
             }
 
-            // Modo 1: Solo caché local de esta PC + cierre de sesión limpio (sin subir nada a la nube)
+            // Opción 1: Solo caché local de esta PC + cierre de sesión limpio
             statusMsg.textContent = '⏳ Limpiando IndexedDB y localStorage de esta PC…';
             if (window.BovedaIDB?.limpiarBovedaSegura) {
                 await window.BovedaIDB.limpiarBovedaSegura();
@@ -668,12 +755,13 @@ async function reiniciarBovedaLocalCfg() {
             alert('✅ Caché local de esta PC limpiada por completo. Tus datos en la nube siguen intactos.');
             window.location.reload();
         } catch (err) {
-            console.error('Error en reinicio de bóveda:', err);
+            console.error('Error en reinicio/eliminación:', err);
+            window.__CAT_ALOGO_RESETTING__ = false;
             statusMsg.style.background = '#fef2f2';
             statusMsg.style.borderColor = '#fecaca';
             statusMsg.style.color = '#991b1b';
-            statusMsg.textContent = `❌ Error: ${err?.message || 'No se pudo completar el reinicio.'}`;
-            btnEjecutar.disabled = false;
+            statusMsg.textContent = `❌ Error: ${err?.message || 'No se pudo completar la operación.'}`;
+            validarConfirmacion();
         }
     };
 
