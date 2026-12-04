@@ -40,11 +40,11 @@ window.CAT_ALOGO_CLOUD_CONFIG = {
         // Paddle Billing v2 (abre checkout directo desde el cliente con Paddle.Checkout.open; endpointPaddle queda vacío)
         // AL PASAR A PRODUCCIÓN: cambiar las 4 líneas de abajo por "production", "live_..." y los Price IDs de Paddle Live
         endpointPaddle: "",
-        paddleEnvironment: "sandbox",
-        paddleClientToken: "test_d90426b03ea7556c308b42c8343",
+        paddleEnvironment: "production",
+        paddleClientToken: "PEGAR_AQUI_TU_TOKEN_LIVE_1eeb6",
         paddlePriceIds: {
-            mensual: "pri_01m87xq0wssdp8p242etctn8y2",
-            anual: "pri_01m87xvsarpt3h7x4257kwrata"
+            mensual: "pri_01m882zneqsjk6kdyb8h8p44rv",
+            anual: "pri_01m8831f3jm34mkfar41xgahhp"
         }
     }
 };

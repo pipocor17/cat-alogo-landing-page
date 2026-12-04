@@ -1002,8 +1002,6 @@
         const sourceSub = String(sub?.source || '').toLowerCase();
         const esPagoVigente = Boolean(sub?.activa && !esPlanTrial(sub.plan));
         const activoEnPlay = Boolean(esPagoVigente && sourceSub === 'google_play');
-        const activoEnPaddle = Boolean(esPagoVigente && sourceSub === 'paddle');
-        const bloquearDobleCobro = activoEnPlay || activoEnPaddle;
 
         const gpWarn = document.getElementById('auth-plans-gp-warning');
         if (gpWarn) {
@@ -1012,17 +1010,12 @@
                     '📱 <strong>Ya tenés una suscripción activa en Google Play Store.</strong><br>' +
                     'Para evitar un doble cobro, gestioná o cambiá tu plan directamente desde Google Play en tu celular. Si la cancelás y vence, podrás suscribirte desde la Web aquí.';
                 gpWarn.style.display = 'block';
-            } else if (activoEnPaddle) {
-                gpWarn.innerHTML =
-                    '💳 <strong>Ya tenés una suscripción recurrente activa en Paddle.</strong><br>' +
-                    'Se renueva automáticamente para que no pierdas acceso. Para cambiar o cancelar tu suscripción sin generar un doble cobro, usá el enlace de gestión del correo de recibo de Paddle.';
-                gpWarn.style.display = 'block';
             } else {
                 gpWarn.style.display = 'none';
             }
         }
-        if (btnMp) btnMp.disabled = bloquearDobleCobro;
-        if (btnPaddle) btnPaddle.disabled = bloquearDobleCobro;
+        if (btnMp) btnMp.disabled = activoEnPlay;
+        if (btnPaddle) btnPaddle.disabled = activoEnPlay;
     }
 
     function abrirModalPlanes(planInicial = 'anual') {
