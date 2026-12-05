@@ -41,7 +41,7 @@ window.CAT_ALOGO_CLOUD_CONFIG = {
         // AL PASAR A PRODUCCIÓN: cambiar las 4 líneas de abajo por "production", "live_..." y los Price IDs de Paddle Live
         endpointPaddle: "",
         paddleEnvironment: "production",
-        paddleClientToken: "PEGAR_AQUI_TU_TOKEN_LIVE_1eeb6",
+        paddleClientToken: "live_477404a979bc07acdf10961eeb6",
         paddlePriceIds: {
             mensual: "pri_01m882zneqsjk6kdyb8h8p44rv",
             anual: "pri_01m8831f3jm34mkfar41xgahhp"
