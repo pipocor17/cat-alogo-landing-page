@@ -64,12 +64,22 @@ function formatearBytesCfg(bytes) {
     return `${(b / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+const CFG_CLAVES_SISTEMA_EXCLUIDAS = new Set([
+    STORAGE_KEY_CFG_BAK_HIST,
+    'cat_alogo_imp_backup_v1',
+    'cat_alogo_pc_device_id_v1',
+    'cat_alogo_trial_device_used_v1',
+    'cat_alogo_last_uid_v1',
+    'cat_alogo_firebase_cfg_v1',
+    'cat_alogo_sync_queue_v1'
+]);
+
 function recolectarDatosBovedaCfg(incluirImagenes = true) {
     const data = {};
     for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
         if (!k || !k.startsWith('cat_alogo_')) continue;
-        if (k === STORAGE_KEY_CFG_BAK_HIST || k === 'cat_alogo_imp_backup_v1') continue;
+        if (CFG_CLAVES_SISTEMA_EXCLUIDAS.has(k)) continue;
 
         const raw = localStorage.getItem(k);
         if (incluirImagenes) {
@@ -123,6 +133,78 @@ async function calcularSha256HexCfg(texto) {
         h = Math.imul(h, 16777619);
     }
     return ('00000000' + (h >>> 0).toString(16)).slice(-8);
+}
+
+async function obtenerOriginHashActualCfg() {
+    try {
+        if (typeof window.CatAlogoAuth?.getOriginHash === 'function') {
+            return String(await window.CatAlogoAuth.getOriginHash() || '').trim().toLowerCase();
+        }
+    } catch { /* ignore */ }
+    return '';
+}
+
+async function calcularFirmaRespaldoCfg(payloadStr, originHash = '') {
+    const oh = String(originHash || '').trim().toLowerCase();
+    const base = oh ? `CATBAK_V3|${oh}|${payloadStr}` : payloadStr;
+    return calcularSha256HexCfg(base);
+}
+
+async function evaluarPoliticaRestauracionCapa3Cfg(dataMap, metaObj) {
+    const payloadStr = JSON.stringify(dataMap);
+    const originHashArchivo = String(metaObj?.originHash || '').trim().toLowerCase();
+    const shaArchivo = String(metaObj?.sha256 || '').trim().toLowerCase();
+
+    let integridadOk = false;
+    if (shaArchivo) {
+        if (originHashArchivo) {
+            const firmaV3 = await calcularFirmaRespaldoCfg(payloadStr, originHashArchivo);
+            integridadOk = (firmaV3 === shaArchivo);
+        } else {
+            // Compatibilidad con copias anteriores (v4.2 sin originHash)
+            const firmaLegacy = await calcularSha256HexCfg(payloadStr);
+            integridadOk = (firmaLegacy === shaArchivo);
+        }
+    }
+
+    const esPlanPago = typeof window.CatAlogoAuth?.esPlanPago === 'function'
+        ? !!window.CatAlogoAuth.esPlanPago()
+        : true;
+
+    if (esPlanPago) {
+        return { permitido: true, integridadOk, esPlanPago: true, motivo: '' };
+    }
+
+    const originHashActual = await obtenerOriginHashActualCfg();
+
+    if (!originHashArchivo) {
+        return {
+            permitido: false,
+            integridadOk,
+            esPlanPago: false,
+            motivo: 'Este respaldo no tiene sello de origen de tu cuenta actual. Para importar respaldos externos o migrar tu negocio necesitás un plan activo.'
+        };
+    }
+
+    if (!integridadOk) {
+        return {
+            permitido: false,
+            integridadOk: false,
+            esPlanPago: false,
+            motivo: 'La firma de integridad del respaldo no coincide con su sello de origen (archivo alterado o dañado). No puede restaurarse durante la prueba gratis.'
+        };
+    }
+
+    if (!originHashActual || originHashArchivo !== originHashActual) {
+        return {
+            permitido: false,
+            integridadOk: true,
+            esPlanPago: false,
+            motivo: 'Este respaldo pertenece a otra cuenta de Cat-Alogo. Para importar respaldos de otra cuenta o migrar tu negocio necesitás un plan activo.'
+        };
+    }
+
+    return { permitido: true, integridadOk: true, esPlanPago: false, motivo: '' };
 }
 
 function bytesABase64Cfg(u8) {
@@ -328,15 +410,17 @@ async function generarYDescargarRespaldoCfg(tipo = 'full') {
     const data = recolectarDatosBovedaCfg(esFull);
     const resumen = calcularResumenContenidoCfg(data);
     const payloadStr = JSON.stringify(data);
-    const sha256 = await calcularSha256HexCfg(payloadStr);
+    const originHash = await obtenerOriginHashActualCfg();
+    const sha256 = await calcularFirmaRespaldoCfg(payloadStr, originHash);
     const fechaIso = new Date().toISOString();
 
     const archivoObj = {
         formato: 'CAT-ALOGO-BACKUP',
-        version: '4.2',
+        version: '4.3',
         tipo: esFull ? 'full' : 'liviano',
         fecha: fechaIso,
         cifrado: cifrar,
+        originHash,
         sha256,
         resumen
     };
@@ -439,25 +523,43 @@ async function validarYMostrarVistaPreviaRestoreCfg(dataMap, metaObj) {
         return;
     }
 
-    const hashCalc = await calcularSha256HexCfg(JSON.stringify(dataMap));
-    const integridadOk = !metaObj.sha256 || hashCalc === metaObj.sha256;
+    const politica = await evaluarPoliticaRestauracionCapa3Cfg(dataMap, metaObj);
     const res = calcularResumenContenidoCfg(dataMap);
     const fechaTxt = metaObj.fecha ? new Date(metaObj.fecha).toLocaleString('es-AR') : 'Desconocida';
 
-    window.cfgState.restorePayloadListo = dataMap;
+    window.cfgState.restorePayloadListo = politica.permitido ? dataMap : null;
 
     if (sumBox) {
         sumBox.style.display = 'flex';
+        const avisoBloqueoHtml = !politica.permitido
+            ? `
+                <div style="margin-top:6px; padding:10px 12px; border-radius:10px; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; font-size:0.78rem; line-height:1.45;">
+                    <strong>🔒 Restauración bloqueada en Prueba Gratis:</strong><br>
+                    ${escaparHtmlCfg(politica.motivo)}
+                    <div style="margin-top:8px;">
+                        <button type="button" class="cfg-btn cfg-btn-primary cfg-btn-sm" id="btn-cfg-rp-upgrade-plan">
+                            ⭐ Activar Plan Pro para migrar respaldo
+                        </button>
+                    </div>
+                </div>
+            `
+            : '';
+
         sumBox.innerHTML = `
             <div><strong>📅 Fecha de la copia:</strong> ${escaparHtmlCfg(fechaTxt)}</div>
             <div><strong>📦 Contenido detectado:</strong> ${res.productos} productos • ${res.ventas} ventas POS • ${res.clientes} clientes • ${res.proveedores} proveedores</div>
             <div><strong>🗂️ Colecciones:</strong> ${res.claves} tablas del sistema</div>
-            <div style="color:${integridadOk ? '#059669' : '#d97706'}; font-weight:700;">
-                ${integridadOk ? '✅ Firma digital SHA-256 verificada (archivo íntegro)' : '⚠️ Aviso: La firma SHA-256 difiere del original'}
+            <div style="color:${politica.integridadOk ? '#059669' : '#d97706'}; font-weight:700;">
+                ${politica.integridadOk ? '✅ Firma digital SHA-256 verificada (archivo íntegro)' : '⚠️ Aviso: La firma SHA-256 difiere del original'}
             </div>
+            ${avisoBloqueoHtml}
         `;
+
+        sumBox.querySelector('#btn-cfg-rp-upgrade-plan')?.addEventListener('click', () => {
+            window.CatAlogoAuth?.abrirModalPlanes?.('anual');
+        });
     }
-    if (btnAplicar) btnAplicar.disabled = false;
+    if (btnAplicar) btnAplicar.disabled = !politica.permitido;
 }
 
 function cancelarVistaPreviaRestoreCfg() {
@@ -471,9 +573,17 @@ function cancelarVistaPreviaRestoreCfg() {
     if (inp) inp.value = '';
 }
 
-function aplicarRestauracionBovedaCfg() {
+async function aplicarRestauracionBovedaCfg() {
     const dataMap = window.cfgState.restorePayloadListo;
     if (!dataMap) return;
+
+    // Doble verificación anti-bypass desde F12 antes de tocar localStorage
+    const politica = await evaluarPoliticaRestauracionCapa3Cfg(dataMap, window.cfgState.restoreRawObj);
+    if (!politica.permitido) {
+        alert(`🔒 ${politica.motivo}`);
+        window.CatAlogoAuth?.abrirModalPlanes?.('anual');
+        return;
+    }
 
     const ok = confirm(
         `⚠️ ¿Confirmar restauración de la Bóveda Local desde "${window.cfgState.restoreFilename}"?\n\n` +
@@ -484,12 +594,14 @@ function aplicarRestauracionBovedaCfg() {
     const aBorrar = [];
     for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && k.startsWith('cat_alogo_') && k !== STORAGE_KEY_CFG_BAK_HIST) aBorrar.push(k);
+        if (k && k.startsWith('cat_alogo_') && !CFG_CLAVES_SISTEMA_EXCLUIDAS.has(k)) aBorrar.push(k);
     }
     aBorrar.forEach(k => localStorage.removeItem(k));
 
     Object.entries(dataMap).forEach(([k, val]) => {
-        if (typeof val === 'string') localStorage.setItem(k, val);
+        if (typeof val === 'string' && !CFG_CLAVES_SISTEMA_EXCLUIDAS.has(k)) {
+            localStorage.setItem(k, val);
+        }
     });
 
     alert('✅ Bóveda Local restaurada correctamente. La aplicación se recargará ahora para aplicar todos los cambios.');
@@ -1908,15 +2020,17 @@ async function ejecutarAutoRespaldoCierreCajaCfg(numeroTurno = '') {
         const data = recolectarDatosBovedaCfg(true);
         const resumen = calcularResumenContenidoCfg(data);
         const payloadStr = JSON.stringify(data);
-        const sha256 = await calcularSha256HexCfg(payloadStr);
+        const originHash = await obtenerOriginHashActualCfg();
+        const sha256 = await calcularFirmaRespaldoCfg(payloadStr, originHash);
         const fechaIso = new Date().toISOString();
 
         const archivoObj = {
             formato: 'CAT-ALOGO-BACKUP',
-            version: '4.2',
+            version: '4.3',
             tipo: 'cierre-caja',
             fecha: fechaIso,
             cifrado: false,
+            originHash,
             sha256,
             resumen,
             data

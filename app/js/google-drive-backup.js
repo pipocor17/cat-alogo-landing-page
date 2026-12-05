@@ -412,20 +412,24 @@
             ? window.calcularResumenContenidoCfg(data)
             : { claves: Object.keys(data).length, productos: 0, ventas: 0, clientes: 0 };
         const payloadStr = JSON.stringify(data);
-        const sha256 = typeof window.calcularSha256HexCfg === 'function'
-            ? await window.calcularSha256HexCfg(payloadStr)
+        const originHash = typeof window.obtenerOriginHashActualCfg === 'function'
+            ? await window.obtenerOriginHashActualCfg()
             : '';
+        const sha256 = typeof window.calcularFirmaRespaldoCfg === 'function'
+            ? await window.calcularFirmaRespaldoCfg(payloadStr, originHash)
+            : (typeof window.calcularSha256HexCfg === 'function' ? await window.calcularSha256HexCfg(payloadStr) : '');
 
         const ahora = new Date();
         const fechaIso = ahora.toISOString();
 
         const archivoObj = {
             formato: 'CAT-ALOGO-BACKUP',
-            version: '4.2',
+            version: '4.3',
             origen: 'web_pc',
             tipo: esFull ? 'full' : 'liviano',
             fecha: fechaIso,
             cifrado: cifrar,
+            originHash,
             sha256,
             resumen
         };
