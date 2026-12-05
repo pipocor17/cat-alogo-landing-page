@@ -1744,11 +1744,12 @@
             <p>Operada por <strong>Alberto Gonzalo Cortabarria</strong> (Córdoba, Argentina). Recopilamos datos de registro (nombre y correo electrónico, manual o mediante Google Auth) y datos comerciales o de catálogo que cargues (incluyendo información opcional pública de tu negocio o redes sociales).</p>
             <p>En la aplicación móvil se solicita permiso explícito para <strong>Cámara y Galería</strong> (fotografías de productos) y <strong>Almacenamiento Local</strong> (guardar y descargar PDFs de catálogos). Cat-Alogo <strong>no</strong> recopila ni rastrea ubicación geográfica (GPS).</p>
 
-            <h4>2. Uso de la Información y Terceros</h4>
+            <h4>2. Uso de la Información, Prevención de Abuso y Terceros</h4>
             <p>Utilizamos la información para gestionar tu cuenta, crear y exportar catálogos, validar suscripciones y brindar soporte. No vendemos ni alquilamos tus datos con fines publicitarios. Los pagos son procesados directamente por pasarelas de terceros (Mercado Pago, Paddle, Google Play Billing) y utilizamos Firebase para autenticación, base de datos y analíticas/diagnóstico técnico.</p>
+            <p>Con el fin exclusivo de prevenir fraude y el uso abusivo de la prueba gratuita única de 14 días, generamos y almacenamos huellas criptográficas irreversibles (<strong>hashes SHA-256</strong>) del correo electrónico normalizado y del identificador técnico del dispositivo, además de un sello de integridad en los respaldos <code>.catbak</code>. Estas huellas no permiten reconstruir tu correo ni tu identidad.</p>
 
             <h4>3. Eliminación de Datos, Seguridad y Contacto</h4>
-            <p>Podés solicitar la eliminación de tu cuenta y datos asociados desde la configuración o escribiendo a <a href="mailto:algoncor85@gmail.com">algoncor85@gmail.com</a>. Aplicamos medidas razonables de seguridad (sin que ningún sistema en internet sea infalible). Servicio dirigido a mayores de 18 años (o menores de 13 a 17 años con autorización y supervisión de padres/tutores; no destinado a menores de 13 años).</p>
+            <p>Podés eliminar tu cuenta y todos tus datos personales y comerciales asociados desde <em>Ajustes → Zona de Peligro</em> o escribiendo a <a href="mailto:algoncor85@gmail.com">algoncor85@gmail.com</a>. Tras la eliminación, únicamente podrán conservarse las huellas criptográficas anónimas e irreversibles mencionadas en el punto 2 para prevención de fraude/abuso de pruebas gratuitas. Aplicamos medidas razonables de seguridad (sin que ningún sistema en internet sea infalible). Servicio dirigido a mayores de 18 años (o menores de 13 a 17 años con autorización y supervisión de padres/tutores; no destinado a menores de 13 años).</p>
         `;
 
         const abrirModalLegal = (tipo) => {
