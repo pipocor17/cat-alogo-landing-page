@@ -162,14 +162,16 @@ exports.activarPruebaGratis = onRequest({ cors: true, region: 'southamerica-east
 
     try {
         const decoded = await verificarTokenUsuario(req);
-        if (!decoded.email_verified) {
+        const uid = decoded.uid;
+        const email = String(decoded.email || '').trim();
+        const esRevisorPlay = ['google@catalogstudio.com', 'test@catalogstudio.com'].includes(email.toLowerCase());
+
+        if (!decoded.email_verified && !esRevisorPlay) {
             return res.status(403).json({ error: 'Debes verificar tu correo electrónico primero.' });
         }
 
-        const uid = decoded.uid;
-        const email = decoded.email || '';
         const dominio = email.toLowerCase().split('@')[1] || '';
-        if (DOMINIOS_DESCARTABLES.has(dominio)) {
+        if (!esRevisorPlay && DOMINIOS_DESCARTABLES.has(dominio)) {
             return res.status(400).json({ error: 'No se permiten correos temporales o descartables.' });
         }
 
@@ -183,10 +185,11 @@ exports.activarPruebaGratis = onRequest({ cors: true, region: 'southamerica-east
             ? rawDeviceHash
             : (rawDeviceId.length >= 8 ? hashSha256(rawDeviceId) : '');
         const platform = String(req.body?.platform || 'web_pc').slice(0, 30);
+        const nombreUsuario = String(req.body?.nombre || decoded.name || email.split('@')[0] || 'Usuario Nuevo').trim().slice(0, 80);
 
         const userRef = db.collection('users').doc(uid);
         const trialRef = db.collection('trial_registry').doc(emailHash);
-        const deviceRef = deviceHash ? db.collection('trial_devices').doc(deviceHash) : null;
+        const deviceRef = (!esRevisorPlay && deviceHash) ? db.collection('trial_devices').doc(deviceHash) : null;
 
         const resultado = await db.runTransaction(async (tx) => {
             const lecturas = [tx.get(userRef), tx.get(trialRef)];
@@ -201,15 +204,20 @@ exports.activarPruebaGratis = onRequest({ cors: true, region: 'southamerica-east
             }
 
             const ahoraMs = Date.now();
-            const emailYaUsoTrial = trialSnap.exists && trialSnap.data()?.uid !== uid;
-            const dispositivoYaUsoTrial = Boolean(deviceSnap && deviceSnap.exists && deviceSnap.data()?.uid !== uid);
+            const ahoraIso = new Date(ahoraMs).toISOString();
+            const emailYaUsoTrial = !esRevisorPlay && trialSnap.exists && trialSnap.data()?.uid !== uid;
+            const dispositivoYaUsoTrial = !esRevisorPlay && Boolean(deviceSnap && deviceSnap.exists && deviceSnap.data()?.uid !== uid);
 
             // Bloqueo por Capa 1 (email/alias) o Capa 2 (mismo dispositivo)
             if (emailYaUsoTrial || dispositivoYaUsoTrial) {
                 const motivoBloqueo = emailYaUsoTrial ? 'email_alias_already_used' : 'device_already_used';
                 const blockedData = {
+                    uid,
                     email,
                     emailNormalized: emailNorm,
+                    nombre: nombreUsuario,
+                    role: 'user',
+                    margen_global: 30,
                     plan: 'sin_plan',
                     plan_actual: 'sin_plan',
                     status: 'expired',
@@ -217,6 +225,7 @@ exports.activarPruebaGratis = onRequest({ cors: true, region: 'southamerica-east
                     trialUsed: true,
                     usedTrial: true,
                     trialBlockedReason: motivoBloqueo,
+                    fecha_creacion: ahoraIso,
                     createdFrom: platform,
                     createdAtMs: ahoraMs
                 };
@@ -227,26 +236,35 @@ exports.activarPruebaGratis = onRequest({ cors: true, region: 'southamerica-east
 
             const expiraMs = ahoraMs + (14 * 24 * 60 * 60 * 1000);
             const trialData = {
+                uid,
                 email,
                 emailNormalized: emailNorm,
+                nombre: nombreUsuario,
+                role: 'user',
+                margen_global: 30,
                 plan: 'trial_14',
                 plan_actual: 'trial_14',
                 status: 'trial',
                 activePlan: true,
+                fecha_creacion: ahoraIso,
+                fecha_suscripcion: ahoraIso,
                 fecha_expiracion: expiraMs,
+                terminosAceptados: platform === 'web_pc',
                 trialUsed: true,
                 usedTrial: true,
-                termsAcceptedAt: new Date(ahoraMs).toISOString(),
+                termsAcceptedAt: ahoraIso,
                 createdFrom: platform,
-                source: 'web_trial',
+                source: platform === 'android' ? 'android_trial' : 'web_trial',
                 createdAtMs: ahoraMs
             };
 
             tx.set(userRef, trialData, { merge: true });
             tx.set(userRef.collection('billing').doc('subscription'), trialData, { merge: true });
-            tx.set(trialRef, { uid, emailHash, platform, createdAtMs: ahoraMs });
-            if (deviceRef) {
-                tx.set(deviceRef, { uid, deviceHash, platform, createdAtMs: ahoraMs });
+            if (!esRevisorPlay) {
+                tx.set(trialRef, { uid, emailHash, platform, createdAtMs: ahoraMs });
+                if (deviceRef) {
+                    tx.set(deviceRef, { uid, deviceHash, platform, createdAtMs: ahoraMs });
+                }
             }
             return { creado: true, expiraMs };
         });
