@@ -873,50 +873,22 @@ function renderizarBarraIntegridadInicio() {
     }
 }
 
-function descargarBovedaDirectaInicio() {
-    localStorage.setItem(STORAGE_KEY_ULTIMO_CATBAK, new Date().toISOString());
-
-    if (typeof exportarRespaldoCatbak === 'function') {
-        exportarRespaldoCatbak();
+async function descargarBovedaDirectaInicio() {
+    if (typeof window.generarYDescargarRespaldoCfg === 'function') {
+        await window.generarYDescargarRespaldoCfg('full');
+        localStorage.setItem(STORAGE_KEY_ULTIMO_CATBAK, new Date().toISOString());
         renderizarBarraIntegridadInicio();
         return;
     }
 
-    const payload = {};
-    for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (!key || !key.startsWith('cat_alogo_')) continue;
-        const raw = localStorage.getItem(key);
-        try { payload[key] = JSON.parse(raw); } catch { payload[key] = raw; }
+    if (typeof exportarRespaldoCatbak === 'function') {
+        await exportarRespaldoCatbak();
+        localStorage.setItem(STORAGE_KEY_ULTIMO_CATBAK, new Date().toISOString());
+        renderizarBarraIntegridadInicio();
+        return;
     }
 
-    let comercio = 'Cat-Alogo Store';
-    try {
-        const pdfCfg = JSON.parse(localStorage.getItem('cat_alogo_pdf_config_v1') || 'null');
-        if (pdfCfg?.headerNombre) comercio = pdfCfg.headerNombre;
-    } catch { /* fallback */ }
-
-    const backupObj = {
-        formato: 'CAT_ALOGO_BOVEDA_BACKUP',
-        version: '3.0',
-        comercio,
-        exportadoEn: new Date().toISOString(),
-        totalClaves: Object.keys(payload).length,
-        datos: payload
-    };
-
-    const blob = new Blob([JSON.stringify(backupObj, null, 2)], { type: 'application/octet-stream' });
-    const url = URL.createObjectURL(blob);
-    const fechaSlug = new Date().toISOString().slice(0, 10);
-
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `respaldo-cat-alogo-${fechaSlug}.catbak`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-
-    renderizarBarraIntegridadInicio();
-    alert(`☁️ Respaldo descargado ("respaldo-cat-alogo-${fechaSlug}.catbak") con ${backupObj.totalClaves} colecciones.`);
+    alert('⚠️ Abre Ajustes → Bóveda Local para generar tu respaldo sellado (.catbak).');
 }
 
 function registrarAtajoGlobalF12Pos() {
@@ -957,13 +929,11 @@ function inicializarEventosStage3Inicio() {
 
     document.getElementById('btn-ini-descargar-catbak')?.addEventListener('click', descargarBovedaDirectaInicio);
     document.getElementById('btn-ini-ir-restaurar')?.addEventListener('click', () => {
-        navegarModuloDesdeInicio('finanzas', () => {
-            if (typeof abrirModalHerramientasMayoristas === 'function') {
-                abrirModalHerramientasMayoristas();
-                setTimeout(() => {
-                    document.querySelector('.fin-htab[data-htab="backup"]')?.click();
-                }, 80);
-            }
+        navegarModuloDesdeInicio('ajustes', () => {
+            setTimeout(() => {
+                document.querySelector('#cfg-tabs-bar .cfg-tab[data-cfgtab="boveda"]')?.click();
+                document.getElementById('cfg-restore-dropzone')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }, 80);
         });
     });
 

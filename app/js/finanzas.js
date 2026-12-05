@@ -3269,29 +3269,12 @@ function renderizarResumenBovedaCatbak() {
     `;
 }
 
-function exportarRespaldoCatbak() {
-    const { payload } = recopilarBovedaCompletaCatbak();
-    const backupObj = {
-        formato: 'CAT_ALOGO_BOVEDA_BACKUP',
-        version: '3.0',
-        comercio: obtenerNombreComercioFin(),
-        exportadoEn: new Date().toISOString(),
-        totalClaves: Object.keys(payload).length,
-        datos: payload
-    };
-
-    const jsonStr = JSON.stringify(backupObj, null, 2);
-    const blob = new Blob([jsonStr], { type: 'application/octet-stream' });
-    const url = URL.createObjectURL(blob);
-    const fechaSlug = new Date().toISOString().slice(0, 10);
-
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `respaldo-cat-alogo-${fechaSlug}.catbak`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-
-    alert(`☁️ Respaldo descargado ("respaldo-cat-alogo-${fechaSlug}.catbak") con ${backupObj.totalClaves} colecciones.\nSúbelo a tu Google Drive privado para mantener tus datos protegidos.`);
+async function exportarRespaldoCatbak() {
+    if (typeof window.generarYDescargarRespaldoCfg === 'function') {
+        await window.generarYDescargarRespaldoCfg('full');
+        return;
+    }
+    alert('⚠️ Abre el módulo Ajustes → Bóveda Local para generar tu respaldo sellado (.catbak).');
 }
 
 function importarRespaldoCatbak(e) {
@@ -3299,16 +3282,52 @@ function importarRespaldoCatbak(e) {
     e.target.value = '';
     if (!archivo) return;
 
+    const CLAVES_PROTEGIDAS_CAPA3 = new Set([
+        'cat_alogo_bak_hist_v1',
+        'cat_alogo_imp_backup_v1',
+        'cat_alogo_pc_device_id_v1',
+        'cat_alogo_trial_device_used_v1',
+        'cat_alogo_last_uid_v1',
+        'cat_alogo_firebase_cfg_v1',
+        'cat_alogo_sync_queue_v1'
+    ]);
+
     const lector = new FileReader();
     lector.onload = (ev) => {
         try {
             const parsed = JSON.parse(String(ev.target.result || ''));
+
+            // Formato actual v4.x (sellado con originHash y SHA-256) -> derivar al motor de Ajustes
+            if (parsed && parsed.formato === 'CAT-ALOGO-BACKUP' && typeof window.leerArchivoParaRestaurarCfg === 'function') {
+                document.querySelector('.nav-link[data-vista="ajustes"]')?.click();
+                setTimeout(() => {
+                    document.querySelector('#cfg-tabs-bar .cfg-tab[data-cfgtab="boveda"]')?.click();
+                    window.leerArchivoParaRestaurarCfg(archivo);
+                    setTimeout(() => {
+                        document.getElementById('cfg-restore-preview')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 120);
+                }, 100);
+                return;
+            }
+
+            // Formato legado v3.0 (sin sello de origen) -> bloqueado en Prueba Gratis (Capa 3)
             if (!parsed || parsed.formato !== 'CAT_ALOGO_BOVEDA_BACKUP' || typeof parsed.datos !== 'object') {
                 alert('❌ El archivo seleccionado no tiene un formato .catbak válido de Cat-Alogo.');
                 return;
             }
 
-            const claves = Object.keys(parsed.datos).filter(k => k.startsWith('cat_alogo_'));
+            const esPlanPago = typeof window.CatAlogoAuth?.esPlanPago === 'function'
+                ? !!window.CatAlogoAuth.esPlanPago()
+                : true;
+            if (!esPlanPago) {
+                alert('🔒 Este respaldo pertenece a un formato anterior sin sello de origen.\n\nPara importar respaldos externos o migrar tu negocio necesitás un plan activo.');
+                window.CatAlogoAuth?.abrirModalPlanes?.('anual');
+                return;
+            }
+
+            const claves = Object.keys(parsed.datos).filter(
+                k => k.startsWith('cat_alogo_') && !CLAVES_PROTEGIDAS_CAPA3.has(k)
+            );
             if (claves.length === 0) {
                 alert('❌ El respaldo no contiene colecciones válidas.');
                 return;
