@@ -576,6 +576,30 @@ function inicializarEventosModalVariante() {
         });
     });
 
+    // Evitar guardado accidental con Enter al escanear el SKU de una variante
+    form.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        const target = e.target;
+        if (!target || target.tagName === 'TEXTAREA') return;
+        if (target.tagName === 'BUTTON' || (target.tagName === 'INPUT' && (target.type === 'submit' || target.type === 'button'))) {
+            return;
+        }
+
+        e.preventDefault();
+
+        if (target.id === 'var-edit-sku') {
+            window.CatAlogoAjustes?.reproducirBeepScanner?.();
+            target.style.transition = 'box-shadow 0.2s ease, border-color 0.2s ease';
+            target.style.borderColor = '#10b981';
+            target.style.boxShadow = '0 0 0 3px rgba(16, 185, 129, 0.22)';
+            setTimeout(() => {
+                target.style.borderColor = '';
+                target.style.boxShadow = '';
+            }, 900);
+            target.blur();
+        }
+    });
+
     form.addEventListener('submit', (e) => {
         e.preventDefault();
         const { prodId, varIdx } = varianteEditandoRef;
@@ -1026,6 +1050,45 @@ function inicializarEventosModalProducto() {
 
     ['prod-precio-normal', 'prod-precio-oferta', 'prod-precio-costo'].forEach(id => {
         document.getElementById(id).addEventListener('input', calcularRentabilidadEnVivo);
+    });
+
+    // Evitar guardado/cierre accidental con Enter (especialmente al escanear con lector USB)
+    form.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        const target = e.target;
+        if (!target) return;
+
+        // Respetar saltos de línea en descripción y confirmación de categoría rápida
+        if (target.tagName === 'TEXTAREA' || target.id === 'input-cat-rapida') return;
+
+        // Permitir Enter solo si el usuario enfocó explícitamente un botón
+        if (target.tagName === 'BUTTON' || (target.tagName === 'INPUT' && (target.type === 'submit' || target.type === 'button'))) {
+            return;
+        }
+
+        e.preventDefault();
+
+        // Si el Enter vino del campo SKU (lectora USB), dar aviso visual y saltar al siguiente campo vacío
+        if (target.id === 'prod-sku') {
+            window.CatAlogoAjustes?.reproducirBeepScanner?.();
+            target.style.transition = 'box-shadow 0.2s ease, border-color 0.2s ease';
+            target.style.borderColor = '#10b981';
+            target.style.boxShadow = '0 0 0 3px rgba(16, 185, 129, 0.22)';
+            setTimeout(() => {
+                target.style.borderColor = '';
+                target.style.boxShadow = '';
+            }, 900);
+
+            const siguienteVacio = ['prod-nombre', 'prod-precio-normal', 'prod-stock']
+                .map(id => document.getElementById(id))
+                .find(el => el && !String(el.value || '').trim());
+
+            if (siguienteVacio) {
+                siguienteVacio.focus();
+            } else {
+                target.blur();
+            }
+        }
     });
 
     form.addEventListener('submit', guardarProductoFormulario);
