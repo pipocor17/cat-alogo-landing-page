@@ -155,7 +155,7 @@ async function reflejarEnRevenueCat(uid, plan, origen) {
 }
 
 /* ==========================================================================
-1. ACTIVAR PRUEBA GRATIS (14 DÍAS) DESDE EL SERVIDOR (ANTI-TRAMPAS)
+1. ACTIVAR PRUEBA GRATIS (14 DÍAS) DESDE EL SERVIDOR (CAPAS 1, 2 Y 4)
    ========================================================================== */
 exports.activarPruebaGratis = onRequest({ cors: true, region: 'southamerica-east1' }, async (req, res) => {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' });
@@ -176,11 +176,23 @@ exports.activarPruebaGratis = onRequest({ cors: true, region: 'southamerica-east
         const emailNorm = normalizarEmail(email);
         const emailHash = hashSha256(emailNorm);
 
+        // Capa 2: resolver huella del dispositivo (acepta SHA-256 ya calculado o deviceId crudo)
+        const rawDeviceHash = String(req.body?.deviceHash || '').trim().toLowerCase();
+        const rawDeviceId = String(req.body?.deviceId || '').trim();
+        const deviceHash = /^[a-f0-9]{64}$/.test(rawDeviceHash)
+            ? rawDeviceHash
+            : (rawDeviceId.length >= 8 ? hashSha256(rawDeviceId) : '');
+        const platform = String(req.body?.platform || 'web_pc').slice(0, 30);
+
         const userRef = db.collection('users').doc(uid);
         const trialRef = db.collection('trial_registry').doc(emailHash);
+        const deviceRef = deviceHash ? db.collection('trial_devices').doc(deviceHash) : null;
 
         const resultado = await db.runTransaction(async (tx) => {
-            const [userSnap, trialSnap] = await Promise.all([tx.get(userRef), tx.get(trialRef)]);
+            const lecturas = [tx.get(userRef), tx.get(trialRef)];
+            if (deviceRef) lecturas.push(tx.get(deviceRef));
+
+            const [userSnap, trialSnap, deviceSnap] = await Promise.all(lecturas);
             const uData = userSnap.exists ? (userSnap.data() || {}) : {};
 
             // Si ya tiene plan o trial previo, no tocar
@@ -189,9 +201,12 @@ exports.activarPruebaGratis = onRequest({ cors: true, region: 'southamerica-east
             }
 
             const ahoraMs = Date.now();
+            const emailYaUsoTrial = trialSnap.exists && trialSnap.data()?.uid !== uid;
+            const dispositivoYaUsoTrial = Boolean(deviceSnap && deviceSnap.exists && deviceSnap.data()?.uid !== uid);
 
-            // Si el mismo correo normalizado (alias Gmail) ya usó prueba gratis con otro UID
-            if (trialSnap.exists && trialSnap.data()?.uid !== uid) {
+            // Bloqueo por Capa 1 (email/alias) o Capa 2 (mismo dispositivo)
+            if (emailYaUsoTrial || dispositivoYaUsoTrial) {
+                const motivoBloqueo = emailYaUsoTrial ? 'email_alias_already_used' : 'device_already_used';
                 const blockedData = {
                     email,
                     emailNormalized: emailNorm,
@@ -201,12 +216,13 @@ exports.activarPruebaGratis = onRequest({ cors: true, region: 'southamerica-east
                     activePlan: false,
                     trialUsed: true,
                     usedTrial: true,
-                    trialBlockedReason: 'email_alias_already_used',
-                    createdFrom: 'web_pc',
+                    trialBlockedReason: motivoBloqueo,
+                    createdFrom: platform,
                     createdAtMs: ahoraMs
                 };
                 tx.set(userRef, blockedData, { merge: true });
-                return { creado: false, motivo: 'alias_blocked' };
+                tx.set(userRef.collection('billing').doc('subscription'), blockedData, { merge: true });
+                return { creado: false, motivo: emailYaUsoTrial ? 'alias_blocked' : 'device_blocked' };
             }
 
             const expiraMs = ahoraMs + (14 * 24 * 60 * 60 * 1000);
@@ -221,14 +237,17 @@ exports.activarPruebaGratis = onRequest({ cors: true, region: 'southamerica-east
                 trialUsed: true,
                 usedTrial: true,
                 termsAcceptedAt: new Date(ahoraMs).toISOString(),
-                createdFrom: 'web_pc',
+                createdFrom: platform,
                 source: 'web_trial',
                 createdAtMs: ahoraMs
             };
 
             tx.set(userRef, trialData, { merge: true });
             tx.set(userRef.collection('billing').doc('subscription'), trialData, { merge: true });
-            tx.set(trialRef, { uid, emailHash, createdAtMs: ahoraMs });
+            tx.set(trialRef, { uid, emailHash, platform, createdAtMs: ahoraMs });
+            if (deviceRef) {
+                tx.set(deviceRef, { uid, deviceHash, platform, createdAtMs: ahoraMs });
+            }
             return { creado: true, expiraMs };
         });
 

@@ -136,6 +136,65 @@
         return DOMINIOS_DESCARTABLES.has(dominio);
     }
 
+    const IDB_DEVICE_DB_NAME = 'cat_alogo_device_meta_v1';
+    const IDB_DEVICE_STORE = 'meta';
+
+    async function sha256HexNavegador(texto) {
+        const str = String(texto || '');
+        if (window.crypto?.subtle) {
+            const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+            return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+        return '';
+    }
+
+    function idbDeviceMetaOp(modo, clave, valor) {
+        return new Promise((resolve) => {
+            if (typeof indexedDB === 'undefined') return resolve(null);
+            try {
+                const req = indexedDB.open(IDB_DEVICE_DB_NAME, 1);
+                req.onupgradeneeded = (e) => {
+                    const db = e.target.result;
+                    if (!db.objectStoreNames.contains(IDB_DEVICE_STORE)) {
+                        db.createObjectStore(IDB_DEVICE_STORE);
+                    }
+                };
+                req.onerror = () => resolve(null);
+                req.onsuccess = (e) => {
+                    try {
+                        const db = e.target.result;
+                        const tx = db.transaction(IDB_DEVICE_STORE, modo === 'set' ? 'readwrite' : 'readonly');
+                        const store = tx.objectStore(IDB_DEVICE_STORE);
+                        const op = modo === 'set' ? store.put(valor, clave) : store.get(clave);
+                        op.onsuccess = () => resolve(modo === 'set' ? valor : (op.result || null));
+                        op.onerror = () => resolve(null);
+                    } catch {
+                        resolve(null);
+                    }
+                };
+            } catch {
+                resolve(null);
+            }
+        });
+    }
+
+    async function obtenerOGenerarDeviceIdPersistente() {
+        let devId = '';
+        try { devId = localStorage.getItem(STORAGE_KEY_DEVICE_ID) || ''; } catch { /* ignore */ }
+        if (!devId) {
+            devId = (await idbDeviceMetaOp('get', 'device_id')) || '';
+        }
+        if (!devId) {
+            const rand = (window.crypto?.randomUUID)
+                ? window.crypto.randomUUID()
+                : `pc_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+            devId = `catpc_${rand}`;
+        }
+        try { localStorage.setItem(STORAGE_KEY_DEVICE_ID, devId); } catch { /* ignore */ }
+        await idbDeviceMetaOp('set', 'device_id', devId);
+        return devId;
+    }
+
     async function limpiarBovedaLocalPorCambioCuenta() {
         const conservar = new Set([STORAGE_KEY_FB_CFG, STORAGE_KEY_DEVICE_ID, STORAGE_KEY_TRIAL_FP]);
         const keysABorrar = [];
@@ -168,7 +227,7 @@
                 await Promise.all(
                     (dbs || [])
                         .map((d) => d?.name)
-                        .filter((name) => name && !/^firebase|^firestore/i.test(name))
+                        .filter((name) => name && !/^firebase|^firestore|^cat_alogo_device_meta/i.test(name))
                         .map((name) => new Promise((resolve) => {
                             try {
                                 const req = indexedDB.deleteDatabase(name);
@@ -1430,18 +1489,27 @@
         if (endpointTrial && typeof user.getIdToken === 'function') {
             try {
                 const idToken = await user.getIdToken(true);
+                const deviceId = await obtenerOGenerarDeviceIdPersistente();
+                const deviceHash = await sha256HexNavegador(deviceId);
+
                 const resp = await fetch(endpointTrial, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
                         Authorization: `Bearer ${idToken}`
                     },
-                    body: JSON.stringify({ uid: user.uid })
+                    body: JSON.stringify({
+                        uid: user.uid,
+                        deviceId,
+                        deviceHash,
+                        platform: 'web_pc'
+                    })
                 });
                 const resJson = await resp.json().catch(() => ({}));
                 if (resp.ok) {
                     if (resJson?.creado) {
                         try { localStorage.setItem(STORAGE_KEY_TRIAL_FP, user.uid); } catch { /* ignore */ }
+                        await idbDeviceMetaOp('set', 'trial_used_uid', user.uid);
                         return true;
                     }
                     return false;
@@ -2079,6 +2147,11 @@
         esPlanPago: () => {
             if (state.modoLocalSinFirebase) return true;
             return !!state.subscripcion?.activa && !esPlanTrial(state.subscripcion?.plan);
+        },
+        getOriginHash: async () => {
+            const email = state.user?.email || '';
+            if (!email) return '';
+            return sha256HexNavegador(normalizarEmailAntiAlias(email));
         },
         cerrarSesion: () => cerrarSesionYLimpiarBoveda(true),
         abrirModalPlanes: (plan = 'anual') => abrirModalPlanes(plan),
