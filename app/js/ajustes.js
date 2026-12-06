@@ -982,10 +982,18 @@ function sincronizarPerfilConDashboardYEcosistemaCfg(cfg) {
     } catch { /* ignore */ }
 
     try {
-        const finCfg = JSON.parse(localStorage.getItem('cat_alogo_finanzas_cfg_v1') || '{}');
-        if (typeof cfg.dolar?.margenCmvPct === 'number') {
-            finCfg.margenGlobalPct = cfg.dolar.margenCmvPct;
-            localStorage.setItem('cat_alogo_finanzas_cfg_v1', JSON.stringify(finCfg));
+        const finCfg = JSON.parse(localStorage.getItem('cat_alogo_fin_config_v1') || '{}');
+        let cambioFin = false;
+        if (typeof cfg.dolar?.margenCmvPct === 'number' && cfg.dolar.margenCmvPct > 0) {
+            finCfg.margenGlobal = Math.min(95, Math.max(1, cfg.dolar.margenCmvPct));
+            cambioFin = true;
+        }
+        if (typeof cfg.dolar?.valorManual === 'number' && cfg.dolar.valorManual > 0) {
+            finCfg.dolarHoy = cfg.dolar.valorManual;
+            cambioFin = true;
+        }
+        if (cambioFin) {
+            localStorage.setItem('cat_alogo_fin_config_v1', JSON.stringify(finCfg));
         }
     } catch { /* ignore */ }
 }
@@ -2369,7 +2377,14 @@ function enlazarEventosConfiguracionEtapa2() {
             const val = await consultarDolarEnVivoCfg(tipo);
             const inp = document.getElementById('cfg-dol-valor');
             if (inp) inp.value = val;
-            alert(`✅ Cotización Dólar ${tipo === 'oficial' ? 'Oficial' : 'Blue'} actualizada: $${val.toLocaleString('es-AR')}. Presiona "Guardar Moneda y Parámetros" para fijarla.`);
+
+            const cfg = obtenerConfigSistemaCfg();
+            cfg.dolar.valorManual = val;
+            cfg.dolar.tipoApi = tipo;
+            cfg.dolar.ultimaActualizacion = new Date().toISOString();
+            guardarConfigSistemaCfg(cfg);
+
+            alert(`✅ Cotización Dólar ${tipo === 'oficial' ? 'Oficial' : 'Blue'} actualizada y sincronizada con Finanzas: $${val.toLocaleString('es-AR')}.`);
         } catch (err) {
             alert(`⚠️ No se pudo consultar la cotización online (${err.message}). Puedes ingresarla manualmente.`);
         } finally {

@@ -76,6 +76,19 @@ function obtenerConfigFinanzas() {
 
 function guardarConfigFinanzas(cfg) {
     localStorage.setItem(STORAGE_KEY_FIN_CONFIG, JSON.stringify(cfg));
+    // Sincronización bidireccional con Ajustes (Negocio -> Moneda y Parámetros)
+    try {
+        const sysRaw = JSON.parse(localStorage.getItem('cat_alogo_sistema_cfg_v1') || 'null');
+        if (sysRaw && typeof sysRaw === 'object') {
+            sysRaw.dolar = {
+                ...(sysRaw.dolar || {}),
+                valorManual: Number(cfg.dolarHoy) > 0 ? Number(cfg.dolarHoy) : (sysRaw.dolar?.valorManual || 1150),
+                margenCmvPct: Number(cfg.margenGlobal) > 0 ? Number(cfg.margenGlobal) : (sysRaw.dolar?.margenCmvPct || 30),
+                ultimaActualizacion: new Date().toISOString()
+            };
+            localStorage.setItem('cat_alogo_sistema_cfg_v1', JSON.stringify(sysRaw));
+        }
+    } catch { /* ignore */ }
 }
 
 function obtenerMovimientosFinanzas() {
@@ -2169,6 +2182,10 @@ if (!window._finTurnoSyncListener) {
     window.addEventListener('cat-alogo:turno-actualizado', () => {
         if (!document.getElementById('finanzas-module-root')) return;
         renderizarSelectorTurnosFinanzas();
+        renderizarTodoFinanzas();
+    });
+    window.addEventListener('cat-alogo:sistema-cfg-actualizado', () => {
+        if (!document.getElementById('finanzas-module-root')) return;
         renderizarTodoFinanzas();
     });
     window._finTurnoSyncListener = true;
