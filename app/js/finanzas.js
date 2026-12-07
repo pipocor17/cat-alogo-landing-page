@@ -2192,7 +2192,7 @@ if (!window._finTurnoSyncListener) {
 }
 
 /* ==========================================================================
-   ETAPA 4: SISTEMA DE REPORTES INTELIGENTES EN PDF (4 MODELOS CONTABLES)
+   ETAPA 4: SISTEMA DE REPORTES CONTABLES UNIFICADOS (PDF PRO + EXCEL CONTADOR)
    ========================================================================== */
 let finPdfEventosRegistrados = false;
 
@@ -2205,6 +2205,9 @@ function abrirModalReportesPdfFinanzas() {
     if (lblPer) lblPer.textContent = rango.etiqueta;
 
     const ahora = new Date();
+    const hoyIso = ahora.toISOString().slice(0, 10);
+    const inicioMesIso = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-01`;
+
     const inpMes = document.getElementById('fin-pdf-mes-sel');
     if (inpMes && !inpMes.value) {
         inpMes.value = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}`;
@@ -2219,6 +2222,11 @@ function abrirModalReportesPdfFinanzas() {
         }
         selAnio.innerHTML = opts;
     }
+
+    const inpD1 = document.getElementById('fin-pdf-custom-desde');
+    const inpD2 = document.getElementById('fin-pdf-custom-hasta');
+    if (inpD1 && !inpD1.value) inpD1.value = window.finanzasState.fechaDesde || inicioMesIso;
+    if (inpD2 && !inpD2.value) inpD2.value = window.finanzasState.fechaHasta || hoyIso;
 
     if (!finPdfEventosRegistrados) {
         const cerrar = () => modal.classList.remove('active');
@@ -2244,11 +2252,44 @@ function abrirModalReportesPdfFinanzas() {
             generarPdfReporteAnual();
             cerrar();
         });
+        document.getElementById('btn-gen-pdf-custom')?.addEventListener('click', () => {
+            generarPdfRangoPersonalizadoFin();
+            cerrar();
+        });
+        document.getElementById('btn-gen-pdf-pack')?.addEventListener('click', () => {
+            generarPdfPackConsolidadoFin();
+            cerrar();
+        });
+        document.getElementById('btn-gen-xlsx-contador')?.addEventListener('click', () => {
+            exportarExcelContadorFin();
+            cerrar();
+        });
 
         finPdfEventosRegistrados = true;
     }
 
     modal.classList.add('active');
+}
+
+function normalizarNombreMedioPdfFin(medioRaw) {
+    const raw = String(medioRaw || 'Efectivo').trim();
+    const low = raw.toLowerCase();
+    if (!low || low.includes('efectivo') || low === 'cash') return 'Efectivo';
+    if (low.includes('corriente') || low.includes('fiado') || low.includes('crédito cliente') || low.includes('credito cliente')) {
+        return 'Cuenta Corriente (Fiado)';
+    }
+    if (low.includes('débito') || low.includes('debito')) return 'Tarjeta Débito';
+    if (low.includes('crédito') || low.includes('credito')) return 'Tarjeta Crédito';
+    if (low.includes('transferencia') || low.includes('cbu') || low.includes('alias') || low.includes('qr') || low.includes('mercado pago') || low.includes('mp')) {
+        return 'Transferencia / QR';
+    }
+    return raw;
+}
+
+function clasificarGrupoConciliacionFin(medioNorm) {
+    if (medioNorm === 'Efectivo') return 'efectivo';
+    if (medioNorm === 'Cuenta Corriente (Fiado)') return 'fiado';
+    return 'bancarizado';
 }
 
 function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
@@ -2257,9 +2298,12 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
 
     const productos = leerArrayLocalFin('cat_alogo_productos_v1');
     const prodMap = new Map(productos.map(p => [String(p.id), p]));
-    const todasVentas = leerArrayLocalFin('cat_alogo_pos_ventas_v1');
+    const todasVentas = typeof obtenerTodasVentasUnificadasFin === 'function'
+        ? obtenerTodasVentasUnificadasFin()
+        : leerArrayLocalFin('cat_alogo_pos_ventas_v1');
     const todosTurnos = leerArrayLocalFin('cat_alogo_pos_turnos_v1');
     const todosClientes = leerArrayLocalFin('cat_alogo_clientes_v1');
+    const todasCxp = leerArrayLocalFin('cat_alogo_cuentas_pagar_v1');
     const todosMovs = obtenerMovimientosFinanzas();
 
     const enRango = (iso) => {
@@ -2267,36 +2311,60 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
         return !isNaN(ts) && ts >= inicioTs && ts <= finTs;
     };
 
-    const ventasRango = todasVentas.filter(v => (turnoObj ? ventaPerteneceATurnoFin(v, turnoObj) : enRango(v.fecha)));
+    const ventasRango = todasVentas.filter(v => (
+        turnoObj
+            ? (ventaPerteneceATurnoFin(v, turnoObj) || (v.canal === 'web' && enRango(v.fecha)))
+            : enRango(v.fecha)
+    ));
     const validas = ventasRango.filter(v => v.estado !== 'anulada');
     const anuladas = ventasRango.filter(v => v.estado === 'anulada');
 
     let ventasBrutas = 0;
     let descuentos = 0;
+    let recargos = 0;
     let anulaciones = anuladas.reduce((a, v) => a + (Number(v.total) || 0), 0);
     let ventasNetas = 0;
     let cmv = 0;
+    let montoCostoExacto = 0;
+    let montoReglaGlobal = 0;
     let ventasEfvo = 0;
 
     const mediosMap = {};
+    const conciliacion = { efectivo: 0, bancarizado: 0, fiado: 0 };
     const prodsMap = {};
     const catMap = {};
     const opexCatMap = {};
+    const operaciones = [];
+
     let opexOperativo = 0;
     let impuestos = 0;
     let retirosEfvo = 0;
     let gastosCajaEfvo = 0;
     let cobranzasEfvo = 0;
 
+    const acumularMedioIngreso = (medioRaw, monto) => {
+        const val = Math.max(0, Number(monto) || 0);
+        if (val <= 0) return;
+        const norm = normalizarNombreMedioPdfFin(medioRaw);
+        mediosMap[norm] = Math.round(((mediosMap[norm] || 0) + val) * 100) / 100;
+        const grp = clasificarGrupoConciliacionFin(norm);
+        conciliacion[grp] = Math.round((conciliacion[grp] + val) * 100) / 100;
+    };
+
     validas.forEach(v => {
         ventasBrutas += Number(v.subtotal) || Number(v.total) || 0;
         descuentos += Number(v.descuentoMonto) || 0;
+        recargos += Number(v.recargoMonto) || 0;
         ventasNetas += Number(v.total) || 0;
 
-        (v.pagos || []).forEach(pg => {
-            const k = pg.medio || 'Efectivo';
-            mediosMap[k] = Math.round(((mediosMap[k] || 0) + (Number(pg.monto) || 0)) * 100) / 100;
-            if (String(k).toLowerCase().includes('efectivo')) ventasEfvo += Number(pg.monto) || 0;
+        const pagosArr = Array.isArray(v.pagos) && v.pagos.length > 0
+            ? v.pagos
+            : [{ medio: 'Efectivo', monto: Number(v.total) || 0 }];
+
+        pagosArr.forEach(pg => {
+            const mon = Number(pg.monto) || 0;
+            acumularMedioIngreso(pg.medio || 'Efectivo', mon);
+            if (normalizarNombreMedioPdfFin(pg.medio) === 'Efectivo') ventasEfvo += mon;
         });
 
         const itemsPdf = Array.isArray(v.items) ? v.items : [];
@@ -2304,6 +2372,7 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
             const totSin = Math.max(0, Number(v.total) || 0);
             if (totSin > 0) {
                 cmv += totSin * (1 - margenRespaldo / 100);
+                montoReglaGlobal += totSin;
                 catMap['General'] = Math.round(((catMap['General'] || 0) + totSin) * 100) / 100;
             }
         } else {
@@ -2314,8 +2383,13 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
                 let cUnit = Number(it.costoUnit) || 0;
                 if (cUnit <= 0 && prodRef && (Number(prodRef.precioCosto) || 0) > 0) cUnit = Number(prodRef.precioCosto);
 
-                const costoIt = cUnit > 0 ? cUnit * cant : sub * (1 - margenRespaldo / 100);
-                cmv += costoIt;
+                if (cUnit > 0) {
+                    cmv += cUnit * cant;
+                    montoCostoExacto += sub;
+                } else {
+                    cmv += sub * (1 - margenRespaldo / 100);
+                    montoReglaGlobal += sub;
+                }
 
                 const cat = (prodRef?.categoria || 'General').trim() || 'General';
                 catMap[cat] = Math.round(((catMap[cat] || 0) + sub) * 100) / 100;
@@ -2328,11 +2402,48 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
                 prodsMap[pk].total = Math.round((prodsMap[pk].total + sub) * 100) / 100;
             });
         }
+
+        const { totalVenta, montoFiado, montoCobrado } = obtenerDesgloseFiadoVentaFin(v);
+        const esWeb = v.canal === 'web';
+        const esApp = !esWeb && (v.canal === 'app' || v.origen === 'app' || String(v.numeroTicket || '').startsWith('APP-'));
+        const origenLabel = esWeb ? 'Venta Cat-Web' : (esApp ? 'Venta App' : 'Venta POS');
+
+        const esMixto = pagosArr.length > 1;
+        const medioLabel = esMixto ? 'Pago Mixto' : normalizarNombreMedioPdfFin(pagosArr[0]?.medio);
+        let concepto = `Ticket ${v.numeroTicket || '—'} • ${v.clienteNombre || 'Consumidor Final'}`;
+        if (esMixto) {
+            const det = pagosArr.map(p => `${normalizarNombreMedioPdfFin(p.medio)}: ${formatearArsFin(p.monto)}`).join(' | ');
+            concepto += ` (${det})`;
+        } else if (montoFiado > 0) {
+            concepto += ` (Total ${formatearArsFin(totalVenta)} • Fiado ${formatearArsFin(montoFiado)})`;
+        }
+
+        operaciones.push({
+            fecha: v.fecha,
+            tipo: 'in',
+            origen: origenLabel,
+            medio: medioLabel,
+            concepto,
+            monto: montoCobrado
+        });
     });
 
     todosMovs.forEach(m => {
-        if (m.tipo !== 'gasto' || !enRango(m.fecha)) return;
+        if (!enRango(m.fecha)) return;
         const monto = Math.max(0, Number(m.monto) || 0);
+        const medioNorm = normalizarNombreMedioPdfFin(m.medio || 'Efectivo');
+        if (m.tipo === 'ingreso') {
+            acumularMedioIngreso(medioNorm, monto);
+            operaciones.push({
+                fecha: m.fecha,
+                tipo: 'in',
+                origen: 'Ingreso Manual',
+                medio: medioNorm,
+                concepto: `${m.categoria || 'Extraordinario'}${m.concepto ? ` — ${m.concepto}` : ''}`,
+                monto
+            });
+            return;
+        }
         const cat = (m.categoria || 'Otros Gastos Operativos').trim();
         const catLow = cat.toLowerCase();
         if (catLow.includes('impuesto') || catLow.includes('tasa') || catLow.includes('monotributo')) {
@@ -2341,7 +2452,15 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
             opexOperativo += monto;
             opexCatMap[cat] = Math.round(((opexCatMap[cat] || 0) + monto) * 100) / 100;
         }
-        if (String(m.medio || '').toLowerCase().includes('efectivo')) gastosCajaEfvo += monto;
+        if (medioNorm === 'Efectivo') gastosCajaEfvo += monto;
+        operaciones.push({
+            fecha: m.fecha,
+            tipo: 'out',
+            origen: 'Gasto OPEX',
+            medio: medioNorm,
+            concepto: `${cat}${m.concepto ? ` — ${m.concepto}` : ''}`,
+            monto
+        });
     });
 
     const turnosEval = turnoObj ? [turnoObj] : todosTurnos;
@@ -2356,16 +2475,54 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
             } else {
                 retirosEfvo += monto;
             }
+            operaciones.push({
+                fecha: r.fecha,
+                tipo: 'out',
+                origen: r.tipo || 'Retiro Caja',
+                medio: 'Efectivo',
+                concepto: `${r.motivo || 'Salida de gaveta'} (Turno #${t.numero})`,
+                monto
+            });
         });
     });
 
     todosClientes.forEach(cli => {
         (cli.movimientos || []).forEach(m => {
-            if (m.tipo === 'credito' && String(m.medio || '').toLowerCase().includes('efectivo') && enRango(m.fecha)) {
-                cobranzasEfvo += Math.max(0, Number(m.monto) || 0);
-            }
+            if (m.tipo !== 'credito' || m.medio === 'Anulación POS' || !enRango(m.fecha)) return;
+            const monto = Math.max(0, Number(m.monto) || 0);
+            const medioNorm = normalizarNombreMedioPdfFin(m.medio || 'Efectivo');
+            acumularMedioIngreso(medioNorm, monto);
+            if (medioNorm === 'Efectivo') cobranzasEfvo += monto;
+            operaciones.push({
+                fecha: m.fecha,
+                tipo: 'in',
+                origen: 'Cobro Cta. Cte.',
+                medio: medioNorm,
+                concepto: `${cli.nombre} — ${m.concepto || 'Abono de deuda'}`,
+                monto
+            });
         });
     });
+
+    todasCxp.forEach(cxp => {
+        (cxp.pagos || []).forEach(pg => {
+            const fPg = pg.fecha || cxp.fecha;
+            if (!enRango(fPg)) return;
+            const monto = Math.max(0, Number(pg.monto) || 0);
+            const medioNorm = normalizarNombreMedioPdfFin(pg.medio || cxp.medioPago || 'Efectivo');
+            if (medioNorm === 'Efectivo') gastosCajaEfvo += monto;
+            operaciones.push({
+                fecha: fPg,
+                tipo: 'out',
+                origen: 'Pago Proveedor',
+                medio: medioNorm,
+                concepto: `${cxp.proveedorNombre} (${cxp.codigoOrden || 'OC'})${pg.nota ? ` — ${pg.nota}` : ''}`,
+                monto
+            });
+        });
+    });
+
+    operaciones.sort((a, b) => (new Date(b.fecha).getTime() || 0) - (new Date(a.fecha).getTime() || 0));
 
     ventasNetas = Math.round(ventasNetas * 100) / 100;
     cmv = Math.round(cmv * 100) / 100;
@@ -2376,15 +2533,23 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
     const opexTotal = Math.round((opexOperativo + impuestos) * 100) / 100;
     const ebitda = Math.round((margenBruto - opexOperativo) * 100) / 100;
     const utilidadNeta = Math.round((ebitda - impuestos) * 100) / 100;
+    const utilidadNetaPct = ventasNetas > 0 ? Math.round((utilidadNeta / ventasNetas) * 1000) / 10 : 0;
+
+    const totalBaseCmv = montoCostoExacto + montoReglaGlobal;
+    const pctCostoExacto = totalBaseCmv > 0 ? Math.round((montoCostoExacto / totalBaseCmv) * 100) : 100;
+    const pctReglaGlobal = totalBaseCmv > 0 ? Math.max(0, 100 - pctCostoExacto) : 0;
 
     return {
         cfg,
         cantOps: validas.length,
         ventasBrutas: Math.round(ventasBrutas * 100) / 100,
         descuentos: Math.round(descuentos * 100) / 100,
+        recargos: Math.round(recargos * 100) / 100,
         anulaciones: Math.round(anulaciones * 100) / 100,
         ventasNetas,
         cmv,
+        pctCostoExacto,
+        pctReglaGlobal,
         margenBruto,
         margenPct,
         opexOperativo,
@@ -2392,13 +2557,16 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
         opexTotal,
         ebitda,
         utilidadNeta,
+        utilidadNetaPct,
         ventasEfvo: Math.round(ventasEfvo * 100) / 100,
         cobranzasEfvo: Math.round(cobranzasEfvo * 100) / 100,
         gastosCajaEfvo: Math.round(gastosCajaEfvo * 100) / 100,
         retirosEfvo: Math.round(retirosEfvo * 100) / 100,
         mediosMap,
+        conciliacion,
         opexCatMap,
         catMap,
+        operaciones,
         topProductos: Object.values(prodsMap).sort((a, b) => b.total - a.total).slice(0, 5)
     };
 }
@@ -2414,11 +2582,11 @@ function dibujarHeaderPdfFin(doc, titulo, subtitulo) {
 
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(13.5);
+    doc.setFontSize(13);
     doc.text(titulo, 14, 11.5);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8.3);
     doc.setTextColor(203, 213, 225);
     doc.text(`${comercio.toUpperCase()}  •  ${subtitulo}`, 14, 19.5);
     doc.text(`Emitido: ${emitido}`, 196, 19.5, { align: 'right' });
@@ -2431,16 +2599,16 @@ function agregarPiesPaginaPdfFin(doc) {
         doc.setDrawColor(226, 232, 240);
         doc.line(14, 286, 196, 286);
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.5);
+        doc.setFontSize(7.4);
         doc.setTextColor(100, 116, 139);
-        doc.text('Cat-Alogo ERP • Sistema de Reporteo Financiero Local-First', 14, 291);
+        doc.text('Cat-Alogo ERP • Reporte Financiero Estándar Unificado (PC / App)', 14, 291);
         doc.text(`Página ${i} de ${totalPags}`, 196, 291, { align: 'right' });
     }
 }
 
 function dibujarKpiStripPdfFin(doc, y, items) {
     const n = items.length;
-    const gap = 3;
+    const gap = 2.8;
     const w = (182 - gap * (n - 1)) / n;
 
     items.forEach((it, idx) => {
@@ -2450,102 +2618,170 @@ function dibujarKpiStripPdfFin(doc, y, items) {
         doc.roundedRect(x, y, w, 19, 2, 2, 'FD');
 
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(6.5);
+        doc.setFontSize(n >= 5 ? 6 : 6.5);
         doc.setTextColor(100, 116, 139);
-        doc.text(it.label.toUpperCase(), x + 3, y + 5.5);
+        doc.text(it.label.toUpperCase(), x + 2.8, y + 5.5);
 
-        doc.setFontSize(10.5);
+        doc.setFontSize(n >= 5 ? 9.4 : 10.4);
         const rgb = it.color || [15, 23, 42];
         doc.setTextColor(rgb[0], rgb[1], rgb[2]);
-        doc.text(it.val, x + 3, y + 12.2);
+        doc.text(it.val, x + 2.8, y + 12.2);
 
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(6.8);
+        doc.setFontSize(6.5);
         doc.setTextColor(71, 85, 105);
-        doc.text(String(it.sub || '').slice(0, 26), x + 3, y + 16.8);
+        doc.text(String(it.sub || '').slice(0, n >= 5 ? 21 : 28), x + 2.8, y + 16.8);
     });
 
-    return y + 24;
+    return y + 23.5;
 }
 
-function generarPdfReporteDiarioHibrido() {
-    const jsPDFCtor = window.jspdf?.jsPDF;
-    if (!jsPDFCtor) { alert('No se cargó jsPDF.'); return; }
+function dibujarNotaCalidadCmvPdf(doc, y, pctExacto, pctGlobal, margenGlobal) {
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(6.9);
+    doc.setTextColor(71, 85, 105);
+    doc.text(
+        `*Calidad del CMV: ${pctExacto}% calculado con costo exacto por SKU / ${pctGlobal}% estimado con margen global de respaldo (${margenGlobal}%).`,
+        14,
+        y
+    );
+    return y + 5;
+}
 
-    const m = calcularMetricasFinanzasPeriodo();
-    const r = calcularResumenRangoPdfFin(m.rango.inicioTs, m.rango.finTs, m.rango.turno);
-    const doc = new jsPDFCtor({ orientation: 'p', unit: 'mm', format: 'a4' });
+function dibujarBloqueConciliacionContadorPdf(doc, y, conciliacion, mediosMap, titulo = 'CONCILIACIÓN DE FONDOS PARA CONTADOR (EFECTIVO VS. BANCARIZADO)') {
+    if (y > 235) { doc.addPage(); y = 18; }
 
-    dibujarHeaderPdfFin(doc, 'REPORTE FINANCIERO DIARIO / TURNO (MODELO HÍBRIDO)', m.rango.etiqueta);
+    const efvo = conciliacion?.efectivo || 0;
+    const banc = conciliacion?.bancarizado || 0;
+    const fiado = conciliacion?.fiado || 0;
+    const total = efvo + banc + fiado;
+    const pct = (v) => (total > 0 ? `${((v / total) * 100).toFixed(1)}%` : '0.0%');
 
-    const turno = m.rango.turno;
-    const fondoIni = turno ? (Number(turno.fondoInicial) || 0) : 0;
+    doc.setFillColor(15, 23, 42);
+    doc.rect(14, y, 182, 6.8, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.4);
+    doc.setTextColor(255, 255, 255);
+    doc.text(titulo, 16.5, y + 4.6);
+    doc.text('MONTO (ARS)', 160, y + 4.6, { align: 'right' });
+    doc.text('% PART.', 193, y + 4.6, { align: 'right' });
+    y += 11;
+
+    const filas = [
+        { k: 'Efectivo Físico (Caja / Gaveta)', v: formatearArsFin(efvo), p: pct(efvo), bold: true },
+        { k: 'Bancarizado / Digital (Transferencias, QR, Mercado Pago y Tarjetas)', v: formatearArsFin(banc), p: pct(banc), bold: true },
+        { k: 'Cuenta Corriente / Ventas a Crédito (Fiado)', v: formatearArsFin(fiado), p: pct(fiado), bold: false }
+    ];
+
+    filas.forEach((f, idx) => {
+        if (idx % 2 === 1) {
+            doc.setFillColor(248, 250, 252);
+            doc.rect(14, y - 4, 182, 6.2, 'F');
+        }
+        doc.setFont('helvetica', f.bold ? 'bold' : 'normal');
+        doc.setFontSize(7.8);
+        doc.setTextColor(15, 23, 42);
+        doc.text(f.k, 16.5, y);
+        doc.text(f.v, 160, y, { align: 'right' });
+        doc.text(f.p, 193, y, { align: 'right' });
+        y += 6.2;
+    });
+
+    const detalleMedios = Object.entries(mediosMap || {}).sort((a, b) => b[1] - a[1]);
+    if (detalleMedios.length > 0) {
+        const lineaDet = detalleMedios.map(([k, v]) => `${k}: ${formatearArsFin(v)}`).join('  •  ');
+        const lineasWrap = doc.splitTextToSize(`Detalle por medio: ${lineaDet}`, 178);
+        doc.setFont('helvetica', 'italic');
+        doc.setFontSize(6.9);
+        doc.setTextColor(100, 116, 139);
+        doc.text(lineasWrap, 16.5, y + 0.5);
+        y += lineasWrap.length * 3.5 + 2.5;
+    }
+
+    return y + 2;
+}
+
+function dibujarPaginaDiarioOHibridoPdf(doc, inicioTs, finTs, etiqueta, turnoObj = null) {
+    const r = calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj);
+    dibujarHeaderPdfFin(
+        doc,
+        turnoObj ? 'REPORTE FINANCIERO DIARIO / TURNO (MODELO HÍBRIDO)' : 'REPORTE FINANCIERO POR PERÍODO (MODELO HÍBRIDO)',
+        etiqueta
+    );
+
+    const fondoIni = turnoObj ? (Number(turnoObj.fondoInicial) || 0) : 0;
     const efvoEsp = Math.round((fondoIni + r.ventasEfvo + r.cobranzasEfvo - r.gastosCajaEfvo - r.retirosEfvo) * 100) / 100;
-    const ultArq = turno?.arqueoFinal || turno?.ultimoArqueo || null;
+    const ultArq = turnoObj?.arqueoFinal || turnoObj?.ultimoArqueo || null;
     const diffArq = ultArq ? Number(ultArq.diferencia) || 0 : 0;
 
-    let y = 33;
+    let y = 32;
     y = dibujarKpiStripPdfFin(doc, y, [
-        { label: 'PERÍODO / TURNO', val: turno ? `Turno #${turno.numero}` : new Date().toLocaleDateString('es-AR'), sub: turno ? turno.operador : m.rango.etiqueta },
-        { label: 'VENTAS NETAS', val: formatearArsFin(r.ventasNetas), sub: `${r.cantOps} Operaciones` },
-        { label: 'MARGEN BRUTO ($)', val: formatearArsFin(r.margenBruto), sub: `Margen: ${r.margenPct.toFixed(1)}%`, color: [4, 120, 87] },
-        { label: 'EFECTIVO EN CAJA', val: formatearArsFin(efvoEsp), sub: ultArq ? `Dif. Arqueo: ${formatearArsFin(diffArq)}` : 'Teórico en gaveta', color: diffArq < 0 ? [185, 28, 28] : [4, 120, 87] }
+        { label: 'VENTAS NETAS', val: formatearArsFin(r.ventasNetas), sub: `${r.cantOps} operaciones` },
+        { label: 'MARGEN BRUTO', val: formatearArsFin(r.margenBruto), sub: `Margen: ${r.margenPct.toFixed(1)}%`, color: [4, 120, 87] },
+        { label: 'GASTOS OPEX', val: formatearArsFin(r.opexTotal), sub: 'Operativos + Imp.', color: [185, 28, 28] },
+        { label: 'GANANCIA NETA', val: formatearArsFin(r.utilidadNeta), sub: `${r.utilidadNetaPct.toFixed(1)}% neto`, color: r.utilidadNeta >= 0 ? [4, 120, 87] : [185, 28, 28] },
+        { label: 'EFECTIVO CAJA', val: formatearArsFin(efvoEsp), sub: ultArq ? `Dif. Arqueo: ${formatearArsFin(diffArq)}` : 'Teórico gaveta', color: diffArq < 0 ? [185, 28, 28] : [30, 64, 175] }
     ]);
 
     const dibujarTablaMini = (x, yStart, ancho, titulo, filas) => {
         doc.setFillColor(15, 23, 42);
-        doc.rect(x, yStart, ancho, 6.5, 'F');
+        doc.rect(x, yStart, ancho, 6.4, 'F');
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.5);
+        doc.setFontSize(7.3);
         doc.setTextColor(255, 255, 255);
-        doc.text(titulo, x + 2.5, yStart + 4.5);
+        doc.text(titulo, x + 2.5, yStart + 4.4);
 
-        let cy = yStart + 10.5;
+        let cy = yStart + 10.2;
         filas.forEach((f, i) => {
-            if (f.hl) {
+            if (f.final) {
+                doc.setFillColor(f.loss ? 185 : 4, f.loss ? 28 : 120, f.loss ? 28 : 87);
+                doc.rect(x, cy - 3.8, ancho, 6, 'F');
+                doc.setTextColor(255, 255, 255);
+            } else if (f.hl) {
                 doc.setFillColor(236, 253, 245);
-                doc.rect(x, cy - 3.8, ancho, 5.8, 'F');
-            } else if (i % 2 === 1) {
-                doc.setFillColor(248, 250, 252);
-                doc.rect(x, cy - 3.8, ancho, 5.8, 'F');
+                doc.rect(x, cy - 3.8, ancho, 5.7, 'F');
+                doc.setTextColor(6, 95, 70);
+            } else {
+                if (i % 2 === 1) {
+                    doc.setFillColor(248, 250, 252);
+                    doc.rect(x, cy - 3.8, ancho, 5.7, 'F');
+                }
+                doc.setTextColor(f.red ? 185 : 30, f.red ? 28 : 41, f.red ? 28 : 59);
             }
             doc.setFont('helvetica', f.bold ? 'bold' : 'normal');
-            doc.setFontSize(7.6);
-            doc.setTextColor(f.hl ? 6 : 30, f.hl ? 95 : 41, f.hl ? 70 : 59);
-            doc.text(f.k, x + 2.5, cy);
-            doc.text(f.v, x + ancho - 2.5, cy, { align: 'right' });
-            cy += 5.8;
+            doc.setFontSize(7.4);
+            const kTxt = doc.splitTextToSize(String(f.k || ''), ancho - 27)[0] || '';
+            doc.text(kTxt, x + 2.5, cy);
+            doc.text(String(f.v || ''), x + ancho - 2.5, cy, { align: 'right' });
+            cy += f.final ? 6.2 : 5.6;
         });
         return cy;
     };
 
     const yA = dibujarTablaMini(14, y, 89, 'A. RESULTADO ECONÓMICO (DEVENGADO)', [
         { k: 'Ventas Brutas Totales', v: formatearArsFin(r.ventasBrutas) },
-        { k: '(-) Descuentos Aplicados', v: `-${formatearArsFin(r.descuentos)}` },
-        { k: '(-) Anulaciones / Devoluciones', v: `-${formatearArsFin(r.anulaciones)}` },
+        { k: '(-) Descuentos Aplicados', v: `-${formatearArsFin(r.descuentos)}`, red: r.descuentos > 0 },
+        { k: '(-) Anulaciones / Devoluciones', v: `-${formatearArsFin(r.anulaciones)}`, red: r.anulaciones > 0 },
         { k: '(=) Ventas Netas', v: formatearArsFin(r.ventasNetas), bold: true },
-        { k: '(-) Costo Mercadería (CMV)*', v: `-${formatearArsFin(r.cmv)}` },
-        { k: '(=) MARGEN BRUTO ($)', v: formatearArsFin(r.margenBruto), bold: true, hl: true },
-        { k: 'MARGEN BRUTO (%)', v: `${r.margenPct.toFixed(1)}%`, bold: true }
+        { k: '(-) Costo Mercadería (CMV)*', v: `-${formatearArsFin(r.cmv)}`, red: true },
+        { k: `(=) MARGEN BRUTO (${r.margenPct.toFixed(1)}%)`, v: formatearArsFin(r.margenBruto), bold: true, hl: true },
+        { k: '(-) Gastos OPEX e Impuestos', v: `-${formatearArsFin(r.opexTotal)}`, red: r.opexTotal > 0 },
+        { k: `(=) GANANCIA NETA (${r.utilidadNetaPct.toFixed(1)}%)`, v: formatearArsFin(r.utilidadNeta), bold: true, final: true, loss: r.utilidadNeta < 0 }
     ]);
 
-    const filasCaja = [
+    const yB = dibujarTablaMini(107, y, 89, 'B. CONTROL DE CAJA Y FONDOS (EFECTIVO)', [
         { k: 'Fondo Inicial / Apertura', v: formatearArsFin(fondoIni) },
         { k: '(+) Cobros Efectivo POS', v: `+${formatearArsFin(r.ventasEfvo)}` },
         { k: '(+) Abonos Efectivo Clientes', v: `+${formatearArsFin(r.cobranzasEfvo)}` },
-        { k: '(-) Gastos Operativos Efectivo', v: `-${formatearArsFin(r.gastosCajaEfvo)}` },
-        { k: '(-) Retiros de Custodia', v: `-${formatearArsFin(r.retirosEfvo)}` },
+        { k: '(-) Gastos / Pagos en Efectivo', v: `-${formatearArsFin(r.gastosCajaEfvo)}`, red: r.gastosCajaEfvo > 0 },
+        { k: '(-) Retiros de Custodia', v: `-${formatearArsFin(r.retirosEfvo)}`, red: r.retirosEfvo > 0 },
         { k: '(=) Efectivo Esperado Caja', v: formatearArsFin(efvoEsp), bold: true, hl: true },
-        { k: ultArq ? 'Efectivo Real (Arqueo)' : 'Arqueo Físico', v: ultArq ? formatearArsFin(ultArq.totalDeclarado) : 'Sin declarar' }
-    ];
-    const yB = dibujarTablaMini(107, y, 89, 'B. CONTROL DE CAJA Y FONDOS (EFECTIVO)', filasCaja);
+        { k: ultArq ? 'Efectivo Real (Arqueo)' : 'Arqueo Físico', v: ultArq ? formatearArsFin(ultArq.totalDeclarado) : 'Sin declarar', bold: true },
+        { k: 'Diferencia de Arqueo', v: ultArq ? `${diffArq >= 0 ? '+' : '-'}${formatearArsFin(Math.abs(diffArq))}` : '—', bold: true, red: diffArq < 0 }
+    ]);
 
     y = Math.max(yA, yB) + 2;
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(6.8);
-    doc.setTextColor(100, 116, 139);
-    doc.text(`*CMV calculado con costo exacto por SKU o regla Fricción Cero (${r.cfg.margenGlobal}% margen global) en ítems sin costo.`, 14, y);
-    y += 6;
+    y = dibujarNotaCalidadCmvPdf(doc, y, r.pctCostoExacto, r.pctReglaGlobal, r.cfg.margenGlobal);
 
     const mediosArr = Object.entries(r.mediosMap).sort((a, b) => b[1] - a[1]);
     const totalMed = mediosArr.reduce((a, x) => a + x[1], 0);
@@ -2555,77 +2791,79 @@ function generarPdfReporteDiarioHibrido() {
     const yC = dibujarTablaMini(14, y, 89, 'DESGLOSE POR MEDIO DE PAGO', filasMed);
 
     const filasTop = r.topProductos.length > 0
-        ? r.topProductos.map(p => ({ k: `${p.nombre.slice(0, 24)} (${p.cant} ${p.unidad})`, v: formatearArsFin(p.total) }))
+        ? r.topProductos.map(p => ({ k: `${p.nombre} (${p.cant} ${p.unidad})`, v: formatearArsFin(p.total) }))
         : [{ k: 'Sin productos vendidos', v: '$0' }];
     const yD = dibujarTablaMini(107, y, 89, 'TOP 5 PRODUCTOS VENDIDOS', filasTop);
 
-    y = Math.max(yC, yD) + 6;
+    y = Math.max(yC, yD) + 5;
 
     const dibujarHeaderMovs = (yy) => {
         doc.setFillColor(15, 23, 42);
-        doc.rect(14, yy, 182, 6.5, 'F');
+        doc.rect(14, yy, 182, 6.4, 'F');
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.4);
+        doc.setFontSize(7.3);
         doc.setTextColor(255, 255, 255);
-        doc.text('MOVIMIENTOS DETALLADOS DEL PERÍODO (AUDITORÍA CRONOLÓGICA)', 16.5, yy + 4.4);
+        doc.text('C. MOVIMIENTOS DETALLADOS DEL PERÍODO (AUDITORÍA CRONOLÓGICA)', 16.5, yy + 4.3);
 
-        yy += 10.5;
+        yy += 10;
         doc.setFillColor(241, 245, 249);
-        doc.rect(14, yy - 4, 182, 6, 'F');
+        doc.rect(14, yy - 3.8, 182, 5.8, 'F');
         doc.setTextColor(51, 65, 85);
-        doc.setFontSize(7);
-        doc.text('FECHA / HORA', 16, yy);
-        doc.text('TIPO', 45, yy);
-        doc.text('MEDIO', 74, yy);
-        doc.text('DETALLE / CONCEPTO', 102, yy);
-        doc.text('MONTO', 194, yy, { align: 'right' });
-        return yy + 5.5;
+        doc.setFontSize(6.9);
+        doc.text('FECHA / HORA', 15.5, yy);
+        doc.text('ORIGEN', 41, yy);
+        doc.text('MEDIO', 66, yy);
+        doc.text('DETALLE / CONCEPTO / DESGLOSE MIXTO', 95, yy);
+        doc.text('MONTO', 194.5, yy, { align: 'right' });
+        return yy + 5.2;
     };
 
     if (y > 245) { doc.addPage(); y = 18; }
     y = dibujarHeaderMovs(y);
 
-    const ops = m.operacionesAuditadas || [];
+    const ops = r.operaciones || [];
     if (ops.length === 0) {
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
+        doc.setFontSize(7.8);
         doc.setTextColor(100, 116, 139);
         doc.text('No se registraron movimientos en este período.', 16, y);
     } else {
         ops.forEach((op, idx) => {
-            if (y > 276) {
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(7);
+            const medioLines = doc.splitTextToSize(String(op.medio || ''), 27);
+            const conceptoLines = doc.splitTextToSize(String(op.concepto || ''), 76);
+            const maxLines = Math.max(1, medioLines.length, conceptoLines.length);
+            const rowH = Math.max(5.4, maxLines * 3.4 + 2);
+
+            if (y + rowH > 280) {
                 doc.addPage();
                 y = dibujarHeaderMovs(16);
             }
             if (idx % 2 === 1) {
                 doc.setFillColor(248, 250, 252);
-                doc.rect(14, y - 3.6, 182, 5.4, 'F');
+                doc.rect(14, y - 3.5, 182, rowH, 'F');
             }
+
             const fTxt = new Date(op.fecha).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
             const esIn = op.tipo === 'in';
             doc.setFont('helvetica', 'normal');
-            doc.setFontSize(7.2);
+            doc.setFontSize(7);
             doc.setTextColor(30, 41, 59);
-            doc.text(fTxt, 16, y);
-            doc.text(String(op.origen || '').slice(0, 15), 45, y);
-            doc.text(String(op.medio || '').slice(0, 14), 74, y);
-            doc.text(String(op.concepto || '').slice(0, 38), 102, y);
+            doc.text(fTxt, 15.5, y);
+            doc.text(String(op.origen || '').slice(0, 16), 41, y);
+            doc.text(medioLines, 66, y);
+            doc.text(conceptoLines, 95, y);
 
             doc.setFont('helvetica', 'bold');
             doc.setTextColor(esIn ? 4 : 185, esIn ? 120 : 28, esIn ? 87 : 28);
-            doc.text(`${esIn ? '+' : '-'}${formatearArsFin(op.monto)}`, 194, y, { align: 'right' });
-            y += 5.4;
+            doc.text(`${esIn ? '+' : '-'}${formatearArsFin(op.monto)}`, 194.5, y, { align: 'right' });
+            y += rowH;
         });
     }
-
-    agregarPiesPaginaPdfFin(doc);
-    doc.save(`reporte-hibrido-diario-${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
-function generarPdfReporteSemanal() {
-    const jsPDFCtor = window.jspdf?.jsPDF;
-    if (!jsPDFCtor) { alert('No se cargó jsPDF.'); return; }
-
+function dibujarPaginaSemanalPdf(doc) {
     const ahora = new Date();
     const diaSem = ahora.getDay() === 0 ? 6 : ahora.getDay() - 1;
     const lunes = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() - diaSem, 0, 0, 0);
@@ -2639,11 +2877,7 @@ function generarPdfReporteSemanal() {
         const dIni = new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() + i, 0, 0, 0).getTime();
         const dFin = new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() + i, 23, 59, 59, 999).getTime();
         const r = calcularResumenRangoPdfFin(dIni, dFin, null);
-        filasDias.push({
-            dia: diasNombres[i],
-            fecha: new Date(dIni).toLocaleDateString('es-AR'),
-            ...r
-        });
+        filasDias.push({ dia: diasNombres[i], fecha: new Date(dIni).toLocaleDateString('es-AR'), ...r });
         totVentas += r.ventasNetas;
         totCmv += r.cmv;
         totMargen += r.margenBruto;
@@ -2651,17 +2885,17 @@ function generarPdfReporteSemanal() {
         totNeto += r.utilidadNeta;
     }
 
+    const rSemana = calcularResumenRangoPdfFin(lunes.getTime(), domingo.getTime(), null);
     const margenTotPct = totVentas > 0 ? ((totMargen / totVentas) * 100).toFixed(1) : '0.0';
     const netoTotPct = totVentas > 0 ? ((totNeto / totVentas) * 100).toFixed(1) : '0.0';
 
-    const doc = new jsPDFCtor({ orientation: 'p', unit: 'mm', format: 'a4' });
     dibujarHeaderPdfFin(
         doc,
         'RESUMEN FINANCIERO SEMANAL (CONSOLIDADO DE GESTIÓN)',
         `Del ${lunes.toLocaleDateString('es-AR')} al ${domingo.toLocaleDateString('es-AR')}`
     );
 
-    let y = 33;
+    let y = 32;
     y = dibujarKpiStripPdfFin(doc, y, [
         { label: 'VENTAS SEMANALES', val: formatearArsFin(totVentas), sub: 'Consolidado 7 días' },
         { label: 'CMV SEMANAL', val: formatearArsFin(totCmv), sub: 'Costo Mercadería' },
@@ -2670,7 +2904,7 @@ function generarPdfReporteSemanal() {
         { label: 'RESULTADO NETO', val: formatearArsFin(totNeto), sub: `Utilidad: ${netoTotPct}%`, color: totNeto >= 0 ? [4, 120, 87] : [185, 28, 28] }
     ]);
 
-    y += 4;
+    y += 3;
     doc.setFillColor(15, 23, 42);
     doc.rect(14, y, 182, 7, 'F');
     doc.setFont('helvetica', 'bold');
@@ -2723,33 +2957,27 @@ function generarPdfReporteSemanal() {
     doc.text(formatearArsFin(totOpex), 171, y + 0.5, { align: 'right' });
     doc.text(formatearArsFin(totNeto), 194, y + 0.5, { align: 'right' });
 
-    agregarPiesPaginaPdfFin(doc);
-    doc.save(`resumen-semanal-${lunes.toISOString().slice(0, 10)}.pdf`);
+    y += 10;
+    y = dibujarNotaCalidadCmvPdf(doc, y, rSemana.pctCostoExacto, rSemana.pctReglaGlobal, rSemana.cfg.margenGlobal);
+    dibujarBloqueConciliacionContadorPdf(doc, y + 2, rSemana.conciliacion, rSemana.mediosMap, 'CONCILIACIÓN SEMANAL POR MEDIO DE PAGO');
+
+    return lunes;
 }
 
-function generarPdfReporteMensualPnl() {
-    const jsPDFCtor = window.jspdf?.jsPDF;
-    if (!jsPDFCtor) { alert('No se cargó jsPDF.'); return; }
-
-    const mesVal = document.getElementById('fin-pdf-mes-sel')?.value;
-    const ahora = new Date();
-    const [anioNum, mesNum] = mesVal ? mesVal.split('-').map(Number) : [ahora.getFullYear(), ahora.getMonth() + 1];
-
+function dibujarPaginaMensualPdf(doc, anioNum, mesNum) {
     const dIni = new Date(anioNum, mesNum - 1, 1, 0, 0, 0);
     const dFin = new Date(anioNum, mesNum, 0, 23, 59, 59, 999);
     const nomMes = dIni.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' });
     const nomMesCap = nomMes.charAt(0).toUpperCase() + nomMes.slice(1);
 
     const r = calcularResumenRangoPdfFin(dIni.getTime(), dFin.getTime(), null);
-    const doc = new jsPDFCtor({ orientation: 'p', unit: 'mm', format: 'a4' });
-
     dibujarHeaderPdfFin(doc, 'RESUMEN FINANCIERO MENSUAL (ESTADO DE RESULTADOS - P&L)', `Período: ${nomMesCap}`);
 
     const pctV = (v) => (r.ventasNetas > 0 ? `${((Math.abs(v) / r.ventasNetas) * 100).toFixed(1)}%` : '0.0%');
     const puntoEq = (r.margenPct > 0 && r.opexTotal > 0) ? Math.round(r.opexTotal / (r.margenPct / 100)) : 0;
     const ticketProm = r.cantOps > 0 ? Math.round(r.ventasNetas / r.cantOps) : 0;
 
-    let y = 33;
+    let y = 32;
     y = dibujarKpiStripPdfFin(doc, y, [
         { label: 'VENTAS NETAS MES', val: formatearArsFin(r.ventasNetas), sub: `${r.cantOps} tickets emitidos` },
         { label: 'UTILIDAD BRUTA', val: formatearArsFin(r.margenBruto), sub: `Margen: ${r.margenPct.toFixed(1)}%`, color: [4, 120, 87] },
@@ -2757,19 +2985,19 @@ function generarPdfReporteMensualPnl() {
         { label: 'UTILIDAD NETA FINAL', val: formatearArsFin(r.utilidadNeta), sub: `${pctV(r.utilidadNeta)} neto`, color: r.utilidadNeta >= 0 ? [4, 120, 87] : [185, 28, 28] }
     ]);
 
-    y += 3;
+    y += 2;
     doc.setFillColor(15, 23, 42);
-    doc.rect(14, y, 182, 7, 'F');
+    doc.rect(14, y, 182, 6.8, 'F');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.6);
+    doc.setFontSize(7.5);
     doc.setTextColor(255, 255, 255);
-    doc.text('ESTRUCTURA P&L (ESTADO DE RESULTADOS)', 16.5, y + 4.8);
-    doc.text('MONTO (ARS)', 160, y + 4.8, { align: 'right' });
-    doc.text('% VENTAS', 193, y + 4.8, { align: 'right' });
+    doc.text('ESTRUCTURA P&L (ESTADO DE RESULTADOS)', 16.5, y + 4.7);
+    doc.text('MONTO (ARS)', 160, y + 4.7, { align: 'right' });
+    doc.text('% VENTAS', 193, y + 4.7, { align: 'right' });
 
     const filasPnl = [
         { k: 'Ingresos Operativos (Ventas Netas)', v: formatearArsFin(r.ventasNetas), p: '100.0%', bold: true },
-        { k: '(-) Costo de Mercadería Vendida (CMV)', v: `-${formatearArsFin(r.cmv)}`, p: pctV(r.cmv), red: true },
+        { k: '(-) Costo de Mercadería Vendida (CMV)*', v: `-${formatearArsFin(r.cmv)}`, p: pctV(r.cmv), red: true },
         { k: '(=) UTILIDAD BRUTA', v: formatearArsFin(r.margenBruto), p: `${r.margenPct.toFixed(1)}%`, bold: true, hl: true }
     ];
 
@@ -2788,90 +3016,87 @@ function generarPdfReporteMensualPnl() {
         { k: '(=) UTILIDAD NETA DEL MES', v: formatearArsFin(r.utilidadNeta), p: pctV(r.utilidadNeta), bold: true, final: true }
     );
 
-    y += 12;
+    y += 11.2;
     filasPnl.forEach((f, idx) => {
+        if (y > 272) { doc.addPage(); y = 18; }
         if (f.final) {
             doc.setFillColor(r.utilidadNeta >= 0 ? 4 : 185, r.utilidadNeta >= 0 ? 120 : 28, r.utilidadNeta >= 0 ? 87 : 28);
-            doc.rect(14, y - 4.4, 182, 7.6, 'F');
+            doc.rect(14, y - 4.2, 182, 7.4, 'F');
             doc.setTextColor(255, 255, 255);
         } else if (f.hl) {
             doc.setFillColor(236, 253, 245);
-            doc.rect(14, y - 4.4, 182, 7.2, 'F');
+            doc.rect(14, y - 4.2, 182, 6.8, 'F');
             doc.setTextColor(6, 95, 70);
         } else if (f.sub) {
             doc.setFillColor(241, 245, 249);
-            doc.rect(14, y - 4.4, 182, 7.2, 'F');
+            doc.rect(14, y - 4.2, 182, 6.8, 'F');
             doc.setTextColor(15, 23, 42);
         } else {
-            if (idx % 2 === 1) { doc.setFillColor(248, 250, 252); doc.rect(14, y - 4.4, 182, 6.8, 'F'); }
+            if (idx % 2 === 1) { doc.setFillColor(248, 250, 252); doc.rect(14, y - 4.2, 182, 6.4, 'F'); }
             doc.setTextColor(f.red ? 185 : 30, f.red ? 28 : 41, f.red ? 28 : 59);
         }
 
         doc.setFont('helvetica', f.bold ? 'bold' : 'normal');
-        doc.setFontSize(f.final ? 9 : 8.2);
+        doc.setFontSize(f.final ? 8.8 : 8);
         doc.text(f.k, 16.5, y);
         doc.text(f.v, 160, y, { align: 'right' });
         doc.text(f.p, 193, y, { align: 'right' });
-        y += f.final ? 9 : 7;
+        y += f.final ? 8.5 : 6.6;
     });
 
-    y += 4;
-    if (y > 225) { doc.addPage(); y = 18; }
+    y = dibujarNotaCalidadCmvPdf(doc, y + 1, r.pctCostoExacto, r.pctReglaGlobal, r.cfg.margenGlobal);
+    y = dibujarBloqueConciliacionContadorPdf(doc, y + 1, r.conciliacion, r.mediosMap, 'CONCILIACIÓN MENSUAL PARA CONTADOR (EFECTIVO VS. BANCARIZADO)');
+
+    if (y > 228) { doc.addPage(); y = 18; }
     doc.setFillColor(15, 23, 42);
-    doc.rect(14, y, 182, 6.8, 'F');
+    doc.rect(14, y, 182, 6.6, 'F');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
+    doc.setFontSize(7.4);
     doc.setTextColor(255, 255, 255);
-    doc.text('VENTAS POR CATEGORÍA DE PRODUCTO', 16.5, y + 4.6);
-    doc.text('VENTA (ARS)', 160, y + 4.6, { align: 'right' });
-    doc.text('% PART.', 193, y + 4.6, { align: 'right' });
-    y += 11.5;
+    doc.text('VENTAS POR CATEGORÍA DE PRODUCTO', 16.5, y + 4.5);
+    doc.text('VENTA (ARS)', 160, y + 4.5, { align: 'right' });
+    doc.text('% PART.', 193, y + 4.5, { align: 'right' });
+    y += 10.8;
 
     const catsArr = Object.entries(r.catMap).sort((a, b) => b[1] - a[1]);
     if (catsArr.length === 0) {
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
+        doc.setFontSize(7.8);
         doc.setTextColor(100, 116, 139);
         doc.text('Sin ventas registradas en este mes.', 16.5, y);
-        y += 8;
+        y += 7;
     } else {
-        catsArr.forEach(([cat, mon], idx) => {
-            if (idx % 2 === 1) { doc.setFillColor(248, 250, 252); doc.rect(14, y - 4, 182, 6.4, 'F'); }
+        catsArr.slice(0, 8).forEach(([cat, mon], idx) => {
+            if (y > 265) { doc.addPage(); y = 18; }
+            if (idx % 2 === 1) { doc.setFillColor(248, 250, 252); doc.rect(14, y - 3.8, 182, 6, 'F'); }
             doc.setFont('helvetica', 'normal');
-            doc.setFontSize(8);
+            doc.setFontSize(7.8);
             doc.setTextColor(15, 23, 42);
             doc.text(cat, 16.5, y);
             doc.text(formatearArsFin(mon), 160, y, { align: 'right' });
             doc.text(pctV(mon), 193, y, { align: 'right' });
-            y += 6.4;
+            y += 6;
         });
     }
 
-    y += 5;
+    y += 3;
+    if (y > 252) { doc.addPage(); y = 18; }
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(203, 213, 225);
-    doc.roundedRect(14, y, 182, 23, 2, 2, 'FD');
+    doc.roundedRect(14, y, 182, 21, 2, 2, 'FD');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.2);
-    doc.setTextColor(15, 23, 42);
-    doc.text('INDICADORES CLAVE DE SALUD FINANCIERA', 18, y + 6);
-    doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
+    doc.setTextColor(15, 23, 42);
+    doc.text('INDICADORES CLAVE DE SALUD FINANCIERA', 18, y + 5.8);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.8);
     doc.setTextColor(51, 65, 85);
-    doc.text(`• Punto de Equilibrio (Break-Even) del Mes: ${puntoEq > 0 ? formatearArsFin(puntoEq) : 'Sin gastos fijos cargados'}`, 18, y + 12.2);
-    doc.text(`• Ticket Promedio Mensual: ${formatearArsFin(ticketProm)}   |   Equivalencia Utilidad Neta: ${formatearUsdFin(r.utilidadNeta, r.cfg.dolarHoy)}`, 18, y + 18.2);
-
-    agregarPiesPaginaPdfFin(doc);
-    doc.save(`estado-resultados-pnl-${anioNum}-${String(mesNum).padStart(2, '0')}.pdf`);
+    doc.text(`• Punto de Equilibrio (Break-Even): ${puntoEq > 0 ? formatearArsFin(puntoEq) : 'Sin gastos fijos cargados'}`, 18, y + 11.8);
+    doc.text(`• Ticket Promedio: ${formatearArsFin(ticketProm)}   |   Equivalencia Utilidad Neta: ${formatearUsdFin(r.utilidadNeta, r.cfg.dolarHoy)}`, 18, y + 17.5);
 }
 
-function generarPdfReporteAnual() {
-    const jsPDFCtor = window.jspdf?.jsPDF;
-    if (!jsPDFCtor) { alert('No se cargó jsPDF.'); return; }
-
-    const anio = parseInt(document.getElementById('fin-pdf-anio-sel')?.value, 10) || new Date().getFullYear();
+function dibujarPaginaAnualPdf(doc, anio) {
     const mesesNom = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-
     const filasMes = [];
     let totVentas = 0, totCmv = 0, totMargen = 0, totOpex = 0, totNeto = 0;
     let prevVentas = 0;
@@ -2895,42 +3120,46 @@ function generarPdfReporteAnual() {
         totNeto += r.utilidadNeta;
     }
 
+    const rAnual = calcularResumenRangoPdfFin(
+        new Date(anio, 0, 1, 0, 0, 0).getTime(),
+        new Date(anio, 11, 31, 23, 59, 59, 999).getTime(),
+        null
+    );
     const margenAnualPct = totVentas > 0 ? ((totMargen / totVentas) * 100).toFixed(1) : '0.0';
-    const doc = new jsPDFCtor({ orientation: 'p', unit: 'mm', format: 'a4' });
 
     dibujarHeaderPdfFin(doc, `RESUMEN FINANCIERO ANUAL — EVOLUCIÓN ${anio}`, `Ejercicio Fiscal ${anio} (Consolidado Enero a Diciembre)`);
 
-    let y = 33;
+    let y = 32;
     y = dibujarKpiStripPdfFin(doc, y, [
         { label: `VENTAS ACUMULADAS ${anio}`, val: formatearArsFin(totVentas), sub: '12 meses consolidados' },
         { label: 'MARGEN BRUTO ANUAL', val: formatearArsFin(totMargen), sub: `Promedio: ${margenAnualPct}%`, color: [4, 120, 87] },
         { label: 'GASTOS OPEX ANUALES', val: formatearArsFin(totOpex), sub: 'Egresos operativos', color: [185, 28, 28] },
-        { label: 'RESULTADO NETO ANUAL', val: formatearArsFin(totNeto), sub: formatearUsdFin(totNeto, obtenerConfigFinanzas().dolarHoy), color: totNeto >= 0 ? [4, 120, 87] : [185, 28, 28] }
+        { label: 'RESULTADO NETO ANUAL', val: formatearArsFin(totNeto), sub: formatearUsdFin(totNeto, rAnual.cfg.dolarHoy), color: totNeto >= 0 ? [4, 120, 87] : [185, 28, 28] }
     ]);
 
-    y += 4;
+    y += 3;
     doc.setFillColor(15, 23, 42);
-    doc.rect(14, y, 182, 7, 'F');
+    doc.rect(14, y, 182, 6.8, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.2);
     doc.setTextColor(255, 255, 255);
-    doc.text('MES', 16, y + 4.8);
-    doc.text('VENTAS NETAS', 65, y + 4.8, { align: 'right' });
-    doc.text('COSTO (CMV)', 94, y + 4.8, { align: 'right' });
-    doc.text('MARGEN ($)', 122, y + 4.8, { align: 'right' });
-    doc.text('M. %', 136, y + 4.8, { align: 'right' });
-    doc.text('OPEX', 158, y + 4.8, { align: 'right' });
-    doc.text('RESULTADO', 181, y + 4.8, { align: 'right' });
-    doc.text('CREC.', 195, y + 4.8, { align: 'right' });
+    doc.text('MES', 16, y + 4.7);
+    doc.text('VENTAS NETAS', 65, y + 4.7, { align: 'right' });
+    doc.text('COSTO (CMV)', 94, y + 4.7, { align: 'right' });
+    doc.text('MARGEN ($)', 122, y + 4.7, { align: 'right' });
+    doc.text('M. %', 136, y + 4.7, { align: 'right' });
+    doc.text('OPEX', 158, y + 4.7, { align: 'right' });
+    doc.text('RESULTADO', 181, y + 4.7, { align: 'right' });
+    doc.text('CREC.', 195, y + 4.7, { align: 'right' });
 
-    y += 12;
+    y += 11.2;
     filasMes.forEach((f, idx) => {
         if (idx % 2 === 1) {
             doc.setFillColor(248, 250, 252);
-            doc.rect(14, y - 4.2, 182, 7.2, 'F');
+            doc.rect(14, y - 4, 182, 6.8, 'F');
         }
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.8);
+        doc.setFontSize(7.7);
         doc.setTextColor(15, 23, 42);
         doc.text(f.mes, 16, y);
         doc.text(formatearArsFin(f.ventasNetas), 65, y, { align: 'right' });
@@ -2945,25 +3174,190 @@ function generarPdfReporteAnual() {
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(71, 85, 105);
         doc.text(f.crecTxt, 195, y, { align: 'right' });
-        y += 7.2;
+        y += 6.8;
     });
 
     doc.setFillColor(236, 253, 245);
-    doc.rect(14, y - 4.2, 182, 8.2, 'F');
+    doc.rect(14, y - 4, 182, 7.8, 'F');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.1);
+    doc.setFontSize(8);
     doc.setTextColor(6, 95, 70);
-    doc.text(`ACUMULADO ${anio}`, 16, y + 0.6);
-    doc.text(formatearArsFin(totVentas), 65, y + 0.6, { align: 'right' });
-    doc.text(formatearArsFin(totCmv), 94, y + 0.6, { align: 'right' });
-    doc.text(formatearArsFin(totMargen), 122, y + 0.6, { align: 'right' });
-    doc.text(`${margenAnualPct}%`, 136, y + 0.6, { align: 'right' });
-    doc.text(formatearArsFin(totOpex), 158, y + 0.6, { align: 'right' });
-    doc.text(formatearArsFin(totNeto), 181, y + 0.6, { align: 'right' });
-    doc.text('100%', 195, y + 0.6, { align: 'right' });
+    doc.text(`ACUMULADO ${anio}`, 16, y + 0.5);
+    doc.text(formatearArsFin(totVentas), 65, y + 0.5, { align: 'right' });
+    doc.text(formatearArsFin(totCmv), 94, y + 0.5, { align: 'right' });
+    doc.text(formatearArsFin(totMargen), 122, y + 0.5, { align: 'right' });
+    doc.text(`${margenAnualPct}%`, 136, y + 0.5, { align: 'right' });
+    doc.text(formatearArsFin(totOpex), 158, y + 0.5, { align: 'right' });
+    doc.text(formatearArsFin(totNeto), 181, y + 0.5, { align: 'right' });
+    doc.text('100%', 195, y + 0.5, { align: 'right' });
 
+    y += 9.5;
+    y = dibujarNotaCalidadCmvPdf(doc, y, rAnual.pctCostoExacto, rAnual.pctReglaGlobal, rAnual.cfg.margenGlobal);
+    dibujarBloqueConciliacionContadorPdf(doc, y + 1, rAnual.conciliacion, rAnual.mediosMap, `CONCILIACIÓN ANUAL ${anio} POR MEDIO DE PAGO`);
+}
+
+function generarPdfReporteDiarioHibrido() {
+    const jsPDFCtor = window.jspdf?.jsPDF;
+    if (!jsPDFCtor) { alert('No se cargó jsPDF.'); return; }
+    const rango = obtenerRangoTemporalFinanzas();
+    const doc = new jsPDFCtor({ orientation: 'p', unit: 'mm', format: 'a4' });
+    dibujarPaginaDiarioOHibridoPdf(doc, rango.inicioTs, rango.finTs, rango.etiqueta, rango.turno);
+    agregarPiesPaginaPdfFin(doc);
+    doc.save(`reporte-hibrido-diario-${new Date().toISOString().slice(0, 10)}.pdf`);
+}
+
+function generarPdfReporteSemanal() {
+    const jsPDFCtor = window.jspdf?.jsPDF;
+    if (!jsPDFCtor) { alert('No se cargó jsPDF.'); return; }
+    const doc = new jsPDFCtor({ orientation: 'p', unit: 'mm', format: 'a4' });
+    const lunes = dibujarPaginaSemanalPdf(doc);
+    agregarPiesPaginaPdfFin(doc);
+    doc.save(`resumen-semanal-${lunes.toISOString().slice(0, 10)}.pdf`);
+}
+
+function generarPdfReporteMensualPnl() {
+    const jsPDFCtor = window.jspdf?.jsPDF;
+    if (!jsPDFCtor) { alert('No se cargó jsPDF.'); return; }
+    const mesVal = document.getElementById('fin-pdf-mes-sel')?.value;
+    const ahora = new Date();
+    const [anioNum, mesNum] = mesVal ? mesVal.split('-').map(Number) : [ahora.getFullYear(), ahora.getMonth() + 1];
+
+    const doc = new jsPDFCtor({ orientation: 'p', unit: 'mm', format: 'a4' });
+    dibujarPaginaMensualPdf(doc, anioNum, mesNum);
+    agregarPiesPaginaPdfFin(doc);
+    doc.save(`estado-resultados-pnl-${anioNum}-${String(mesNum).padStart(2, '0')}.pdf`);
+}
+
+function generarPdfReporteAnual() {
+    const jsPDFCtor = window.jspdf?.jsPDF;
+    if (!jsPDFCtor) { alert('No se cargó jsPDF.'); return; }
+    const anio = parseInt(document.getElementById('fin-pdf-anio-sel')?.value, 10) || new Date().getFullYear();
+
+    const doc = new jsPDFCtor({ orientation: 'p', unit: 'mm', format: 'a4' });
+    dibujarPaginaAnualPdf(doc, anio);
     agregarPiesPaginaPdfFin(doc);
     doc.save(`resumen-anual-${anio}.pdf`);
+}
+
+function generarPdfRangoPersonalizadoFin() {
+    const jsPDFCtor = window.jspdf?.jsPDF;
+    if (!jsPDFCtor) { alert('No se cargó jsPDF.'); return; }
+
+    const d1Str = document.getElementById('fin-pdf-custom-desde')?.value;
+    const d2Str = document.getElementById('fin-pdf-custom-hasta')?.value;
+    if (!d1Str || !d2Str) {
+        alert('Seleccioná las fechas Desde y Hasta para generar el reporte personalizado.');
+        return;
+    }
+
+    const d1 = new Date(`${d1Str}T00:00:00`);
+    const d2 = new Date(`${d2Str}T23:59:59.999`);
+    const ini = Math.min(d1.getTime(), d2.getTime());
+    const fin = Math.max(d1.getTime(), d2.getTime());
+    const etiqueta = `Del ${new Date(ini).toLocaleDateString('es-AR')} al ${new Date(fin).toLocaleDateString('es-AR')}`;
+
+    const doc = new jsPDFCtor({ orientation: 'p', unit: 'mm', format: 'a4' });
+    dibujarPaginaDiarioOHibridoPdf(doc, ini, fin, etiqueta, null);
+    agregarPiesPaginaPdfFin(doc);
+    doc.save(`reporte-personalizado-${d1Str}_al_${d2Str}.pdf`);
+}
+
+function generarPdfPackConsolidadoFin() {
+    const jsPDFCtor = window.jspdf?.jsPDF;
+    if (!jsPDFCtor) { alert('No se cargó jsPDF.'); return; }
+
+    const rango = obtenerRangoTemporalFinanzas();
+    const mesVal = document.getElementById('fin-pdf-mes-sel')?.value;
+    const ahora = new Date();
+    const [anioNum, mesNum] = mesVal ? mesVal.split('-').map(Number) : [ahora.getFullYear(), ahora.getMonth() + 1];
+    const anio = parseInt(document.getElementById('fin-pdf-anio-sel')?.value, 10) || ahora.getFullYear();
+
+    const doc = new jsPDFCtor({ orientation: 'p', unit: 'mm', format: 'a4' });
+    dibujarPaginaDiarioOHibridoPdf(doc, rango.inicioTs, rango.finTs, rango.etiqueta, rango.turno);
+    doc.addPage();
+    dibujarPaginaSemanalPdf(doc);
+    doc.addPage();
+    dibujarPaginaMensualPdf(doc, anioNum, mesNum);
+    doc.addPage();
+    dibujarPaginaAnualPdf(doc, anio);
+
+    agregarPiesPaginaPdfFin(doc);
+    doc.save(`pack-contable-cat-alogo-${ahora.toISOString().slice(0, 10)}.pdf`);
+}
+
+function exportarExcelContadorFin() {
+    if (typeof XLSX === 'undefined') {
+        alert('No se cargó la librería XLSX para exportar Excel.');
+        return;
+    }
+
+    const mesVal = document.getElementById('fin-pdf-mes-sel')?.value;
+    const ahora = new Date();
+    const [anioNum, mesNum] = mesVal ? mesVal.split('-').map(Number) : [ahora.getFullYear(), ahora.getMonth() + 1];
+    const dIni = new Date(anioNum, mesNum - 1, 1, 0, 0, 0);
+    const dFin = new Date(anioNum, mesNum, 0, 23, 59, 59, 999);
+    const etiquetaMes = `${anioNum}-${String(mesNum).padStart(2, '0')}`;
+
+    const r = calcularResumenRangoPdfFin(dIni.getTime(), dFin.getTime(), null);
+    const wb = XLSX.utils.book_new();
+
+    // Hoja 1: Resumen P&L Mensual
+    const rowsPnl = [
+        ['COMERCIO', obtenerNombreComercioFin().toUpperCase()],
+        ['PERÍODO', etiquetaMes],
+        ['CALIDAD CMV', `${r.pctCostoExacto}% costo exacto SKU / ${r.pctReglaGlobal}% margen global (${r.cfg.margenGlobal}%)`],
+        [],
+        ['CONCEPTO CONTABLE', 'MONTO (ARS)', '% SOBRE VENTAS'],
+        ['Ventas Brutas Totales', r.ventasBrutas, r.ventasNetas > 0 ? +(r.ventasBrutas / r.ventasNetas * 100).toFixed(2) : 0],
+        ['(-) Descuentos Aplicados', -r.descuentos, r.ventasNetas > 0 ? +(r.descuentos / r.ventasNetas * 100).toFixed(2) : 0],
+        ['(-) Anulaciones / Devoluciones', -r.anulaciones, r.ventasNetas > 0 ? +(r.anulaciones / r.ventasNetas * 100).toFixed(2) : 0],
+        ['(=) VENTAS NETAS', r.ventasNetas, 100],
+        ['(-) Costo Mercadería Vendida (CMV)', -r.cmv, r.ventasNetas > 0 ? +(r.cmv / r.ventasNetas * 100).toFixed(2) : 0],
+        ['(=) UTILIDAD BRUTA', r.margenBruto, r.margenPct],
+        ['(-) Gastos Operativos (OPEX)', -r.opexOperativo, r.ventasNetas > 0 ? +(r.opexOperativo / r.ventasNetas * 100).toFixed(2) : 0],
+        ['(=) RESULTADO OPERATIVO (EBITDA)', r.ebitda, r.ventasNetas > 0 ? +(r.ebitda / r.ventasNetas * 100).toFixed(2) : 0],
+        ['(-) Impuestos y Tasas', -r.impuestos, r.ventasNetas > 0 ? +(r.impuestos / r.ventasNetas * 100).toFixed(2) : 0],
+        ['(=) UTILIDAD NETA FINAL', r.utilidadNeta, r.utilidadNetaPct]
+    ];
+    const wsPnl = XLSX.utils.aoa_to_sheet(rowsPnl);
+    XLSX.utils.book_append_sheet(wb, wsPnl, 'Resumen P&L');
+
+    // Hoja 2: Conciliación por Medio de Pago
+    const rowsMed = [
+        ['GRUPO DE CONCILIACIÓN', 'MONTO (ARS)'],
+        ['Efectivo Físico (Caja)', r.conciliacion.efectivo],
+        ['Bancarizado / Digital (Transf, QR, Tarjetas)', r.conciliacion.bancarizado],
+        ['Cuenta Corriente (Fiado)', r.conciliacion.fiado],
+        [],
+        ['DETALLE POR MEDIO DE PAGO', 'MONTO (ARS)']
+    ];
+    Object.entries(r.mediosMap).sort((a, b) => b[1] - a[1]).forEach(([med, mon]) => {
+        rowsMed.push([med, mon]);
+    });
+    const wsMed = XLSX.utils.aoa_to_sheet(rowsMed);
+    XLSX.utils.book_append_sheet(wb, wsMed, 'Conciliacion Medios');
+
+    // Hoja 3: Libro Cronológico de Movimientos
+    const rowsMovs = [['Fecha', 'Hora', 'Tipo', 'Origen', 'Medio de Pago', 'Detalle / Concepto', 'Ingreso (ARS)', 'Egreso (ARS)', 'Neto (ARS)']];
+    r.operaciones.forEach(op => {
+        const d = new Date(op.fecha);
+        const esIn = op.tipo === 'in';
+        rowsMovs.push([
+            isNaN(d.getTime()) ? '' : d.toLocaleDateString('es-AR'),
+            isNaN(d.getTime()) ? '' : d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }),
+            esIn ? 'Ingreso' : 'Egreso',
+            op.origen,
+            op.medio,
+            op.concepto,
+            esIn ? op.monto : 0,
+            esIn ? 0 : op.monto,
+            esIn ? op.monto : -op.monto
+        ]);
+    });
+    const wsMovs = XLSX.utils.aoa_to_sheet(rowsMovs);
+    XLSX.utils.book_append_sheet(wb, wsMovs, 'Libro Movimientos');
+
+    XLSX.writeFile(wb, `reporte-contador-cat-alogo-${etiquetaMes}.xlsx`);
 }
 
 /* ==========================================================================

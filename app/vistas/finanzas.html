@@ -783,19 +783,19 @@
     </div>
 </div>
 
-<!-- MODAL ETAPA 4: CENTRO DE REPORTES INTELIGENTES EN PDF -->
+<!-- MODAL ETAPA 4: CENTRO DE REPORTES INTELIGENTES EN PDF Y EXCEL -->
 <div class="fin-modal-overlay" id="modal-fin-reportes-pdf" aria-hidden="true">
     <div class="fin-modal-box fin-modal-lg" role="dialog" aria-labelledby="modal-fin-pdf-title">
         <header class="fin-modal-header">
             <div>
-                <h3 id="modal-fin-pdf-title">📄 Centro de Reportes Contables en PDF</h3>
-                <p>Genera documentos profesionales con el membrete de tu negocio adaptados al período seleccionado.</p>
+                <h3 id="modal-fin-pdf-title">📄 Centro de Reportes Contables (PDF &amp; Excel)</h3>
+                <p>Genera informes ejecutivos para control diario y archivos conciliados listos para tu contador.</p>
             </div>
             <button type="button" class="fin-modal-close" id="btn-cerrar-modal-fin-pdf">✕</button>
         </header>
 
         <div class="fin-modal-body">
-            <!-- OPCIONES DE PERÍODO PARA LOS REPORTES -->
+            <!-- CONTEXTO Y SELECTORES DE PERÍODO -->
             <div class="fin-pdf-context-bar">
                 <div>
                     <small>PERÍODO ACTIVO EN PANTALLA</small>
@@ -817,7 +817,7 @@
                         <span class="fin-pdf-ico">🧾</span>
                     </div>
                     <h4>1. Reporte Diario / Turno</h4>
-                    <p>Resultado económico (CMV y Margen), control físico de caja/arqueo, medios de pago, Top 5 productos y auditoría cronológica línea por línea.</p>
+                    <p>Resultado económico completo (CMV, OPEX y Ganancia Neta), arqueo físico de efectivo, medios de pago, Top 5 y auditoría sin recortes.</p>
                     <button type="button" class="fin-btn fin-btn-primary" id="btn-gen-pdf-diario" style="width:100%;">
                         ⬇️ Descargar Reporte Híbrido
                     </button>
@@ -829,7 +829,7 @@
                         <span class="fin-pdf-ico">📅</span>
                     </div>
                     <h4>2. Resumen Semanal (7 Días)</h4>
-                    <p>Visión gerencial consolidada día por día (Lunes a Domingo): Ventas Netas, CMV, Margen $, Margen %, Gastos OPEX y Resultado Neto semanal.</p>
+                    <p>Consolidado día por día (Lunes a Domingo): Ventas Netas, CMV, Margen, Gastos OPEX, Resultado Neto y conciliación por medio de pago.</p>
                     <button type="button" class="fin-btn fin-btn-blue-soft" id="btn-gen-pdf-semanal" style="width:100%;">
                         ⬇️ Descargar Resumen Semanal
                     </button>
@@ -837,11 +837,11 @@
 
                 <article class="fin-pdf-card">
                     <div class="fin-pdf-card-top">
-                        <span class="fin-pdf-badge b-indigo">P&amp;L FORMAL</span>
+                        <span class="fin-pdf-badge b-indigo">P&amp;L + CONTADOR</span>
                         <span class="fin-pdf-ico">🏛️</span>
                     </div>
                     <h4>3. Estado de Resultados Mensual</h4>
-                    <p>Estructura P&amp;L completa con desglose OPEX, EBITDA, Utilidad Neta, Ventas por Categoría e indicadores clave (Punto de Equilibrio y Ticket Promedio).</p>
+                    <p>P&amp;L formal (EBITDA, Utilidad Neta), desglose OPEX, ventas por categoría, conciliación bancaria (Efectivo vs. Digital) y Break-Even.</p>
                     <button type="button" class="fin-btn fin-btn-purple-soft" id="btn-gen-pdf-mensual" style="width:100%;">
                         ⬇️ Descargar P&amp;L Mensual
                     </button>
@@ -853,11 +853,37 @@
                         <span class="fin-pdf-ico">📈</span>
                     </div>
                     <h4>4. Evolución Anual (Mes a Mes)</h4>
-                    <p>Comparativa de Enero a Diciembre con Ventas Netas, CMV, Margen Bruto, OPEX, Resultado Operativo, Crecimiento % y acumulado del año.</p>
+                    <p>Comparativa Enero–Diciembre con Ventas Netas, CMV, Margen, OPEX, Resultado Neto, crecimiento % y conciliación anual por medio.</p>
                     <button type="button" class="fin-btn fin-btn-light" id="btn-gen-pdf-anual" style="width:100%;">
                         ⬇️ Descargar Evolución Anual
                     </button>
                 </article>
+            </div>
+
+            <!-- RANGO PERSONALIZADO (FASE 4) -->
+            <div style="margin-top:0.85rem; padding:0.75rem 0.9rem; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; display:flex; align-items:center; justify-content:space-between; gap:0.75rem; flex-wrap:wrap;">
+                <div style="display:flex; flex-direction:column; gap:2px;">
+                    <strong style="font-size:0.8rem; color:#0f172a;">🎯 Reporte por Rango Personalizado</strong>
+                    <small style="font-size:0.71rem; color:#64748b;">Genera un PDF híbrido con auditoría y conciliación exacta entre dos fechas.</small>
+                </div>
+                <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+                    <input type="date" id="fin-pdf-custom-desde" class="fin-date-input">
+                    <span style="font-size:0.75rem; color:#64748b; font-weight:700;">al</span>
+                    <input type="date" id="fin-pdf-custom-hasta" class="fin-date-input">
+                    <button type="button" class="fin-btn fin-btn-light fin-btn-xs" id="btn-gen-pdf-custom">
+                        ⬇️ PDF Rango
+                    </button>
+                </div>
+            </div>
+
+            <!-- ACCIONES CONTADOR: PACK CONSOLIDADO + EXCEL .XLSX -->
+            <div style="margin-top:0.7rem; display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:0.65rem;">
+                <button type="button" class="fin-btn fin-btn-primary" id="btn-gen-pdf-pack" style="width:100%; background:#0f172a;">
+                    📦 Pack Consolidado (Todo en 1 PDF)
+                </button>
+                <button type="button" class="fin-btn fin-btn-emerald-soft" id="btn-gen-xlsx-contador" style="width:100%;">
+                    📊 Exportar Excel (.xlsx) para Contador
+                </button>
             </div>
 
             <footer class="fin-modal-footer">
