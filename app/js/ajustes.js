@@ -1498,9 +1498,12 @@ function renderizarEtapa3PosCfg() {
 
                     <div class="tks-stage" id="tks-preview-stage"></div>
 
-                    <div class="tks-test-actions">
+                    <div class="tks-test-actions" style="flex-wrap:wrap;">
+                        <button type="button" class="cfg-btn cfg-btn-primary cfg-btn-sm" id="btn-tks-probar-print" style="flex:1 1 100%;">
+                            🖨️ Probar Impresión Directa (Térmica)
+                        </button>
                         <button type="button" class="cfg-btn cfg-btn-light cfg-btn-sm" id="btn-tks-probar-pdf" style="flex:1;">
-                            🧪 Probar PDF Térmico
+                            📄 Probar PDF
                         </button>
                         <button type="button" class="cfg-btn cfg-btn-light cfg-btn-sm" id="btn-tks-probar-wa" style="flex:1;">
                             💬 Probar WhatsApp
@@ -1635,6 +1638,16 @@ function renderizarEtapa3PosCfg() {
                             </div>
                             <div class="cfg-toggle-item">
                                 <div>
+                                    <strong>🖨️ Imprimir ticket automáticamente al cobrar en POS</strong>
+                                    <small>Envía el ticket a la impresora térmica apenas se confirma la venta.</small>
+                                </div>
+                                <label class="cfg-toggle-pill">
+                                    <input type="checkbox" id="tks-chk-auto-print" ${tk.autoImprimirAlCobrar ? 'checked' : ''}>
+                                    <span class="cfg-toggle-slider"></span>
+                                </label>
+                            </div>
+                            <div class="cfg-toggle-item">
+                                <div>
                                     <strong>🔊 Sonido acústico al escanear en POS</strong>
                                     <small>Beep corto al agregar productos al ticket.</small>
                                 </div>
@@ -1643,6 +1656,12 @@ function renderizarEtapa3PosCfg() {
                                     <span class="cfg-toggle-slider"></span>
                                 </label>
                             </div>
+                        </div>
+
+                        <div style="margin-top:0.55rem; padding:0.6rem 0.75rem; border-radius:10px; background:#eff6ff; border:1px solid #bfdbfe; font-size:0.72rem; color:#1e3a8a; line-height:1.45;">
+                            <strong>💡 Tip para impresora térmica (MUNBYN / Epson / genéricas):</strong><br>
+                            • Activá el <em>corte automático</em> y el <em>cajón de dinero</em> desde Windows → Impresoras → Preferencias de impresión.<br>
+                            • Para imprimir en 1 clic sin ventana emergente, agregá <code>--kiosk-printing</code> al final del destino del acceso directo de Chrome/Edge.
                         </div>
                     </div>
 
@@ -1686,6 +1705,7 @@ function leerDraftDesdeControlesTicketStudioCfg() {
     d.whatsappUsarEmojis = !!document.getElementById('tks-chk-wa-emojis')?.checked;
     d.whatsappIncluirLinkWeb = !!document.getElementById('tks-chk-wa-link')?.checked;
     d.corteAutomatico = !!document.getElementById('tks-chk-corte')?.checked;
+    d.autoImprimirAlCobrar = !!document.getElementById('tks-chk-auto-print')?.checked;
 }
 
 function enlazarEventosTicketStudioCfg() {
@@ -1746,6 +1766,7 @@ function enlazarEventosTicketStudioCfg() {
             anchoTicketMm: window.tksStudioState.draft.anchoMm,
             mensajePieTicket: window.tksStudioState.draft.mensajePie,
             corteAutomatico: !!window.tksStudioState.draft.corteAutomatico,
+            autoImprimirAlCobrar: !!window.tksStudioState.draft.autoImprimirAlCobrar,
             sonidoEscaner: !!document.getElementById('tks-chk-sonido')?.checked
         };
         pro.autoRespaldo = {
@@ -1754,6 +1775,13 @@ function enlazarEventosTicketStudioCfg() {
         guardarConfigProCfg(pro);
 
         alert(`✅ Diseño de Tickets (${window.tksStudioState.draft.anchoMm}mm, WhatsApp y Modal PC) y Hardware POS guardados.`);
+    });
+
+    document.getElementById('btn-tks-probar-print')?.addEventListener('click', async () => {
+        if (!window.TicketEngine?.imprimirTicketDirecto) return;
+        leerDraftDesdeControlesTicketStudioCfg();
+        window.TicketEngine.guardarConfig(window.tksStudioState.draft);
+        await window.TicketEngine.imprimirTicketDirecto(obtenerVentaDemoParaPreviewCfg(), window.tksStudioState.draft.anchoMm);
     });
 
     document.getElementById('btn-tks-probar-pdf')?.addEventListener('click', async () => {

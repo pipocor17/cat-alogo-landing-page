@@ -1386,9 +1386,18 @@ function confirmarVentaPos() {
     renderizarClienteAsignadoPos();
     renderizarTicketActivoPos(true);
 
+    const notaTxt = (document.getElementById('pos-nota-ticket-input')?.value || '').trim();
+    if (notaTxt) nuevaVenta.nota = notaTxt;
+
     const txtVuelto = vueltoTotal > 0 ? `\n💵 Vuelto a entregar: ${formatearMonedaPos(vueltoTotal)}` : '';
     const txtFiado = montoFiado > 0 ? `\n📒 Cargado a cuenta corriente: ${formatearMonedaPos(montoFiado)}` : '';
     alert(`✅ Venta ${numTicket} confirmada por ${formatearMonedaPos(total)} ARS.\nStock descontado automáticamente.${txtVuelto}${txtFiado}`);
+
+    // Impresión térmica automática si el usuario activó la opción en Ajustes -> Tickets y Hardware POS
+    const tkCfg = window.TicketEngine?.obtenerConfig?.();
+    if (tkCfg?.autoImprimirAlCobrar && typeof window.TicketEngine?.imprimirTicketDirecto === 'function') {
+        window.TicketEngine.imprimirTicketDirecto(nuevaVenta, tkCfg.anchoMm);
+    }
 }
 
 function enviarTicketVentaWhatsAppPos(venta) {
@@ -2239,6 +2248,10 @@ function construirTextoTicketVentaThermal(venta, anchoMm = 80) {
 
 function imprimirTicketDirectoThermal(venta, anchoMm = 80) {
     if (!venta) return;
+    if (typeof window.TicketEngine?.imprimirTicketDirecto === 'function') {
+        window.TicketEngine.imprimirTicketDirecto(venta, anchoMm);
+        return;
+    }
     const texto = construirTextoTicketVentaThermal(venta, anchoMm);
     const fontSize = anchoMm === 58 ? '9.5px' : '11px';
 

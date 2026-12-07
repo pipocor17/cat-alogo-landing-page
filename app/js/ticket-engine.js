@@ -58,6 +58,7 @@
             notaPorDefecto: '',
             mensajePie: hw.mensajePieTicket || '¡Gracias por su compra! Conserve este comprobante.',
             corteAutomatico: hw.corteAutomatico !== false,
+            autoImprimirAlCobrar: hw.autoImprimirAlCobrar === true,
             mostrarQrPie: false,
             qrDestino: 'catweb', // 'catweb' | 'whatsapp' | 'custom'
             qrUrlCustom: '',
@@ -81,7 +82,8 @@
             ...(pro.hardwarePos || {}),
             anchoTicketMm: merged.anchoMm === 58 ? 58 : 80,
             mensajePieTicket: merged.mensajePie,
-            corteAutomatico: !!merged.corteAutomatico
+            corteAutomatico: !!merged.corteAutomatico,
+            autoImprimirAlCobrar: !!merged.autoImprimirAlCobrar
         };
         localStorage.setItem('cat_alogo_sistema_pro_v1', JSON.stringify(pro));
         window.dispatchEvent(new CustomEvent('cat-alogo:ticket-cfg-actualizado', { detail: merged }));
@@ -430,6 +432,123 @@
         doc.save(`ticket-${v.numeroConPrefijo}-${anchoMm}mm.pdf`);
     }
 
+    async function imprimirTicketDirecto(ventaRaw, anchoMmOpt) {
+        const cfg = obtenerConfigTicket();
+        const neg = obtenerDatosNegocio();
+        const v = normalizarVenta(ventaRaw);
+        const anchoMm = Number(anchoMmOpt) === 58 ? 58 : (Number(anchoMmOpt) === 80 ? 80 : cfg.anchoMm);
+
+        const texto = construirTextoThermal(v, anchoMm);
+        const textoEscapado = texto
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+
+        let qrHtml = '';
+        if (cfg.mostrarQrPie) {
+            const urlQr = resolverUrlQrTicket(cfg, neg);
+            if (urlQr) {
+                const qrDataUrl = await cargarQrDataUrl(urlQr);
+                if (qrDataUrl) {
+                    const leyendaEsc = sanitizarParaPdfThermal(cfg.qrLeyenda || '')
+                        .replace(/&/g, '&amp;')
+                        .replace(/</g, '&lt;')
+                        .replace(/>/g, '&gt;');
+                    qrHtml = `
+                        <div class="qr-wrap">
+                            <img src="${qrDataUrl}" alt="QR">
+                            ${leyendaEsc ? `<small>${leyendaEsc}</small>` : ''}
+                        </div>
+                    `;
+                }
+            }
+        }
+
+        // 80mm tiene ~72mm imprimibles (8pt = 42 cols exactas); 58mm tiene ~48mm imprimibles (7.2pt = 32 cols exactas)
+        const fontPt = anchoMm === 58 ? '7.2pt' : '8pt';
+        const padX = anchoMm === 58 ? '1.5mm' : '2mm';
+
+        const htmlDoc = `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Ticket ${v.numeroConPrefijo}</title>
+<style>
+    @page { size: ${anchoMm}mm auto; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body {
+        margin: 0;
+        padding: 0;
+        width: ${anchoMm}mm;
+        background: #ffffff;
+        color: #000000;
+    }
+    body {
+        padding: 2mm ${padX} 4mm;
+        font-family: 'Courier New', Courier, monospace;
+    }
+    pre {
+        margin: 0;
+        font-family: 'Courier New', Courier, monospace;
+        font-size: ${fontPt};
+        line-height: 1.25;
+        white-space: pre;
+        color: #000000;
+        font-weight: 600;
+    }
+    .qr-wrap {
+        text-align: center;
+        margin-top: 3mm;
+    }
+    .qr-wrap img {
+        width: 24mm;
+        height: 24mm;
+        display: block;
+        margin: 0 auto;
+    }
+    .qr-wrap small {
+        display: block;
+        margin-top: 1.5mm;
+        font-size: 6.8pt;
+        font-family: 'Courier New', Courier, monospace;
+        color: #000000;
+    }
+</style>
+</head>
+<body>
+    <pre>${textoEscapado}</pre>
+    ${qrHtml}
+</body>
+</html>`;
+
+        const prevFrame = document.getElementById('cat-thermal-print-frame');
+        if (prevFrame) prevFrame.remove();
+
+        const iframe = document.createElement('iframe');
+        iframe.id = 'cat-thermal-print-frame';
+        iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+        document.body.appendChild(iframe);
+
+        const docWin = iframe.contentWindow;
+        const docRef = docWin.document;
+        docRef.open();
+        docRef.write(htmlDoc);
+        docRef.close();
+
+        const dispararImpresion = () => {
+            try {
+                docWin.focus();
+                docWin.print();
+            } finally {
+                setTimeout(() => {
+                    if (iframe.parentNode) iframe.remove();
+                }, 1500);
+            }
+        };
+
+        setTimeout(dispararImpresion, 120);
+    }
+
     /* --- 5. COMPROBANTE DE WHATSAPP (SIN ROMBOS Y CON PORCENTAJE REAL) --- */
     function construirTextoWhatsApp(ventaRaw) {
         const cfg = obtenerConfigTicket();
@@ -614,9 +733,32 @@
             pieEl.style.display = bloques.length > 0 ? 'block' : 'none';
         }
 
-        // Actualizar texto del botón PDF según ancho configurado (80mm / 58mm)
+        // Guardar referencia para impresión directa desde el modal PC
+        window._ticketEngineUltimaVentaModal = v;
+
+        // Actualizar texto del botón PDF y agregar botón Imprimir Directo (térmica)
         const btnPdf = document.getElementById('btn-fin-tk-pdf80');
-        if (btnPdf) btnPdf.textContent = `🖨️ Ticket ${cfg.anchoMm}mm (PDF)`;
+        if (btnPdf) {
+            btnPdf.textContent = `📄 PDF ${cfg.anchoMm}mm`;
+
+            let btnPrint = document.getElementById('btn-fin-tk-print-direct');
+            if (!btnPrint && btnPdf.parentElement) {
+                btnPrint = document.createElement('button');
+                btnPrint.type = 'button';
+                btnPrint.id = 'btn-fin-tk-print-direct';
+                btnPrint.className = 'fin-btn fin-btn-primary';
+                btnPrint.style.flex = '1';
+                btnPrint.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (window._ticketEngineUltimaVentaModal) {
+                        imprimirTicketDirecto(window._ticketEngineUltimaVentaModal);
+                    }
+                });
+                btnPdf.insertAdjacentElement('beforebegin', btnPrint);
+            }
+            if (btnPrint) btnPrint.textContent = `🖨️ Imprimir (${cfg.anchoMm}mm)`;
+        }
     }
 
     /* --- 7. EXPONER API GLOBAL Y CONECTAR CON POS Y FINANZAS --- */
@@ -627,6 +769,7 @@
         normalizarVenta,
         construirTextoThermal,
         descargarPdfThermal,
+        imprimirTicketDirecto,
         construirTextoWhatsApp,
         abrirWhatsAppTicket,
         mejorarModalTicketPC,
