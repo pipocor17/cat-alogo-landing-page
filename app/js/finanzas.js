@@ -169,7 +169,7 @@ function formatearArsFin(valor) {
 function formatearUsdFin(valorArs, dolarHoy) {
     const d = Math.max(1, Number(dolarHoy) || 1150);
     const usd = (Number(valorArs) || 0) / d;
-    return `≈ US$ ${usd.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return `~ US$ ${usd.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function obtenerNombreComercioFin() {
