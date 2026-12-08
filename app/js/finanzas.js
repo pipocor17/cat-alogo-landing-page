@@ -4483,6 +4483,13 @@ function ejecutarAccionGestorTurnoFin(turnoId, accion) {
     if (idx === -1) return;
     const t = turnos[idx];
 
+    if (accion === 'detalle') {
+        if (typeof abrirModalDetalleTurnoFin === 'function') {
+            abrirModalDetalleTurnoFin(t.id);
+        }
+        return;
+    }
+
     if (accion === 'auditar') {
         window.finanzasState.periodo = 'turno';
         window.finanzasState.turnoSeleccionadoId = esTurnoAbiertoFin(t) ? 'activo' : t.id;
@@ -5251,6 +5258,792 @@ function asegurarToolbarNivel4Cxp(cxpCont) {
 
     toolbar.querySelector('#btn-fin-n4-limpiar-saldados')?.addEventListener('click', abrirModalLimpiarSaldadosCxp);
     return toolbar;
+}
+
+/* ==========================================================================
+   ADMINISTRADOR DE TURNOS PRO: TARJETAS CORREGIDAS, FILTROS DE AUDITORÍA
+   Y FICHA COMPLETA DEL TURNO (ARQUEO, RENTABILIDAD, TICKETS Y CORTE Z 80MM)
+   ========================================================================== */
+window.finanzasState.gtFiltroAud = window.finanzasState.gtFiltroAud || 'todos';
+window.finanzasState.gtDetalleTab = 'tickets';
+
+function asegurarEstilosGestorTurnosProFin() {
+    if (document.getElementById('fin-gt-pro-styles')) return;
+    const st = document.createElement('style');
+    st.id = 'fin-gt-pro-styles';
+    st.textContent = `
+        /* Corrige saltos de línea no deseados dentro de las tarjetas de turno */
+        #fin-gt-list .fin-gt-row {
+            align-items: center;
+            gap: 0.75rem;
+        }
+        #fin-gt-list .fin-gt-info {
+            display: flex;
+            flex-direction: column;
+            gap: 0.28rem;
+            min-width: 0;
+            flex: 1;
+        }
+        #fin-gt-list .fin-gt-title-line {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.35rem;
+            font-size: 0.88rem;
+            color: #0f172a;
+        }
+        #fin-gt-list .fin-gt-meta-line,
+        #fin-gt-list .fin-gt-metrics-line {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.35rem;
+            font-size: 0.74rem;
+            color: #475569;
+            line-height: 1.35;
+        }
+        #fin-gt-list .fin-gt-meta-line strong,
+        #fin-gt-list .fin-gt-metrics-line strong {
+            display: inline !important;
+            color: #0f172a;
+            font-weight: 700;
+        }
+        .fin-gt-aud-bar {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            flex-wrap: wrap;
+            margin-bottom: 0.65rem;
+        }
+        .fin-gt-aud-chip {
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #334155;
+            font-size: 0.72rem;
+            font-weight: 700;
+            padding: 0.28rem 0.65rem;
+            border-radius: 999px;
+            cursor: pointer;
+            transition: all 0.14s ease;
+        }
+        .fin-gt-aud-chip:hover { border-color: #94a3b8; }
+        .fin-gt-aud-chip.active {
+            background: #0f172a;
+            border-color: #0f172a;
+            color: #ffffff;
+        }
+        .fin-gt-btn.btn-detalle {
+            background: #0f172a;
+            color: #ffffff;
+            border-color: #0f172a;
+        }
+        .fin-gt-btn.btn-detalle:hover { background: #1e293b; }
+
+        /* Modal Ficha Completa del Turno */
+        .fin-td-grid-3 {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.75rem;
+        }
+        @media (max-width: 780px) {
+            .fin-td-grid-3 { grid-template-columns: 1fr; }
+        }
+        .fin-td-card {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 0.8rem 0.9rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+        }
+        .fin-td-card-title {
+            font-size: 0.69rem;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: #0f766e;
+            margin-bottom: 0.2rem;
+            border-bottom: 1px solid #e2e8f0;
+            padding-bottom: 0.3rem;
+        }
+        .fin-td-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 0.5rem;
+            font-size: 0.76rem;
+            color: #475569;
+        }
+        .fin-td-row strong { color: #0f172a; font-weight: 700; text-align: right; }
+        .fin-td-row.is-hl {
+            margin-top: 0.2rem;
+            padding-top: 0.3rem;
+            border-top: 1px dashed #cbd5e1;
+            font-size: 0.8rem;
+        }
+        .fin-td-medios-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.45rem;
+            margin: 0.8rem 0;
+            padding: 0.55rem 0.75rem;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            align-items: center;
+        }
+        .fin-td-medio-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+            padding: 0.22rem 0.58rem;
+            border-radius: 999px;
+            background: #f1f5f9;
+            font-size: 0.72rem;
+            color: #1e293b;
+            font-weight: 600;
+        }
+        .fin-td-tabs {
+            display: flex;
+            gap: 0.4rem;
+            border-bottom: 1px solid #e2e8f0;
+            margin-bottom: 0.6rem;
+            padding-bottom: 0.45rem;
+            flex-wrap: wrap;
+        }
+        .fin-td-tab {
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #334155;
+            font-size: 0.75rem;
+            font-weight: 700;
+            padding: 0.34rem 0.75rem;
+            border-radius: 9px;
+            cursor: pointer;
+        }
+        .fin-td-tab.active {
+            background: #0f172a;
+            border-color: #0f172a;
+            color: #ffffff;
+        }
+        .fin-td-table-wrap {
+            max-height: 245px;
+            overflow-y: auto;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            background: #ffffff;
+        }
+        .fin-td-row-click { cursor: pointer; transition: background 0.12s ease; }
+        .fin-td-row-click:hover { background: #eff6ff !important; }
+    `;
+    document.head.appendChild(st);
+}
+
+function formatearDuracionTurnoFin(iniTs, finTs) {
+    const diffMs = Math.max(0, (finTs || Date.now()) - (iniTs || 0));
+    const totalMin = Math.floor(diffMs / 60000);
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    if (h <= 0) return `${m}m`;
+    return `${h}h ${String(m).padStart(2, '0')}m`;
+}
+
+function calcularRadiografiaTurnoFin(t) {
+    const esAbierto = esTurnoAbiertoFin(t);
+    const iniTs = new Date(t.fechaApertura || t.apertura || 0).getTime() || 0;
+    const finTs = esAbierto ? (Date.now() + 60000) : (new Date(t.fechaCierre || Date.now()).getTime() || Date.now());
+    const finRealTs = esAbierto ? Date.now() : finTs;
+
+    const todasVentas = typeof obtenerTodasVentasUnificadasFin === 'function'
+        ? obtenerTodasVentasUnificadasFin()
+        : leerArrayLocalFin('cat_alogo_pos_ventas_v1');
+
+    const ventasTurnoTodas = todasVentas.filter(v => ventaPerteneceATurnoFin(v, t));
+    const ventasValidas = ventasTurnoTodas.filter(v => v.estado !== 'anulada');
+    const ventasAnuladas = ventasTurnoTodas.filter(v => v.estado === 'anulada');
+    const montoAnulado = Math.round(ventasAnuladas.reduce((a, v) => a + (Number(v.total) || 0), 0) * 100) / 100;
+
+    const r = calcularResumenRangoPdfFin(iniTs, finTs, t);
+    const fondoIni = Math.max(0, Number(t.fondoInicial) || 0);
+    const efvoEsperado = Math.round((fondoIni + r.ventasEfvo + r.cobranzasEfvo - r.gastosCajaEfvo - r.retirosEfvo) * 100) / 100;
+
+    const arqRef = t.arqueoFinal || t.ultimoArqueo || null;
+    const tieneConteo = arqRef !== null || (t.contadoReal !== null && t.contadoReal !== undefined);
+    const contadoReal = arqRef
+        ? (Number(arqRef.totalDeclarado) || 0)
+        : (t.contadoReal !== null && t.contadoReal !== undefined ? Number(t.contadoReal) : null);
+
+    const diferencia = tieneConteo && contadoReal !== null
+        ? Math.round((contadoReal - efvoEsperado) * 100) / 100
+        : null;
+
+    const unidadesVendidas = Math.round(
+        ventasValidas.reduce((acc, v) => acc + (v.items || []).reduce((s, it) => s + (Number(it.cantidad) || 0), 0), 0) * 1000
+    ) / 1000;
+
+    const ticketPromedio = ventasValidas.length > 0
+        ? Math.round((r.ventasNetas / ventasValidas.length) * 100) / 100
+        : 0;
+
+    const retirosTurno = Array.isArray(t.retiros) ? t.retiros : [];
+    const gastosTurno = obtenerMovimientosFinanzas().filter(mv => {
+        if (mv.tipo !== 'gasto') return false;
+        const ts = new Date(mv.fecha || 0).getTime();
+        return !isNaN(ts) && ts >= iniTs && ts <= finTs;
+    });
+
+    const salidasLista = [
+        ...retirosTurno.map(rt => ({
+            fecha: rt.fecha || t.fechaApertura,
+            tipo: rt.tipo || 'Retiro Caja',
+            medio: 'Efectivo',
+            detalle: rt.motivo || 'Salida de gaveta',
+            monto: Number(rt.monto) || 0
+        })),
+        ...gastosTurno.map(g => ({
+            fecha: g.fecha,
+            tipo: 'Gasto OPEX',
+            medio: normalizarNombreMedioPdfFin(g.medio || 'Efectivo'),
+            detalle: `${g.categoria || 'Operativo'}${g.concepto ? ` — ${g.concepto}` : ''}`,
+            monto: Number(g.monto) || 0
+        }))
+    ].sort((a, b) => (new Date(b.fecha).getTime() || 0) - (new Date(a.fecha).getTime() || 0));
+
+    return {
+        turno: t,
+        esAbierto,
+        iniTs,
+        finTs,
+        duracionTxt: formatearDuracionTurnoFin(iniTs, finRealTs),
+        ventasTurnoTodas: ventasTurnoTodas.sort((a, b) => (new Date(b.fecha).getTime() || 0) - (new Date(a.fecha).getTime() || 0)),
+        ventasValidas,
+        ventasAnuladas,
+        montoAnulado,
+        unidadesVendidas,
+        ticketPromedio,
+        fondoIni,
+        efvoEsperado,
+        tieneConteo,
+        contadoReal,
+        diferencia,
+        fueCiego: !!arqRef?.fueCiego,
+        salidasLista,
+        r
+    };
+}
+
+function asegurarFiltrosAuditoriaGestorTurnosFin() {
+    const listEl = document.getElementById('fin-gt-list');
+    if (!listEl) return;
+
+    let bar = document.getElementById('fin-gt-aud-bar');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'fin-gt-aud-bar';
+        bar.className = 'fin-gt-aud-bar';
+        bar.innerHTML = `
+            <button type="button" class="fin-gt-aud-chip active" data-gtaud="todos">Todos</button>
+            <button type="button" class="fin-gt-aud-chip" data-gtaud="diferencia">⚠️ Con diferencia (0)</button>
+            <button type="button" class="fin-gt-aud-chip" data-gtaud="anulaciones">🚫 Con anulaciones (0)</button>
+        `;
+        listEl.insertAdjacentElement('beforebegin', bar);
+
+        bar.addEventListener('click', (e) => {
+            const btn = e.target.closest('.fin-gt-aud-chip');
+            if (!btn) return;
+            window.finanzasState.gtFiltroAud = btn.getAttribute('data-gtaud') || 'todos';
+            renderizarListaGestorTurnosFin();
+        });
+    }
+    return bar;
+}
+
+renderizarListaGestorTurnosFin = function () {
+    const cont = document.getElementById('fin-gt-list');
+    if (!cont) return;
+
+    asegurarEstilosGestorTurnosProFin();
+    const audBar = asegurarFiltrosAuditoriaGestorTurnosFin();
+
+    const turnos = leerArrayLocalFin('cat_alogo_pos_turnos_v1');
+    const visiblesArr = turnos.filter(t => esTurnoAbiertoFin(t) || !t.archivado);
+    const archivadosArr = turnos.filter(t => !esTurnoAbiertoFin(t) && !!t.archivado);
+
+    const elVis = document.getElementById('fin-gt-cnt-visibles');
+    const elArc = document.getElementById('fin-gt-cnt-archivados');
+    if (elVis) elVis.textContent = visiblesArr.length;
+    if (elArc) elArc.textContent = archivadosArr.length;
+
+    const tab = window.finanzasState.gtTab || 'visibles';
+    const q = (window.finanzasState.gtBusqueda || '').trim().toLowerCase();
+    const filtroAud = window.finanzasState.gtFiltroAud || 'todos';
+    const base = tab === 'archivados' ? archivadosArr : visiblesArr;
+
+    const enriquecidos = base.map(t => calcularRadiografiaTurnoFin(t));
+    const cntDif = enriquecidos.filter(x => !x.esAbierto && x.tieneConteo && x.diferencia !== null && Math.abs(x.diferencia) > 0.05).length;
+    const cntAnul = enriquecidos.filter(x => x.ventasAnuladas.length > 0).length;
+
+    if (audBar) {
+        const mapTxt = {
+            todos: `Todos (${enriquecidos.length})`,
+            diferencia: `⚠️ Con diferencia (${cntDif})`,
+            anulaciones: `🚫 Con anulaciones (${cntAnul})`
+        };
+        audBar.querySelectorAll('.fin-gt-aud-chip').forEach(b => {
+            const k = b.getAttribute('data-gtaud');
+            if (mapTxt[k]) b.textContent = mapTxt[k];
+            b.classList.toggle('active', k === filtroAud);
+        });
+    }
+
+    const filtrados = enriquecidos.filter(x => {
+        const t = x.turno;
+        if (filtroAud === 'diferencia') {
+            if (x.esAbierto || !x.tieneConteo || x.diferencia === null || Math.abs(x.diferencia) <= 0.05) return false;
+        } else if (filtroAud === 'anulaciones') {
+            if (x.ventasAnuladas.length === 0) return false;
+        }
+        if (q) {
+            const fTxt = new Date(t.fechaApertura).toLocaleDateString('es-AR');
+            const corpus = `#${t.numero} ${t.operador || ''} ${t.operadorApertura || ''} ${t.operadorCierre || ''} ${t.nombre || ''} ${fTxt}`.toLowerCase();
+            if (!corpus.includes(q)) return false;
+        }
+        return true;
+    });
+
+    if (filtrados.length === 0) {
+        cont.innerHTML = `
+            <div style="text-align:center; padding:1.8rem; color:#64748b; font-size:0.8rem; background:#f8fafc; border-radius:10px; border:1px dashed #cbd5e1;">
+                ${tab === 'archivados' ? 'No tienes turnos archivados todavía.' : 'No se encontraron turnos con ese filtro.'}
+            </div>
+        `;
+        return;
+    }
+
+    cont.innerHTML = filtrados.map(x => {
+        const t = x.turno;
+        const bloqueado = !!t.bloqueado;
+        const archivado = !!t.archivado;
+
+        const badges = [];
+        if (x.esAbierto) {
+            badges.push('<span class="fin-est-pill est-pagado">🟢 ACTIVO</span>');
+        } else if (x.tieneConteo && x.diferencia !== null) {
+            if (Math.abs(x.diferencia) <= 0.05) {
+                badges.push('<span class="fin-est-pill est-pagado">✅ Cuadre OK</span>');
+            } else if (x.diferencia > 0) {
+                badges.push(`<span class="fin-est-pill est-parcial">⚠️ Sobrante +${formatearArsFin(x.diferencia)}</span>`);
+            } else {
+                badges.push(`<span class="fin-est-pill est-anulado">🔴 Faltante -${formatearArsFin(Math.abs(x.diferencia))}</span>`);
+            }
+        }
+        if (x.ventasAnuladas.length > 0) {
+            badges.push(`<span class="fin-est-pill est-anulado">🚫 ${x.ventasAnuladas.length} anul.</span>`);
+        }
+        if (bloqueado) badges.push('<span class="fin-est-pill est-fiado">🔒</span>');
+        if (archivado) badges.push('<span class="fin-est-pill est-parcial">📦</span>');
+
+        const opAp = t.operadorApertura || t.operador || t.cajeroNombre || 'Cajero';
+        const opCi = !x.esAbierto ? (t.operadorCierre || opAp) : null;
+        const cierreDistinto = Boolean(opCi && opCi.toLowerCase() !== opAp.toLowerCase());
+        const devTag = t.dispositivoApertura === 'app_android' ? '📱 App' : '💻 PC';
+
+        const fAp = new Date(t.fechaApertura).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+        const fCi = t.fechaCierre ? new Date(t.fechaCierre).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : 'En curso';
+
+        const trazaTxt = x.esAbierto
+            ? `🔓 <strong>${escaparHtmlFin(opAp)}</strong> (${devTag}) • Inicio ${fAp} (${x.duracionTxt})`
+            : (cierreDistinto
+                ? `🔓 Ap: <strong>${escaparHtmlFin(opAp)}</strong> → 🔒 Ci: <strong style="color:#b45309;">${escaparHtmlFin(opCi)}</strong> • ${fAp} → ${fCi} (${x.duracionTxt})`
+                : `🔓 <strong>${escaparHtmlFin(opAp)}</strong> (${devTag}) • ${fAp} → ${fCi} (${x.duracionTxt})`);
+
+        const efvoV = x.r.conciliacion?.efectivo || 0;
+        const digV = x.r.conciliacion?.bancarizado || 0;
+
+        return `
+            <div class="fin-gt-row ${x.esAbierto ? 'is-open' : (bloqueado ? 'is-locked' : '')}" data-turno-id="${escaparHtmlFin(t.id)}">
+                <div class="fin-gt-info">
+                    <div class="fin-gt-title-line">
+                        <strong>Turno #${t.numero} • ${escaparHtmlFin(t.nombre || 'Caja')}</strong>
+                        ${badges.join('')}
+                    </div>
+                    <div class="fin-gt-meta-line">${trazaTxt}</div>
+                    <div class="fin-gt-metrics-line">
+                        <span>Ventas: <strong>${formatearArsFin(x.r.ventasNetas)}</strong></span>
+                        <span>(Efvo ${formatearArsFin(efvoV)} / Dig ${formatearArsFin(digV)})</span>
+                        <span>• Fondo: <strong>${formatearArsFin(x.fondoIni)}</strong></span>
+                        <span>• <strong>${x.ventasValidas.length}</strong> ${x.ventasValidas.length === 1 ? 'ticket' : 'tickets'}</span>
+                    </div>
+                </div>
+                <div class="fin-gt-actions">
+                    <button type="button" class="fin-gt-btn btn-detalle" data-gt-act="detalle" title="Ver radiografía completa, arqueo y tickets del turno">
+                        📋 Detalle
+                    </button>
+                    <button type="button" class="fin-gt-btn btn-auditar" data-gt-act="auditar" title="Cargar este turno en los 7 niveles de Finanzas">
+                        👁️ Auditar
+                    </button>
+                    ${!x.esAbierto ? `
+                        <button type="button" class="fin-gt-btn ${bloqueado ? 'btn-lock-on' : ''}" data-gt-act="candado" title="${bloqueado ? 'Quitar candado' : 'Proteger con candado'}">
+                            ${bloqueado ? '🔓' : '🔒'}
+                        </button>
+                        <button type="button" class="fin-gt-btn" data-gt-act="archivar" title="${archivado ? 'Restaurar a la lista' : 'Archivar turno'}">
+                            ${archivado ? '📤' : '📦'}
+                        </button>
+                        <button type="button" class="fin-gt-btn btn-del" data-gt-act="eliminar" ${bloqueado ? 'disabled title="Quita el candado antes de eliminar"' : 'title="Eliminar turno"'}>
+                            🗑️
+                        </button>
+                    ` : ''}
+                </div>
+            </div>
+        `;
+    }).join('');
+};
+
+function imprimirCorteZTermicoDirectoFin(x) {
+    const t = x.turno;
+    const r = x.r;
+    const comercio = obtenerNombreComercioFin().toUpperCase();
+    const ahoraTxt = new Date().toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const opAp = t.operadorApertura || t.operador || 'Cajero';
+    const opCi = t.operadorCierre || opAp;
+
+    const pad = (a, b) => {
+        const sB = String(b || '');
+        const sA = String(a || '').slice(0, Math.max(1, 39 - sB.length));
+        return sA + ' '.repeat(Math.max(1, 40 - sA.length - sB.length)) + sB;
+    };
+
+    const lineas = [
+        `  ${comercio.slice(0, 36)}`,
+        x.esAbierto ? '     CORTE PARCIAL DE TURNO (80MM)' : '    CIERRE DE TURNO / CORTE Z (80MM)',
+        '========================================',
+        pad(`TURNO: #${t.numero}`, `DUR: ${x.duracionTxt}`),
+        pad(`APERTURA: ${opAp.slice(0, 14)}`, new Date(t.fechaApertura).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })),
+        pad(`CIERRE: ${x.esAbierto ? 'EN CURSO' : opCi.slice(0, 14)}`, t.fechaCierre ? new Date(t.fechaCierre).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '-'),
+        '----------------------------------------',
+        pad(`VENTAS NETAS (${x.ventasValidas.length} TX):`, formatearArsFin(r.ventasNetas)),
+        pad(`TICKETS ANULADOS (${x.ventasAnuladas.length}):`, formatearArsFin(x.montoAnulado)),
+        pad('GASTOS OPEX:', `-${formatearArsFin(r.opexTotal)}`),
+        pad('GANANCIA NETA EST.:', formatearArsFin(r.utilidadNeta)),
+        '----------------------------------------',
+        'MEDIOS DE PAGO:'
+    ];
+
+    Object.entries(r.mediosMap || {}).sort((a, b) => b[1] - a[1]).forEach(([med, mon]) => {
+        lineas.push(pad(` - ${med.slice(0, 22)}:`, formatearArsFin(mon)));
+    });
+
+    lineas.push(
+        '========================================',
+        'ARQUEO DE EFECTIVO (GAVETA):',
+        pad('FONDO INICIAL:', formatearArsFin(x.fondoIni)),
+        pad('+ VENTAS EFECTIVO:', `+${formatearArsFin(r.ventasEfvo)}`),
+        pad('+ COBROS FIADO EFVO:', `+${formatearArsFin(r.cobranzasEfvo)}`),
+        pad('- SALIDAS / RETIROS:', `-${formatearArsFin(r.gastosCajaEfvo + r.retirosEfvo)}`),
+        pad('EFECTIVO ESPERADO:', formatearArsFin(x.efvoEsperado)),
+        pad('CONTEO FISICO REAL:', x.tieneConteo ? formatearArsFin(x.contadoReal) : 'SIN DECLARAR'),
+        pad('DIFERENCIA:', x.tieneConteo && x.diferencia !== null ? `${x.diferencia >= 0 ? '+' : '-'}${formatearArsFin(Math.abs(x.diferencia))}` : '-'),
+        '----------------------------------------',
+        `EMITIDO: ${ahoraTxt}`,
+        '    CAT-ALOGO ERP • CONTROL INTERNO',
+        '', ''
+    );
+
+    const esc = lineas.join('\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const prev = document.getElementById('cat-cortez-print-frame');
+    if (prev) prev.remove();
+
+    const iframe = document.createElement('iframe');
+    iframe.id = 'cat-cortez-print-frame';
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+    document.body.appendChild(iframe);
+
+    const w = iframe.contentWindow;
+    w.document.open();
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><style>@page{size:80mm auto;margin:0;}*{box-sizing:border-box;}body{margin:0;padding:2mm 2mm 4mm;width:80mm;font-family:'Courier New',Courier,monospace;color:#000;}pre{margin:0;font-size:8pt;line-height:1.25;white-space:pre;font-weight:600;}</style></head><body><pre>${esc}</pre></body></html>`);
+    w.document.close();
+
+    setTimeout(() => {
+        try { w.focus(); w.print(); }
+        finally { setTimeout(() => iframe.remove(), 1500); }
+    }, 120);
+}
+
+function asegurarModalDetalleTurnoFin() {
+    let modal = document.getElementById('modal-fin-turno-detalle');
+    if (modal) return modal;
+
+    const wrap = document.createElement('div');
+    wrap.innerHTML = `
+        <div class="fin-modal-overlay" id="modal-fin-turno-detalle" aria-hidden="true" style="z-index: 3150;">
+            <div class="fin-modal-box fin-modal-lg" style="max-width: 900px; width: 95%;" role="dialog" aria-labelledby="fin-td-title">
+                <header class="fin-modal-header">
+                    <div>
+                        <h3 id="fin-td-title">📋 Detalle de Turno</h3>
+                        <p id="fin-td-sub">Radiografía completa de caja, rentabilidad y comprobantes del turno.</p>
+                    </div>
+                    <button type="button" class="fin-modal-close" id="btn-cerrar-modal-fin-td">✕</button>
+                </header>
+
+                <div class="fin-modal-body" id="fin-td-body"></div>
+
+                <footer class="fin-modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+                    <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+                        <button type="button" class="fin-btn fin-btn-primary fin-btn-xs" id="btn-fin-td-pdf">📄 PDF Híbrido</button>
+                        <button type="button" class="fin-btn fin-btn-blue-soft fin-btn-xs" id="btn-fin-td-print">🖨️ Imprimir Corte Z (80mm)</button>
+                        <button type="button" class="fin-btn fin-btn-light fin-btn-xs" id="btn-fin-td-cargar">👁️ Cargar en Finanzas</button>
+                    </div>
+                    <button type="button" class="fin-btn fin-btn-light fin-btn-xs" id="btn-fin-td-cerrar-foot">Cerrar</button>
+                </footer>
+            </div>
+        </div>
+    `;
+    modal = wrap.firstElementChild;
+    document.body.appendChild(modal);
+
+    const cerrar = () => { modal.classList.remove('active'); modal.style.display = 'none'; };
+    modal.querySelector('#btn-cerrar-modal-fin-td')?.addEventListener('click', cerrar);
+    modal.querySelector('#btn-fin-td-cerrar-foot')?.addEventListener('click', cerrar);
+    modal.addEventListener('click', (e) => { if (e.target === modal) cerrar(); });
+
+    modal.querySelector('#btn-fin-td-pdf')?.addEventListener('click', () => {
+        const x = window._finTurnoDetalleActual;
+        if (!x) return;
+        const jsPDFCtor = window.jspdf?.jsPDF;
+        if (!jsPDFCtor) { alert('No se cargó jsPDF.'); return; }
+        const t = x.turno;
+        const opAp = t.operadorApertura || t.operador || 'Cajero';
+        const etiq = `Turno #${t.numero} (${opAp} • ${x.esAbierto ? 'Activo' : 'Cerrado'})`;
+        const doc = new jsPDFCtor({ orientation: 'p', unit: 'mm', format: 'a4' });
+        dibujarPaginaDiarioOHibridoPdf(doc, x.iniTs, x.finTs, etiq, t);
+        agregarPiesPaginaPdfFin(doc);
+        doc.save(`reporte-turno-${t.numero}.pdf`);
+    });
+
+    modal.querySelector('#btn-fin-td-print')?.addEventListener('click', () => {
+        if (window._finTurnoDetalleActual) imprimirCorteZTermicoDirectoFin(window._finTurnoDetalleActual);
+    });
+
+    modal.querySelector('#btn-fin-td-cargar')?.addEventListener('click', () => {
+        const x = window._finTurnoDetalleActual;
+        if (!x) return;
+        cerrar();
+        ejecutarAccionGestorTurnoFin(x.turno.id, 'auditar');
+    });
+
+    return modal;
+}
+
+function renderizarPestanaDetalleTurnoFin(x) {
+    const cont = document.getElementById('fin-td-tab-content');
+    if (!cont) return;
+
+    const tab = window.finanzasState.gtDetalleTab || 'tickets';
+    document.querySelectorAll('#fin-td-tabs .fin-td-tab').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-tdtab') === tab);
+    });
+
+    if (tab === 'tickets') {
+        if (x.ventasTurnoTodas.length === 0) {
+            cont.innerHTML = `<div style="text-align:center; padding:1.4rem; color:#64748b; font-size:0.8rem;">No se registraron tickets en este turno.</div>`;
+            return;
+        }
+        const filas = x.ventasTurnoTodas.map((v, idx) => {
+            const { montoFiado, montoCobrado, esAnulada } = obtenerDesgloseFiadoVentaFin(v);
+            const hora = new Date(v.fecha).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+            const medios = (v.pagos || []).map(p => normalizarNombreMedioPdfFin(p.medio)).join(' + ') || 'Efectivo';
+            let estHtml = '<span class="fin-est-pill est-pagado">OK</span>';
+            if (esAnulada) estHtml = '<span class="fin-est-pill est-anulado">ANULADO</span>';
+            else if (montoFiado > 0 && montoCobrado <= 0) estHtml = '<span class="fin-est-pill est-fiado">FIADO</span>';
+            else if (montoFiado > 0) estHtml = '<span class="fin-est-pill est-parcial">PARCIAL</span>';
+
+            return `
+                <tr class="fin-td-row-click" data-td-vidx="${idx}" title="Clic para abrir el comprobante completo">
+                    <td><strong>${escaparHtmlFin(v.numeroTicket || '—')}</strong></td>
+                    <td>${hora}</td>
+                    <td>${escaparHtmlFin(v.clienteNombre || 'Consumidor Final')}</td>
+                    <td>${escaparHtmlFin(medios)}</td>
+                    <td style="text-align:right; font-weight:800;" class="${esAnulada ? 'text-danger' : ''}">${formatearArsFin(v.total)}</td>
+                    <td style="text-align:right;">${estHtml}</td>
+                </tr>
+            `;
+        }).join('');
+
+        cont.innerHTML = `
+            <div class="fin-td-table-wrap">
+                <table class="fin-table">
+                    <thead>
+                        <tr>
+                            <th>TICKET</th><th>HORA</th><th>CLIENTE</th><th>MEDIO</th>
+                            <th style="text-align:right;">TOTAL</th><th style="text-align:right;">ESTADO</th>
+                        </tr>
+                    </thead>
+                    <tbody>${filas}</tbody>
+                </table>
+            </div>
+        `;
+
+        cont.querySelectorAll('tr[data-td-vidx]').forEach(tr => {
+            tr.addEventListener('click', () => {
+                const v = x.ventasTurnoTodas[parseInt(tr.getAttribute('data-td-vidx'), 10)];
+                if (v && typeof abrirModalTicketFinanzas === 'function') {
+                    abrirModalTicketFinanzas(v);
+                    if (window.TicketEngine?.mejorarModalTicketPC) window.TicketEngine.mejorarModalTicketPC(v);
+                }
+            });
+        });
+        return;
+    }
+
+    if (tab === 'salidas') {
+        if (x.salidasLista.length === 0) {
+            cont.innerHTML = `<div style="text-align:center; padding:1.4rem; color:#64748b; font-size:0.8rem;">No se registraron retiros ni gastos OPEX durante este turno.</div>`;
+            return;
+        }
+        const filas = x.salidasLista.map(s => {
+            const hora = new Date(s.fecha).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+            return `
+                <tr>
+                    <td>${hora}</td>
+                    <td><span class="fin-type-tag out">${escaparHtmlFin(s.tipo)}</span></td>
+                    <td><strong>${escaparHtmlFin(s.detalle)}</strong></td>
+                    <td>${escaparHtmlFin(s.medio)}</td>
+                    <td style="text-align:right; font-weight:800;" class="text-danger">-${formatearArsFin(s.monto)}</td>
+                </tr>
+            `;
+        }).join('');
+        cont.innerHTML = `
+            <div class="fin-td-table-wrap">
+                <table class="fin-table">
+                    <thead><tr><th>HORA</th><th>TIPO</th><th>DETALLE</th><th>MEDIO</th><th style="text-align:right;">MONTO</th></tr></thead>
+                    <tbody>${filas}</tbody>
+                </table>
+            </div>
+        `;
+        return;
+    }
+
+    // Tab Top Productos
+    const tops = x.r.topProductos || [];
+    if (tops.length === 0) {
+        cont.innerHTML = `<div style="text-align:center; padding:1.4rem; color:#64748b; font-size:0.8rem;">Sin productos vendidos en este turno.</div>`;
+        return;
+    }
+    const filasTop = tops.map((p, i) => `
+        <tr>
+            <td><strong>#${i + 1}</strong></td>
+            <td><strong>${escaparHtmlFin(p.nombre)}</strong></td>
+            <td style="text-align:right;">${p.cant} ${escaparHtmlFin(p.unidad)}</td>
+            <td style="text-align:right; font-weight:800;" class="text-emerald">${formatearArsFin(p.total)}</td>
+        </tr>
+    `).join('');
+    cont.innerHTML = `
+        <div class="fin-td-table-wrap">
+            <table class="fin-table">
+                <thead><tr><th>#</th><th>PRODUCTO</th><th style="text-align:right;">CANTIDAD</th><th style="text-align:right;">FACTURACIÓN</th></tr></thead>
+                <tbody>${filasTop}</tbody>
+            </table>
+        </div>
+    `;
+}
+
+function abrirModalDetalleTurnoFin(turnoId) {
+    asegurarEstilosGestorTurnosProFin();
+    const turnos = leerArrayLocalFin('cat_alogo_pos_turnos_v1');
+    const t = turnos.find(item => String(item.id) === String(turnoId));
+    if (!t) return;
+
+    const x = calcularRadiografiaTurnoFin(t);
+    window._finTurnoDetalleActual = x;
+    window.finanzasState.gtDetalleTab = 'tickets';
+
+    const modal = asegurarModalDetalleTurnoFin();
+    const opAp = t.operadorApertura || t.operador || t.cajeroNombre || 'Cajero';
+    const opCi = !x.esAbierto ? (t.operadorCierre || opAp) : 'En curso';
+    const fIni = new Date(t.fechaApertura).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const fFin = t.fechaCierre ? new Date(t.fechaCierre).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'En curso';
+    const devAp = t.dispositivoApertura === 'app_android' ? '📱 App Android' : '💻 Web PC';
+
+    modal.querySelector('#fin-td-title').textContent = `📋 Turno #${t.numero} • ${t.nombre || 'Caja #01'}`;
+    modal.querySelector('#fin-td-sub').textContent = `${x.esAbierto ? '🟢 Turno en curso' : '🔒 Turno cerrado'} • Duración: ${x.duracionTxt} • ${devAp}`;
+
+    let diffHtml = '<strong style="color:#64748b;">—</strong>';
+    if (x.tieneConteo && x.diferencia !== null) {
+        if (Math.abs(x.diferencia) <= 0.05) diffHtml = '<strong class="text-emerald">✅ $0 (Cuadre OK)</strong>';
+        else if (x.diferencia > 0) diffHtml = `<strong style="color:#d97706;">⚠️ +${formatearArsFin(x.diferencia)}</strong>`;
+        else diffHtml = `<strong class="text-danger">🔴 -${formatearArsFin(Math.abs(x.diferencia))}</strong>`;
+    }
+
+    const mediosPills = Object.entries(x.r.mediosMap || {})
+        .sort((a, b) => b[1] - a[1])
+        .map(([med, mon]) => `<span class="fin-td-medio-pill">${escaparHtmlFin(med)}: <strong>${formatearArsFin(mon)}</strong></span>`)
+        .join('') || '<span style="font-size:0.74rem; color:#64748b;">Sin cobros registrados</span>';
+
+    const body = modal.querySelector('#fin-td-body');
+    body.innerHTML = `
+        <div class="fin-td-grid-3">
+            <!-- 1. INFORMACIÓN Y TRAZABILIDAD -->
+            <div class="fin-td-card">
+                <div class="fin-td-card-title">📌 Información y Trazabilidad</div>
+                <div class="fin-td-row"><span>Turno ID:</span><strong>#${t.numero}</strong></div>
+                <div class="fin-td-row"><span>Apertura:</span><strong>${escaparHtmlFin(opAp)}</strong></div>
+                <div class="fin-td-row"><span>Inicio:</span><strong>${fIni}</strong></div>
+                <div class="fin-td-row"><span>Cierre:</span><strong>${escaparHtmlFin(opCi)}</strong></div>
+                <div class="fin-td-row"><span>Fin:</span><strong>${fFin}</strong></div>
+                <div class="fin-td-row is-hl"><span>Duración:</span><strong>${x.duracionTxt}</strong></div>
+                ${t.notasCierre ? `<div style="margin-top:4px; font-size:0.71rem; color:#475569; background:#ffffff; padding:4px 7px; border-radius:6px; border:1px solid #e2e8f0;">📝 ${escaparHtmlFin(t.notasCierre)}</div>` : ''}
+            </div>
+
+            <!-- 2. ARQUEO DE EFECTIVO (GAVETA) -->
+            <div class="fin-td-card">
+                <div class="fin-td-card-title">💵 Arqueo de Efectivo (Gaveta)</div>
+                <div class="fin-td-row"><span>Fondo Inicial:</span><strong>${formatearArsFin(x.fondoIni)}</strong></div>
+                <div class="fin-td-row"><span>(+) Ventas Efectivo:</span><strong class="text-emerald">+${formatearArsFin(x.r.ventasEfvo)}</strong></div>
+                <div class="fin-td-row"><span>(+) Cobros Fiado Efvo:</span><strong class="text-emerald">+${formatearArsFin(x.r.cobranzasEfvo)}</strong></div>
+                <div class="fin-td-row"><span>(-) Retiros / Gastos Efvo:</span><strong class="text-danger">-${formatearArsFin(x.r.gastosCajaEfvo + x.r.retirosEfvo)}</strong></div>
+                <div class="fin-td-row is-hl"><span>Efectivo Esperado:</span><strong>${formatearArsFin(x.efvoEsperado)}</strong></div>
+                <div class="fin-td-row"><span>Contado Real${x.fueCiego ? ' (Ciego)' : ''}:</span><strong>${x.tieneConteo ? formatearArsFin(x.contadoReal) : 'Sin declarar'}</strong></div>
+                <div class="fin-td-row"><span>Diferencia:</span>${diffHtml}</div>
+            </div>
+
+            <!-- 3. ESTADÍSTICAS Y RENTABILIDAD -->
+            <div class="fin-td-card">
+                <div class="fin-td-card-title">📊 Estadísticas y Rentabilidad</div>
+                <div class="fin-td-row"><span>Ventas Netas:</span><strong>${formatearArsFin(x.r.ventasNetas)}</strong></div>
+                <div class="fin-td-row"><span>Tickets Válidos:</span><strong>${x.ventasValidas.length} (${x.unidadesVendidas} u.)</strong></div>
+                <div class="fin-td-row"><span>Ticket Promedio:</span><strong>${formatearArsFin(x.ticketPromedio)}</strong></div>
+                <div class="fin-td-row"><span>Anulados:</span><strong class="${x.ventasAnuladas.length > 0 ? 'text-danger' : ''}">${x.ventasAnuladas.length}${x.montoAnulado > 0 ? ` (${formatearArsFin(x.montoAnulado)})` : ''}</strong></div>
+                <div class="fin-td-row is-hl"><span>Margen Bruto:</span><strong class="text-emerald">${formatearArsFin(x.r.margenBruto)} (${x.r.margenPct.toFixed(1)}%)</strong></div>
+                <div class="fin-td-row"><span>Gastos OPEX:</span><strong class="text-danger">-${formatearArsFin(x.r.opexTotal)}</strong></div>
+                <div class="fin-td-row"><span>Ganancia Neta:</span><strong class="${x.r.utilidadNeta >= 0 ? 'text-emerald' : 'text-danger'}">${formatearArsFin(x.r.utilidadNeta)} (${x.r.utilidadNetaPct.toFixed(1)}%)</strong></div>
+            </div>
+        </div>
+
+        <div class="fin-td-medios-bar">
+            <span style="font-size:0.71rem; font-weight:800; color:#475569; text-transform:uppercase;">Medios:</span>
+            ${mediosPills}
+        </div>
+
+        <div class="fin-td-tabs" id="fin-td-tabs">
+            <button type="button" class="fin-td-tab active" data-tdtab="tickets">🧾 Tickets (${x.ventasTurnoTodas.length})</button>
+            <button type="button" class="fin-td-tab" data-tdtab="salidas">💸 Retiros y Gastos (${x.salidasLista.length})</button>
+            <button type="button" class="fin-td-tab" data-tdtab="top">🏆 Top Productos (${(x.r.topProductos || []).length})</button>
+        </div>
+
+        <div id="fin-td-tab-content"></div>
+    `;
+
+    body.querySelector('#fin-td-tabs')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('.fin-td-tab');
+        if (!btn) return;
+        window.finanzasState.gtDetalleTab = btn.getAttribute('data-tdtab') || 'tickets';
+        renderizarPestanaDetalleTurnoFin(x);
+    });
+
+    renderizarPestanaDetalleTurnoFin(x);
+    modal.style.display = 'flex';
+    modal.classList.add('active');
 }
 
 function renderizarNivel4CxpAvanzadoFin() {
