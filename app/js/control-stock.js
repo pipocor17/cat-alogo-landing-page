@@ -328,6 +328,51 @@ function actualizarBadgeTransitoStock() {
 /* ==========================================================================
    KPIs Y TARJETA DE REPOSICIÓN AUTOMÁTICA 1-CLICK (CON VARIANTES)
    ========================================================================== */
+function calcularGruposCriticosStock() {
+    const lineas = construirLineasCatalogoParaPedido();
+    const gruposMap = new Map();
+    let totalLineasCriticas = 0;
+    let costoReordenTotal = 0;
+
+    lineas.forEach(l => {
+        if (l.stock > l.umbral) return;
+        totalLineasCriticas++;
+
+        const cantSug = sugerirCantidadPedidoLinea(l);
+        const prodRef = obtenerProductosStock().find(p => String(p.id) === String(l.prodId));
+        const ventaRef = Number(prodRef?.precioOferta) > 0 && Number(prodRef?.precioOferta) < Number(prodRef?.precioNormal)
+            ? Number(prodRef.precioOferta)
+            : (Number(prodRef?.precioNormal) || 0);
+        const costoUnitEst = l.costo > 0 ? l.costo : (ventaRef * 0.6);
+        const costoLinea = Math.round(cantSug * costoUnitEst * 100) / 100;
+        costoReordenTotal = Math.round((costoReordenTotal + costoLinea) * 100) / 100;
+
+        const provRaw = (l.proveedor || '').trim();
+        const sinProv = !provRaw || provRaw.toLowerCase() === 'sin proveedor';
+        const key = sinProv ? '__sin_prov__' : provRaw.toLowerCase();
+
+        if (!gruposMap.has(key)) {
+            gruposMap.set(key, {
+                key,
+                nombre: sinProv ? 'Sin proveedor asignado' : provRaw,
+                sinProveedor: sinProv,
+                items: 0,
+                costoEstimado: 0
+            });
+        }
+        const grp = gruposMap.get(key);
+        grp.items++;
+        grp.costoEstimado = Math.round((grp.costoEstimado + costoLinea) * 100) / 100;
+    });
+
+    const grupos = Array.from(gruposMap.values()).sort((a, b) => {
+        if (a.sinProveedor !== b.sinProveedor) return a.sinProveedor ? 1 : -1;
+        return b.items - a.items;
+    });
+
+    return { grupos, totalLineasCriticas, costoReordenTotal };
+}
+
 function renderizarKpisYAutoOrdenStock() {
     const productos = obtenerProductosStock();
     const totalSkus = productos.length;
@@ -337,24 +382,14 @@ function renderizarKpisYAutoOrdenStock() {
     let sumaMargenes = 0;
     let countConCosto = 0;
     let gananciaProyectada = 0;
-    let costoReordenEstimado = 0;
-    const proveedoresObjetivo = new Set();
 
     productos.forEach(p => {
-        const umbral = obtenerUmbralProducto(p);
         const costoBase = Math.max(0, Number(p.precioCosto) || 0);
         const tieneOfertaBase = Number(p.precioOferta) > 0 && Number(p.precioOferta) < Number(p.precioNormal);
         const ventaBase = tieneOfertaBase ? Number(p.precioOferta) : (Number(p.precioNormal) || 0);
         const tieneVariantes = Array.isArray(p.variantesDetalle) && p.variantesDetalle.length > 0;
-        const estadoProd = evaluarEstadoProductoStock(p);
 
-        if (estadoProd.critico) {
-            criticosCount++;
-            const prov = (p.proveedor || 'Sin proveedor').trim();
-            if (prov && prov.toLowerCase() !== 'sin proveedor') {
-                proveedoresObjetivo.add(prov);
-            }
-        }
+        if (evaluarEstadoProductoStock(p).critico) criticosCount++;
 
         if (tieneVariantes) {
             p.variantesDetalle.forEach(v => {
@@ -373,11 +408,6 @@ function renderizarKpisYAutoOrdenStock() {
                     countConCosto++;
                     gananciaProyectada += Math.max(0, vVenta - vCosto) * vStock;
                 }
-
-                if (vStock <= umbral) {
-                    const faltanteVar = Math.max(1, Math.ceil((umbral * 2) - vStock));
-                    costoReordenEstimado += faltanteVar * (vCosto > 0 ? vCosto : vVenta * 0.6);
-                }
             });
         } else {
             const stock = Math.max(0, Number(p.stock) || 0);
@@ -388,16 +418,16 @@ function renderizarKpisYAutoOrdenStock() {
                 countConCosto++;
                 gananciaProyectada += Math.max(0, ventaBase - costoBase) * stock;
             }
-
-            if (stock <= umbral) {
-                const faltanteSugerido = Math.max(1, Math.ceil((umbral * 2) - stock));
-                costoReordenEstimado += faltanteSugerido * (costoBase > 0 ? costoBase : ventaBase * 0.6);
-            }
         }
     });
 
+    const { grupos, totalLineasCriticas, costoReordenTotal } = calcularGruposCriticosStock();
     const margenProm = countConCosto > 0 ? (sumaMargenes / countConCosto).toFixed(1) : '0.0';
-    const cantOrdenes = proveedoresObjetivo.size > 0 ? proveedoresObjetivo.size : (criticosCount > 0 ? 1 : 0);
+    const cantOrdenes = grupos.length;
+
+    const provsObjTxt = grupos.length > 0
+        ? grupos.map(g => g.sinProveedor ? `Sin asignar (${g.items})` : `${g.nombre} (${g.items})`).join(', ')
+        : 'Sin faltantes';
 
     const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
 
@@ -407,10 +437,10 @@ function renderizarKpisYAutoOrdenStock() {
     setTxt('kpi-stock-margen', `${margenProm}%`);
     setTxt('kpi-stock-ganancia', `+${formatearMonedaArs(gananciaProyectada)} ARS`);
     setTxt('kpi-stock-ordenes', cantOrdenes.toLocaleString('es-AR'));
-    setTxt('kpi-stock-provs-obj', proveedoresObjetivo.size > 0 ? Array.from(proveedoresObjetivo).join(', ') : 'Sin faltantes');
+    setTxt('kpi-stock-provs-obj', provsObjTxt);
 
-    setTxt('auto-orden-count', criticosCount.toLocaleString('es-AR'));
-    setTxt('auto-orden-estimado', `${formatearMonedaArs(costoReordenEstimado)} ARS`);
+    setTxt('auto-orden-count', totalLineasCriticas.toLocaleString('es-AR'));
+    setTxt('auto-orden-estimado', `${formatearMonedaArs(costoReordenTotal)} ARS`);
 
     const kpiCardCritico = document.getElementById('kpi-card-critico');
     const kpiTag = document.getElementById('kpi-stock-critico-tag');
@@ -418,6 +448,51 @@ function renderizarKpisYAutoOrdenStock() {
     if (kpiTag) {
         kpiTag.textContent = criticosCount > 0 ? 'Urgente' : 'Saludable';
         kpiTag.classList.toggle('ok', criticosCount === 0);
+    }
+
+    // Desglose vivo dentro de la tarjeta verde "Reposición Automática 1-Click"
+    const btnGen = document.getElementById('btn-stock-generar-todos');
+    if (btnGen && btnGen.parentElement) {
+        let boxDesglose = document.getElementById('auto-orden-desglose');
+        if (!boxDesglose) {
+            boxDesglose = document.createElement('div');
+            boxDesglose.id = 'auto-orden-desglose';
+            boxDesglose.style.cssText = 'display:flex; flex-direction:column; gap:0.4rem; margin:0.75rem 0; max-height:150px; overflow-y:auto;';
+            btnGen.insertAdjacentElement('afterend', boxDesglose);
+
+            boxDesglose.addEventListener('click', (e) => {
+                const rowBtn = e.target.closest('[data-auto-prov]');
+                if (!rowBtn) return;
+                const provTarget = rowBtn.getAttribute('data-auto-prov');
+                abrirModalPedidoProveedor({ modoAuto: true, proveedor: provTarget });
+            });
+        }
+
+        if (grupos.length === 0) {
+            boxDesglose.innerHTML = `
+                <div style="padding:0.55rem 0.7rem; border-radius:9px; background:rgba(255,255,255,0.07); border:1px solid rgba(110,231,183,0.22); font-size:0.74rem; color:#a7f3d0;">
+                    ✅ Todo tu inventario está por encima del umbral mínimo.
+                </div>
+            `;
+        } else {
+            boxDesglose.innerHTML = grupos.map(g => {
+                const bg = g.sinProveedor ? 'rgba(245, 158, 11, 0.16)' : 'rgba(255, 255, 255, 0.08)';
+                const bd = g.sinProveedor ? 'rgba(251, 191, 36, 0.45)' : 'rgba(110, 231, 183, 0.25)';
+                const ico = g.sinProveedor ? '⚠️' : '🚚';
+                const targetVal = g.sinProveedor ? '__sin_prov__' : g.nombre;
+                return `
+                    <button type="button" data-auto-prov="${escaparHtmlStock(targetVal)}"
+                        style="width:100%; text-align:left; display:flex; justify-content:space-between; align-items:center; gap:0.5rem; padding:0.48rem 0.68rem; border-radius:9px; background:${bg}; border:1px solid ${bd}; color:#f8fafc; font-size:0.74rem; cursor:pointer; font-family:inherit;">
+                        <span style="font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                            ${ico} ${escaparHtmlStock(g.nombre)}
+                        </span>
+                        <span style="white-space:nowrap; font-size:0.71rem; color:#a7f3d0; font-weight:700;">
+                            ${g.items} ${g.items === 1 ? 'ítem' : 'ítems'} • ${formatearMonedaArs(g.costoEstimado)} ›
+                        </span>
+                    </button>
+                `;
+            }).join('');
+        }
     }
 }
 
@@ -801,6 +876,68 @@ function sugerirCantidadPedidoLinea(linea) {
     return Math.ceil(faltante);
 }
 
+function renderizarBarraAutoPedidoModal() {
+    const listEl = document.getElementById('ped-items-list');
+    if (!listEl) return;
+
+    let wrap = document.getElementById('ped-auto-tabs-wrap');
+    if (!wrap) {
+        wrap = document.createElement('div');
+        wrap.id = 'ped-auto-tabs-wrap';
+        wrap.style.cssText = 'display:none; flex-direction:column; gap:0.45rem; margin-bottom:0.55rem;';
+        listEl.insertAdjacentElement('beforebegin', wrap);
+
+        wrap.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-ped-autotab]');
+            if (!btn) return;
+            const target = btn.getAttribute('data-ped-autotab');
+            abrirModalPedidoProveedor({ modoAuto: true, proveedor: target });
+        });
+    }
+
+    const { grupos } = calcularGruposCriticosStock();
+    if (grupos.length === 0) {
+        wrap.style.display = 'none';
+        return;
+    }
+
+    const activoKey = window.stockState.pedProveedorNombre === '__todos__'
+        ? '__sin_prov__'
+        : String(window.stockState.pedProveedorNombre || '').toLowerCase();
+
+    const pillsHtml = grupos.map(g => {
+        const isActive = g.key === activoKey;
+        const target = g.sinProveedor ? '__sin_prov__' : g.nombre;
+        const styleBtn = isActive
+            ? 'background:#047857; color:#ffffff; border:1px solid #047857;'
+            : (g.sinProveedor
+                ? 'background:#fffbeb; color:#92400e; border:1px solid #fcd34d;'
+                : 'background:#f1f5f9; color:#334155; border:1px solid #cbd5e1;');
+        return `
+            <button type="button" data-ped-autotab="${escaparHtmlStock(target)}"
+                style="padding:0.26rem 0.65rem; border-radius:999px; font-size:0.72rem; font-weight:700; cursor:pointer; font-family:inherit; ${styleBtn}">
+                ${g.sinProveedor ? '⚠️' : '🚚'} ${escaparHtmlStock(g.nombre)} (${g.items})
+            </button>
+        `;
+    }).join('');
+
+    const mostrarAvisoSinProv = window.stockState.pedProveedorNombre === '__todos__' && grupos.some(g => g.sinProveedor);
+    const avisoHtml = mostrarAvisoSinProv
+        ? `<div style="padding:0.48rem 0.7rem; border-radius:9px; background:#fffbeb; border:1px solid #fde68a; color:#92400e; font-size:0.73rem; line-height:1.35;">
+               <strong>⚠️ Productos críticos sin proveedor asignado:</strong> ya fueron marcados con su cantidad sugerida. Elegí arriba en <strong>Proveedor Destino</strong> a quién querés enviarle este pedido.
+           </div>`
+        : '';
+
+    wrap.style.display = 'flex';
+    wrap.innerHTML = `
+        <div style="display:flex; align-items:center; gap:0.35rem; flex-wrap:wrap;">
+            <span style="font-size:0.68rem; font-weight:800; color:#64748b; text-transform:uppercase;">Faltantes:</span>
+            ${pillsHtml}
+        </div>
+        ${avisoHtml}
+    `;
+}
+
 function abrirModalPedidoProveedor(opciones = {}) {
     const modal = document.getElementById('modal-pedido-proveedor');
     if (!modal) return;
@@ -809,7 +946,9 @@ function abrirModalPedidoProveedor(opciones = {}) {
     const selProv = document.getElementById('ped-select-proveedor');
     if (!selProv) return;
 
+    const { grupos } = calcularGruposCriticosStock();
     let provInicial = opciones.proveedor || '';
+    const esModoSinProv = provInicial === '__sin_prov__';
 
     if (opciones.prodId) {
         const prod = obtenerProductosStock().find(p => String(p.id) === String(opciones.prodId));
@@ -819,14 +958,17 @@ function abrirModalPedidoProveedor(opciones = {}) {
     }
 
     if (opciones.modoAuto && !provInicial) {
-        const criticoConProv = obtenerProductosStock().find(p =>
-            evaluarEstadoProductoStock(p).critico &&
-            p.proveedor && p.proveedor.toLowerCase() !== 'sin proveedor'
-        );
-        if (criticoConProv) provInicial = criticoConProv.proveedor;
+        const primerConProv = grupos.find(g => !g.sinProveedor);
+        if (primerConProv) {
+            provInicial = primerConProv.nombre;
+        } else if (grupos.some(g => g.sinProveedor)) {
+            provInicial = '__todos__';
+        }
     }
 
-    if (!provInicial && proveedores.length > 0) {
+    if (esModoSinProv) {
+        provInicial = '__todos__';
+    } else if (!provInicial && proveedores.length > 0) {
         provInicial = proveedores[0].nombre;
     }
 
@@ -857,13 +999,14 @@ function abrirModalPedidoProveedor(opciones = {}) {
 
     const lineas = construirLineasCatalogoParaPedido();
     lineas.forEach(l => {
+        const provLinea = (l.proveedor || '').trim();
+        const lineaSinProv = !provLinea || provLinea.toLowerCase() === 'sin proveedor';
         const perteneceProv = window.stockState.pedProveedorNombre === '__todos__' ||
-            l.proveedor.toLowerCase() === window.stockState.pedProveedorNombre.toLowerCase();
+            provLinea.toLowerCase() === window.stockState.pedProveedorNombre.toLowerCase();
         const esCritico = l.stock <= l.umbral;
 
         let marcar = false;
         if (opciones.prodId && String(l.prodId) === String(opciones.prodId)) {
-            // Si el producto tiene variantes, marcar las variantes críticas (o todas si ninguna está crítica)
             const lineasMismoProd = lineas.filter(x => String(x.prodId) === String(opciones.prodId));
             const hayVarCritica = lineasMismoProd.some(x => x.stock <= x.umbral);
             marcar = hayVarCritica ? esCritico : true;
@@ -871,6 +1014,8 @@ function abrirModalPedidoProveedor(opciones = {}) {
                 window.stockState.pedVerTodos = true;
                 if (chkTodos) chkTodos.checked = true;
             }
+        } else if (esModoSinProv) {
+            marcar = esCritico && lineaSinProv;
         } else if (!opciones.prodId && perteneceProv && esCritico) {
             marcar = true;
         }
@@ -882,6 +1027,7 @@ function abrirModalPedidoProveedor(opciones = {}) {
         });
     });
 
+    renderizarBarraAutoPedidoModal();
     renderizarListaItemsPedido();
     actualizarResumenYMensajePedido();
     modal.classList.add('active');
