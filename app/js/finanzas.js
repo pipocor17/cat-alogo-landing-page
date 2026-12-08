@@ -5272,15 +5272,39 @@ function asegurarEstilosGestorTurnosProFin() {
     const st = document.createElement('style');
     st.id = 'fin-gt-pro-styles';
     st.textContent = `
-        /* Corrige saltos de línea no deseados dentro de las tarjetas de turno */
+        /* 1. Ventana más amplia y ordenada: Administrador de Turnos */
+        #modal-fin-gestor-turnos .fin-modal-box {
+            max-width: 1060px !important;
+            width: 96% !important;
+            max-height: 92vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        #modal-fin-gestor-turnos .fin-modal-header {
+            padding: 1.05rem 1.4rem;
+            flex-shrink: 0;
+        }
+        #modal-fin-gestor-turnos .fin-modal-body {
+            padding: 1.1rem 1.4rem;
+            overflow-y: auto;
+            flex: 1;
+        }
+        #fin-gt-list {
+            max-height: 50vh;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
         #fin-gt-list .fin-gt-row {
             align-items: center;
-            gap: 0.75rem;
+            justify-content: space-between;
+            gap: 1rem;
+            padding: 0.85rem 1rem;
         }
         #fin-gt-list .fin-gt-info {
             display: flex;
             flex-direction: column;
-            gap: 0.28rem;
+            gap: 0.3rem;
             min-width: 0;
             flex: 1;
         }
@@ -5288,19 +5312,19 @@ function asegurarEstilosGestorTurnosProFin() {
             display: flex;
             align-items: center;
             flex-wrap: wrap;
-            gap: 0.35rem;
-            font-size: 0.88rem;
+            gap: 0.4rem;
+            font-size: 0.9rem;
             color: #0f172a;
         }
         #fin-gt-list .fin-gt-meta-line,
         #fin-gt-list .fin-gt-metrics-line {
-            display: flex;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 0.35rem;
-            font-size: 0.74rem;
+            display: block;
+            font-size: 0.76rem;
             color: #475569;
-            line-height: 1.35;
+            line-height: 1.45;
+        }
+        #fin-gt-list .fin-gt-metrics-line span {
+            margin-right: 0.25rem;
         }
         #fin-gt-list .fin-gt-meta-line strong,
         #fin-gt-list .fin-gt-metrics-line strong {
@@ -5308,20 +5332,26 @@ function asegurarEstilosGestorTurnosProFin() {
             color: #0f172a;
             font-weight: 700;
         }
-        .fin-gt-aud-bar {
+        #fin-gt-list .fin-gt-actions {
             display: flex;
             align-items: center;
             gap: 0.4rem;
+            flex-shrink: 0;
+        }
+        .fin-gt-aud-bar {
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
             flex-wrap: wrap;
-            margin-bottom: 0.65rem;
+            margin-bottom: 0.75rem;
         }
         .fin-gt-aud-chip {
             border: 1px solid #cbd5e1;
             background: #ffffff;
             color: #334155;
-            font-size: 0.72rem;
+            font-size: 0.73rem;
             font-weight: 700;
-            padding: 0.28rem 0.65rem;
+            padding: 0.3rem 0.7rem;
             border-radius: 999px;
             cursor: pointer;
             transition: all 0.14s ease;
@@ -5339,55 +5369,79 @@ function asegurarEstilosGestorTurnosProFin() {
         }
         .fin-gt-btn.btn-detalle:hover { background: #1e293b; }
 
-        /* Modal Ficha Completa del Turno */
+        /* 2. Ventana más amplia y bordes corregidos: Detalle de Turno */
+        #modal-fin-turno-detalle .fin-modal-box {
+            max-width: 1060px !important;
+            width: 96% !important;
+            max-height: 92vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        #modal-fin-turno-detalle .fin-modal-header {
+            padding: 1.05rem 1.45rem;
+            flex-shrink: 0;
+        }
+        #modal-fin-turno-detalle #fin-td-body {
+            padding: 1.2rem 1.45rem;
+            overflow-y: auto;
+            flex: 1;
+        }
+        #modal-fin-turno-detalle .fin-modal-footer {
+            padding: 0.95rem 1.45rem !important;
+            margin: 0 !important;
+            border-top: 1px solid #e2e8f0;
+            background: #f8fafc;
+            flex-shrink: 0;
+        }
         .fin-td-grid-3 {
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 0.75rem;
+            gap: 0.9rem;
         }
-        @media (max-width: 780px) {
+        @media (max-width: 820px) {
             .fin-td-grid-3 { grid-template-columns: 1fr; }
         }
         .fin-td-card {
             background: #f8fafc;
             border: 1px solid #e2e8f0;
             border-radius: 12px;
-            padding: 0.8rem 0.9rem;
+            padding: 0.95rem 1.05rem;
             display: flex;
             flex-direction: column;
-            gap: 0.35rem;
+            gap: 0.4rem;
         }
         .fin-td-card-title {
-            font-size: 0.69rem;
+            font-size: 0.7rem;
             font-weight: 800;
             letter-spacing: 0.04em;
             text-transform: uppercase;
             color: #0f766e;
-            margin-bottom: 0.2rem;
+            margin-bottom: 0.25rem;
             border-bottom: 1px solid #e2e8f0;
-            padding-bottom: 0.3rem;
+            padding-bottom: 0.35rem;
         }
         .fin-td-row {
             display: flex;
             justify-content: space-between;
             align-items: baseline;
-            gap: 0.5rem;
-            font-size: 0.76rem;
+            gap: 0.6rem;
+            font-size: 0.78rem;
             color: #475569;
         }
         .fin-td-row strong { color: #0f172a; font-weight: 700; text-align: right; }
         .fin-td-row.is-hl {
-            margin-top: 0.2rem;
-            padding-top: 0.3rem;
+            margin-top: 0.25rem;
+            padding-top: 0.35rem;
             border-top: 1px dashed #cbd5e1;
-            font-size: 0.8rem;
+            font-size: 0.82rem;
         }
         .fin-td-medios-bar {
             display: flex;
             flex-wrap: wrap;
-            gap: 0.45rem;
-            margin: 0.8rem 0;
-            padding: 0.55rem 0.75rem;
+            gap: 0.5rem;
+            margin: 0.9rem 0;
+            padding: 0.65rem 0.85rem;
             background: #ffffff;
             border: 1px solid #e2e8f0;
             border-radius: 10px;
@@ -5397,28 +5451,28 @@ function asegurarEstilosGestorTurnosProFin() {
             display: inline-flex;
             align-items: center;
             gap: 0.3rem;
-            padding: 0.22rem 0.58rem;
+            padding: 0.25rem 0.65rem;
             border-radius: 999px;
             background: #f1f5f9;
-            font-size: 0.72rem;
+            font-size: 0.74rem;
             color: #1e293b;
             font-weight: 600;
         }
         .fin-td-tabs {
             display: flex;
-            gap: 0.4rem;
+            gap: 0.45rem;
             border-bottom: 1px solid #e2e8f0;
-            margin-bottom: 0.6rem;
-            padding-bottom: 0.45rem;
+            margin-bottom: 0.7rem;
+            padding-bottom: 0.5rem;
             flex-wrap: wrap;
         }
         .fin-td-tab {
             border: 1px solid #cbd5e1;
             background: #ffffff;
             color: #334155;
-            font-size: 0.75rem;
+            font-size: 0.76rem;
             font-weight: 700;
-            padding: 0.34rem 0.75rem;
+            padding: 0.38rem 0.8rem;
             border-radius: 9px;
             cursor: pointer;
         }
@@ -5428,7 +5482,7 @@ function asegurarEstilosGestorTurnosProFin() {
             color: #ffffff;
         }
         .fin-td-table-wrap {
-            max-height: 245px;
+            max-height: 270px;
             overflow-y: auto;
             border: 1px solid #e2e8f0;
             border-radius: 10px;
