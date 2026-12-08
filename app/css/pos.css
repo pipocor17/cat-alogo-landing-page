@@ -542,13 +542,13 @@
 /* COLUMNA DERECHA: TICKET ACTIVO */
 .pos-ticket-card {
     background: #ffffff;
-    border: 1px solid #e2e8f0;
+    border: 2.5px solid #334155;
     border-radius: 14px;
     padding: 1rem 1.05rem;
     display: flex;
     flex-direction: column;
     gap: 0.8rem;
-    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
 }
 
 .pos-client-strip {
