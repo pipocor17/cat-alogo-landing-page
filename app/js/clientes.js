@@ -149,6 +149,33 @@ function registrarLogCobranzaGlobal(registro) {
     localStorage.setItem(STORAGE_KEY_COBRANZAS, JSON.stringify(logs));
 }
 
+function obtenerMovimientosConSaldoCli(cli) {
+    const movs = Array.isArray(cli?.movimientos) ? cli.movimientos : [];
+    if (movs.length === 0) return [];
+
+    const ordenados = [...movs].sort(
+        (a, b) => (new Date(b.fecha).getTime() || 0) - (new Date(a.fecha).getTime() || 0)
+    );
+
+    let saldoCursor = Math.max(0, Math.round((Number(cli.saldoActual) || 0) * 100) / 100);
+
+    return ordenados.map((m) => {
+        const monto = Math.max(0, Number(m.monto) || 0);
+        const esDebito = m.tipo === 'debito';
+        const saldoRes = saldoCursor;
+        const saldoAnt = esDebito
+            ? Math.max(0, Math.round((saldoCursor - monto) * 100) / 100)
+            : Math.round((saldoCursor + monto) * 100) / 100;
+
+        saldoCursor = saldoAnt;
+        return {
+            ...m,
+            saldoAnterior: saldoAnt,
+            saldoResultante: saldoRes
+        };
+    });
+}
+
 function obtenerCobranzasHoyCli() {
     const clientes = obtenerClientesBoveda();
     const hoyStr = new Date().toDateString();
@@ -157,7 +184,7 @@ function obtenerCobranzasHoyCli() {
 
     clientes.forEach(c => {
         (c.movimientos || []).forEach(m => {
-            if (m.tipo === 'credito' && new Date(m.fecha).toDateString() === hoyStr) {
+            if (m.tipo === 'credito' && m.medio !== 'Anulación POS' && new Date(m.fecha).toDateString() === hoyStr) {
                 total += Number(m.monto) || 0;
                 cantidad++;
             }
@@ -489,7 +516,7 @@ function renderizarDetalleCliente() {
     const tonoActual = window.clientesState.tonoWa || 'amigable';
     const mensajeWa = construirMensajeWhatsAppCliente(cli, tonoActual);
 
-    const movs = Array.isArray(cli.movimientos) ? cli.movimientos : [];
+    const movs = obtenerMovimientosConSaldoCli(cli);
     const filasMovs = movs.length === 0
         ? `<tr><td colspan="5" style="text-align:center; color:#64748b; padding:1.25rem;">Sin movimientos registrados en esta cuenta corriente.</td></tr>`
         : movs.slice(0, 12).map(m => {
@@ -733,30 +760,33 @@ function registrarAbonoClienteActivo() {
         return;
     }
 
-    if (monto > saldoActual) {
+    if (monto > saldoActual + 0.01) {
         alert(`El monto ingresado (${formatearMonedaCli(monto)}) supera la deuda actual de ${formatearMonedaCli(saldoActual)}.`);
         if (inpMonto) inpMonto.value = saldoActual;
         return;
     }
 
-    const nuevoSaldo = Math.round(Math.max(0, saldoActual - monto) * 100) / 100;
+    const montoEfectivo = Math.min(monto, saldoActual);
+    const nuevoSaldo = Math.round(Math.max(0, saldoActual - montoEfectivo) * 100) / 100;
     const fechaIso = new Date().toISOString();
     const movimiento = {
         id: 'mov-' + Date.now(),
         fecha: fechaIso,
         tipo: 'credito',
         concepto: `Abono ${medio}`,
-        monto,
+        monto: montoEfectivo,
         medio,
         saldoAnterior: saldoActual,
         saldoResultante: nuevoSaldo
     };
 
     cli.saldoActual = nuevoSaldo;
+    cli.updatedAtMs = Date.now();
     if (!Array.isArray(cli.movimientos)) cli.movimientos = [];
     cli.movimientos.unshift(movimiento);
 
     guardarClientesBoveda(clientes);
+    window.CatAlogoSync?.procesarColaPendiente?.();
     registrarLogCobranzaGlobal({
         id: 'cob-' + Date.now(),
         fecha: fechaIso,
@@ -765,7 +795,7 @@ function registrarAbonoClienteActivo() {
         entidadNombre: cli.nombre,
         cuenta: cli.cuenta || '',
         concepto: `Abono a cuenta corriente (${medio})`,
-        monto,
+        monto: montoEfectivo,
         medio,
         saldoResultante: nuevoSaldo
     });
@@ -776,7 +806,7 @@ function registrarAbonoClienteActivo() {
         generarTicketAbono80mm(cli, movimiento);
     }
 
-    alert(`✅ Abono de ${formatearMonedaCli(monto)} (${medio}) registrado para ${cli.nombre}.\nNuevo saldo: ${formatearMonedaCli(nuevoSaldo)} ARS.`);
+    alert(`✅ Abono de ${formatearMonedaCli(montoEfectivo)} (${medio}) registrado para ${cli.nombre}.\nNuevo saldo: ${formatearMonedaCli(nuevoSaldo)} ARS.`);
 }
 
 /* ==========================================================================
@@ -947,7 +977,7 @@ function generarEstadoCuentaPdfCliente(cli) {
     doc.text('SALDO', 194, y, { align: 'right' });
 
     y += 8;
-    const movs = Array.isArray(cli.movimientos) ? cli.movimientos : [];
+    const movs = obtenerMovimientosConSaldoCli(cli);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
 
@@ -1393,6 +1423,7 @@ function guardarFiadoManualFormulario(e) {
     }
 
     cli.saldoActual = nuevoSaldo;
+    cli.updatedAtMs = Date.now();
     if (!Array.isArray(cli.movimientos)) cli.movimientos = [];
     cli.movimientos.unshift({
         id: 'mov-' + Date.now(),
@@ -1405,6 +1436,7 @@ function guardarFiadoManualFormulario(e) {
     });
 
     guardarClientesBoveda(clientes);
+    window.CatAlogoSync?.procesarColaPendiente?.();
     cerrarModalCargarFiado();
     renderizarTodoClientes();
 }
@@ -1674,7 +1706,7 @@ function construirLibroAuditadoCompleto() {
 
     obtenerClientesBoveda().forEach(cli => {
         (cli.movimientos || []).forEach(m => {
-            if (m.tipo !== 'credito') return;
+            if (m.tipo !== 'credito' || m.medio === 'Anulación POS') return;
             registros.push({
                 id: `cli-${cli.id}-${m.id}`,
                 fecha: m.fecha,
