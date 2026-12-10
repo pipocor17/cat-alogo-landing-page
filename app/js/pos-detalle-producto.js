@@ -170,45 +170,72 @@
         const style = document.createElement('style');
         style.id = STYLE_ID;
         style.textContent = `
-            /* Botón 👁️ en las tarjetas del catálogo POS */
+            /* Botón "Ver" (ficha de producto) en las tarjetas del catálogo POS */
+            .pos-prod-card {
+                position: relative;
+            }
             .pos-prod-card .pos-info-btn {
                 position: absolute;
                 top: 86px;
                 left: 8px;
                 z-index: 4;
-                width: 28px;
-                height: 28px;
+                height: 26px;
+                padding: 0 9px;
                 border-radius: 999px;
-                border: 1.5px solid rgba(255, 255, 255, 0.92);
-                background: rgba(15, 23, 42, 0.72);
-                color: #ffffff;
-                font-size: 13px;
+                border: 1px solid rgba(203, 213, 225, 0.95);
+                background: rgba(255, 255, 255, 0.94);
+                color: #0f172a;
+                font-family: Inter, system-ui, -apple-system, sans-serif;
+                font-size: 11px;
+                font-weight: 800;
+                letter-spacing: 0.01em;
                 line-height: 1;
-                display: flex;
+                display: inline-flex;
                 align-items: center;
                 justify-content: center;
+                gap: 4px;
                 cursor: pointer;
-                backdrop-filter: blur(3px);
-                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
-                transition: transform 0.14s ease, background 0.14s ease;
+                backdrop-filter: blur(6px);
+                box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+                transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.14s ease;
+            }
+            .pos-prod-card .pos-info-btn svg {
+                flex-shrink: 0;
             }
             .pos-prod-card .pos-info-btn:hover {
                 background: #047857;
-                transform: scale(1.12);
+                border-color: #047857;
+                color: #ffffff;
+                transform: translateY(-1px);
+                box-shadow: 0 4px 10px rgba(4, 120, 87, 0.28);
             }
             .pos-products-grid.view-list .pos-info-btn,
             .pos-products-grid.view-compact .pos-info-btn {
                 top: 50%;
                 left: auto;
-                right: 36px;
+                right: 38px;
                 transform: translateY(-50%);
-                width: 26px;
                 height: 26px;
-                font-size: 12px;
+                width: 26px;
+                padding: 0;
+            }
+            .pos-products-grid.view-list .pos-info-btn span,
+            .pos-products-grid.view-compact .pos-info-btn span {
+                display: none;
             }
             .pos-products-grid.view-list .pos-info-btn:hover,
             .pos-products-grid.view-compact .pos-info-btn:hover {
-                transform: translateY(-50%) scale(1.1);
+                transform: translateY(-50%) scale(1.08);
+            }
+            body.cat-dark-mode .pos-prod-card .pos-info-btn {
+                background: rgba(15, 23, 42, 0.88);
+                border-color: #475569;
+                color: #f8fafc;
+            }
+            body.cat-dark-mode .pos-prod-card .pos-info-btn:hover {
+                background: #047857;
+                border-color: #10b981;
+                color: #ffffff;
             }
             .pos-prod-card .pos-prod-img-wrap,
             .pos-prod-card .pos-prod-name {
@@ -1244,6 +1271,12 @@
         renderizarContenido();
         modal.classList.add('active');
         modal.setAttribute('aria-hidden', 'false');
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', inyectarEstilos, { once: true });
+    } else {
+        inyectarEstilos();
     }
 
     window.CatAlogoPosDetalle = { abrir, cerrar };

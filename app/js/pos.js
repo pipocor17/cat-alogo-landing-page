@@ -4005,7 +4005,7 @@ if (!window._posNotaTicketHooked) {
 
             return `
                 <article class="pos-prod-card ${sinStock ? 'out-of-stock' : ''} ${isPinned ? 'is-pinned' : ''}" data-prod-id="${p.id}">
-                    <button type="button" class="pos-info-btn" data-info-id="${p.id}" title="Ver ficha completa, fotos y precios por medio de pago">👁️</button>
+                    <button type="button" class="pos-info-btn" data-info-id="${p.id}" title="Ver ficha completa, fotos y precios por medio de pago"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span>Ver</span></button>
                     <button type="button" class="pos-pin-btn ${isPinned ? 'is-pinned' : ''}" data-pin-id="${p.id}" title="${isPinned ? 'Quitar anclado' : 'Anclar arriba en el catálogo'}">📌</button>
                     <div class="pos-prod-img-wrap">
                         ${badgeFrac ? `<span class="pos-badge-tl ${badgeFrac.clase}">${badgeFrac.texto}</span>` : ''}
