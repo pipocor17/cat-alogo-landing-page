@@ -1,32 +1,137 @@
 /* ==========================================================================
    EDITOR RÁPIDO DE FOTOS DE PRODUCTO (100% LOCAL • CANVAS HTML5 • WEBP)
-   Funciones v1: Recorte (Original / 1:1 / 4:5 / Libre), Rotar 90°, Espejo,
-   Brillo / Contraste / Saturación, Auto-Mejorar, Fondo de color y Margen.
+   Fase 1: Recorte (Original / 1:1 / 4:5 / Libre), Rotar 90°, Espejo,
+           Brillo / Contraste / Saturación, Auto-Mejorar, Fondo y Margen.
+   Fase 2: Marca de Agua automática del negocio (Texto / Logo) y Sellos Promo.
    ========================================================================== */
 (function () {
     const STYLE_ID = 'cat-editor-foto-styles';
     const MODAL_ID = 'cat-modal-editor-foto';
+
+    const SELLOS_PRESETS = [
+        { label: 'OFERTA',       bg: '#dc2626', fg: '#ffffff' },
+        { label: 'NUEVO',        bg: '#059669', fg: '#ffffff' },
+        { label: 'ENVÍO GRATIS', bg: '#2563eb', fg: '#ffffff' },
+        { label: '2x1',          bg: '#7c3aed', fg: '#ffffff' },
+        { label: 'ÚLTIMAS U.',   bg: '#d97706', fg: '#ffffff' },
+        { label: 'SIN TACC',     bg: '#16a34a', fg: '#ffffff' },
+        { label: 'MAYORISTA',    bg: '#0f172a', fg: '#ffffff' }
+    ];
 
     const state = {
         imgOriginal: null,
         srcOriginal: '',
         corsBloqueado: false,
         onGuardar: null,
-        rotacion: 0,         // 0, 90, 180, 270
+        tabActiva: 'ajustes',    // 'ajustes' | 'marca'
+
+        // Fase 1: Geometría, Luz y Fondo
+        rotacion: 0,             // 0, 90, 180, 270
         flipH: false,
-        brillo: 100,         // 50..150
-        contraste: 100,      // 50..150
-        saturacion: 100,     // 0..200
+        brillo: 100,             // 50..150
+        contraste: 100,          // 50..150
+        saturacion: 100,         // 0..200
         autoMejorado: false,
-        fondo: 'transparent', // 'transparent' | hex
-        margenPct: 0,        // 0..20
-        ratioMode: 'original', // 'original' | '1:1' | '4:5' | 'libre'
-        crop: { x: 0, y: 0, w: 1, h: 1 }, // normalizado 0..1 sobre imagen rotada
+        fondo: 'transparent',    // 'transparent' | hex
+        margenPct: 0,            // 0..20
+        ratioMode: 'original',   // 'original' | '1:1' | '4:5' | 'libre'
+        crop: { x: 0, y: 0, w: 1, h: 1 },
         viendoOriginal: false,
         drag: null,
-        // Geometría actual del lienzo de vista previa
-        viewBox: { x: 0, y: 0, w: 1, h: 1, tmpW: 1, tmpH: 1 }
+        viewBox: { x: 0, y: 0, w: 1, h: 1, tmpW: 1, tmpH: 1 },
+
+        // Fase 2A: Marca de Agua
+        wmActiva: false,
+        wmTipo: 'texto',         // 'texto' | 'logo' | 'ambos'
+        wmTexto: '',
+        wmPosicion: 'br',        // 'tl' | 'tr' | 'bl' | 'br' | 'center'
+        wmColor: 'light',        // 'light' | 'dark'
+        wmOpacidad: 55,          // 15..95
+        wmTamano: 100,           // 60..160
+        logoNegocioSrc: '',
+        logoNegocioImg: null,
+
+        // Fase 2B: Sello Promocional
+        selloActivo: false,
+        selloTexto: 'OFERTA',
+        selloEstilo: 'pill',     // 'pill' | 'tag' | 'circle'
+        selloBg: '#dc2626',
+        selloFg: '#ffffff',
+        selloPosicion: 'tl',     // 'tl' | 'tr' | 'bl' | 'br'
+        selloTamano: 100         // 70..140
     };
+
+    function leerJsonSeguro(key) {
+        try {
+            const raw = localStorage.getItem(key);
+            return raw ? JSON.parse(raw) : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function obtenerDatosNegocioLocal() {
+        const sysCfg = leerJsonSeguro('cat_alogo_sistema_cfg_v1') || {};
+        const pdfCfg = leerJsonSeguro('cat_alogo_pdf_config_v1') || {};
+        const webCfg = leerJsonSeguro('cat_alogo_web_config_v1') || {};
+
+        const nombre = String(
+            sysCfg?.negocio?.nombre ||
+            sysCfg?.nombreNegocio ||
+            pdfCfg?.headerNombre ||
+            webCfg?.nombre ||
+            'Mi Comercio'
+        ).trim();
+
+        const candidatosLogo = [
+            sysCfg?.negocio?.logo,
+            sysCfg?.negocio?.logoUrl,
+            sysCfg?.logoNegocio,
+            pdfCfg?.logoDataUrl,
+            pdfCfg?.logo,
+            webCfg?.logo
+        ];
+        const logoSrc = candidatosLogo.find(s => typeof s === 'string' && s.trim().length > 10) || '';
+
+        return { nombre, logoSrc };
+    }
+
+    function cargarLogoNegocioSiExiste(src) {
+        state.logoNegocioSrc = src || '';
+        state.logoNegocioImg = null;
+        if (!src) return;
+
+        const img = new Image();
+        if (src.startsWith('http')) img.crossOrigin = 'anonymous';
+        img.onload = () => {
+            state.logoNegocioImg = img;
+            actualizarDisponibilidadLogoUI();
+            if (state.wmActiva) dibujarVistaPrevia();
+        };
+        img.onerror = () => {
+            state.logoNegocioImg = null;
+            actualizarDisponibilidadLogoUI();
+        };
+        img.src = src;
+    }
+
+    function actualizarDisponibilidadLogoUI() {
+        const tieneLogo = Boolean(state.logoNegocioImg);
+        const btnLogo = document.querySelector('#cef-wm-tipo-group [data-wmtipo="logo"]');
+        const btnAmbos = document.querySelector('#cef-wm-tipo-group [data-wmtipo="ambos"]');
+        const aviso = document.getElementById('cef-wm-nologo-hint');
+
+        if (btnLogo) btnLogo.disabled = !tieneLogo;
+        if (btnAmbos) btnAmbos.disabled = !tieneLogo;
+        if (aviso) aviso.style.display = tieneLogo ? 'none' : 'block';
+
+        if (!tieneLogo && (state.wmTipo === 'logo' || state.wmTipo === 'ambos')) {
+            state.wmTipo = 'texto';
+            document.querySelectorAll('#cef-wm-tipo-group .cef-pill').forEach(b => {
+                b.classList.toggle('active', b.getAttribute('data-wmtipo') === 'texto');
+            });
+        }
+    }
 
     function inyectarEstilos() {
         if (document.getElementById(STYLE_ID)) return;
@@ -49,7 +154,7 @@
 
             .cef-modal {
                 width: 100%;
-                max-width: 920px;
+                max-width: 960px;
                 max-height: 92vh;
                 background: #ffffff;
                 border-radius: 18px;
@@ -93,7 +198,7 @@
 
             .cef-body {
                 display: grid;
-                grid-template-columns: 1.25fr 1fr;
+                grid-template-columns: 1.2fr 1fr;
                 gap: 0;
                 overflow: hidden;
                 flex: 1;
@@ -111,7 +216,7 @@
                 justify-content: center;
                 padding: 1rem;
                 position: relative;
-                min-height: 380px;
+                min-height: 390px;
             }
             .cef-canvas-wrap {
                 position: relative;
@@ -124,7 +229,7 @@
             }
             #cef-preview-canvas {
                 max-width: 100%;
-                max-height: 410px;
+                max-height: 420px;
                 border-radius: 10px;
                 touch-action: none;
                 cursor: grab;
@@ -173,13 +278,42 @@
             }
 
             .cef-controls-col {
-                padding: 1rem 1.15rem;
+                padding: 0.9rem 1.1rem;
                 overflow-y: auto;
                 display: flex;
                 flex-direction: column;
-                gap: 0.9rem;
+                gap: 0.8rem;
                 background: #ffffff;
             }
+
+            .cef-tabs {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 6px;
+                padding: 4px;
+                background: #f1f5f9;
+                border-radius: 12px;
+                flex-shrink: 0;
+            }
+            .cef-tab-btn {
+                border: none;
+                background: transparent;
+                color: #475569;
+                font-size: 0.78rem;
+                font-weight: 800;
+                padding: 0.5rem 0.65rem;
+                border-radius: 9px;
+                cursor: pointer;
+                font-family: inherit;
+                transition: all 0.15s ease;
+            }
+            .cef-tab-btn.active {
+                background: #ffffff;
+                color: #047857;
+                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+            }
+            .cef-tab-panel { display: none; flex-direction: column; gap: 0.8rem; }
+            .cef-tab-panel.active { display: flex; }
 
             .cef-section {
                 border: 1px solid #e2e8f0;
@@ -191,13 +325,31 @@
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
+                gap: 0.5rem;
                 margin-bottom: 0.55rem;
             }
             .cef-sec-head strong {
-                font-size: 0.78rem;
+                font-size: 0.76rem;
                 color: #0f172a;
                 text-transform: uppercase;
                 letter-spacing: 0.03em;
+            }
+
+            .cef-toggle-lbl {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.4rem;
+                font-size: 0.74rem;
+                font-weight: 800;
+                color: #047857;
+                cursor: pointer;
+                user-select: none;
+            }
+            .cef-toggle-lbl input {
+                width: 15px;
+                height: 15px;
+                accent-color: #047857;
+                cursor: pointer;
             }
 
             .cef-auto-btn {
@@ -219,27 +371,54 @@
 
             .cef-btn-row {
                 display: flex;
-                gap: 0.4rem;
+                gap: 0.38rem;
                 flex-wrap: wrap;
             }
             .cef-pill {
                 flex: 1;
-                min-width: 64px;
-                padding: 0.42rem 0.5rem;
+                min-width: 58px;
+                padding: 0.4rem 0.45rem;
                 border-radius: 8px;
                 border: 1px solid #cbd5e1;
                 background: #ffffff;
                 color: #334155;
-                font-size: 0.74rem;
+                font-size: 0.72rem;
                 font-weight: 700;
                 cursor: pointer;
                 text-align: center;
             }
-            .cef-pill:hover { border-color: #94a3b8; }
+            .cef-pill:hover:not(:disabled) { border-color: #94a3b8; }
+            .cef-pill:disabled { opacity: 0.45; cursor: not-allowed; }
             .cef-pill.active {
                 background: #047857;
                 border-color: #047857;
                 color: #ffffff;
+            }
+
+            .cef-text-inp {
+                width: 100%;
+                box-sizing: border-box;
+                padding: 0.48rem 0.65rem;
+                border-radius: 8px;
+                border: 1px solid #cbd5e1;
+                background: #ffffff;
+                color: #0f172a;
+                font-size: 0.78rem;
+                font-weight: 700;
+                outline: none;
+                font-family: inherit;
+            }
+            .cef-text-inp:focus {
+                border-color: #047857;
+                box-shadow: 0 0 0 2px rgba(4, 120, 87, 0.15);
+            }
+
+            .cef-field-lbl {
+                display: block;
+                font-size: 0.71rem;
+                font-weight: 700;
+                color: #475569;
+                margin: 0.5rem 0 0.25rem;
             }
 
             .cef-slider-row {
@@ -252,7 +431,7 @@
             .cef-slider-lbl {
                 display: flex;
                 justify-content: space-between;
-                font-size: 0.74rem;
+                font-size: 0.73rem;
                 font-weight: 700;
                 color: #334155;
             }
@@ -265,12 +444,12 @@
             .cef-bg-swatches {
                 display: flex;
                 align-items: center;
-                gap: 0.45rem;
+                gap: 0.42rem;
                 flex-wrap: wrap;
             }
             .cef-swatch {
-                width: 28px;
-                height: 28px;
+                width: 26px;
+                height: 26px;
                 border-radius: 8px;
                 border: 2px solid #cbd5e1;
                 cursor: pointer;
@@ -293,13 +472,47 @@
                 background-color: #ffffff;
             }
             .cef-color-custom {
-                width: 32px;
-                height: 28px;
+                width: 30px;
+                height: 26px;
                 border: 1px solid #cbd5e1;
                 border-radius: 8px;
                 padding: 2px;
                 background: #ffffff;
                 cursor: pointer;
+            }
+
+            .cef-presets-grid {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.35rem;
+                margin-bottom: 0.5rem;
+            }
+            .cef-preset-chip {
+                border: none;
+                border-radius: 999px;
+                padding: 0.28rem 0.62rem;
+                font-size: 0.68rem;
+                font-weight: 800;
+                cursor: pointer;
+                color: #ffffff;
+                opacity: 0.86;
+                transition: transform 0.12s ease, opacity 0.12s ease;
+            }
+            .cef-preset-chip:hover { opacity: 1; transform: translateY(-1px); }
+            .cef-preset-chip.active {
+                opacity: 1;
+                box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #0f172a;
+            }
+
+            .cef-sub-body.is-disabled {
+                opacity: 0.48;
+                pointer-events: none;
+            }
+            .cef-mini-hint {
+                font-size: 0.68rem;
+                color: #64748b;
+                margin-top: 0.35rem;
+                line-height: 1.35;
             }
 
             .cef-footer {
@@ -332,10 +545,7 @@
                 color: #ffffff;
             }
             .cef-btn-primary:hover { background: #065f46; }
-            .cef-btn-primary:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
-            }
+            .cef-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
         `;
         document.head.appendChild(st);
     }
@@ -345,6 +555,10 @@
         let modal = document.getElementById(MODAL_ID);
         if (modal) return modal;
 
+        const presetsHtml = SELLOS_PRESETS.map((p, idx) =>
+            `<button type="button" class="cef-preset-chip ${idx === 0 ? 'active' : ''}" data-sello-preset="${idx}" style="background:${p.bg}; color:${p.fg};">${p.label}</button>`
+        ).join('');
+
         const wrap = document.createElement('div');
         wrap.innerHTML = `
             <div class="cef-overlay" id="${MODAL_ID}" aria-hidden="true">
@@ -352,7 +566,7 @@
                     <header class="cef-header">
                         <div>
                             <h3 id="cef-title">🎨 Editor Rápido de Foto</h3>
-                            <p>Ajusta encuadre, luz, color y fondo. Al guardar se optimiza en WebP en tu Bóveda Local.</p>
+                            <p>Ajusta encuadre, luz, color, marca de agua y sellos. Al guardar se optimiza en WebP.</p>
                         </div>
                         <button type="button" class="cef-close" id="cef-btn-close">✕</button>
                     </header>
@@ -367,76 +581,171 @@
                                 <canvas id="cef-preview-canvas" width="460" height="380"></canvas>
                             </div>
                             <div class="cef-stage-bar">
-                                <span class="cef-stage-hint" id="cef-stage-hint">Arrastra el recuadro para mover o la esquina verde para redimensionar.</span>
+                                <span class="cef-stage-hint">Arrastra el recuadro para mover o la esquina verde para redimensionar.</span>
                                 <button type="button" class="cef-compare-btn" id="cef-btn-compare">👁️ Mantener: Ver Original</button>
                             </div>
                         </div>
 
                         <div class="cef-controls-col">
-                            <button type="button" class="cef-auto-btn" id="cef-btn-auto">✨ Auto-Mejorar Foto (1 Clic)</button>
+                            <div class="cef-tabs" id="cef-tabs-nav">
+                                <button type="button" class="cef-tab-btn active" data-ceftab="ajustes">🛠️ Ajustes y Fondo</button>
+                                <button type="button" class="cef-tab-btn" data-ceftab="marca">🏷️ Marca y Sellos</button>
+                            </div>
 
-                            <div class="cef-section">
-                                <div class="cef-sec-head">
-                                    <strong>📐 Recorte y Rotación</strong>
+                            <!-- PESTAÑA 1: AJUSTES, RECORTE Y FONDO -->
+                            <div class="cef-tab-panel active" id="cef-panel-ajustes">
+                                <button type="button" class="cef-auto-btn" id="cef-btn-auto">✨ Auto-Mejorar Foto (1 Clic)</button>
+
+                                <div class="cef-section">
+                                    <div class="cef-sec-head">
+                                        <strong>📐 Recorte y Rotación</strong>
+                                    </div>
+                                    <div class="cef-btn-row" id="cef-ratio-group">
+                                        <button type="button" class="cef-pill active" data-ratio="original">Original</button>
+                                        <button type="button" class="cef-pill" data-ratio="1:1">1:1</button>
+                                        <button type="button" class="cef-pill" data-ratio="4:5">4:5</button>
+                                        <button type="button" class="cef-pill" data-ratio="libre">Libre</button>
+                                    </div>
+                                    <div class="cef-btn-row" style="margin-top:0.5rem;">
+                                        <button type="button" class="cef-pill" id="cef-btn-rot-izq">↺ -90°</button>
+                                        <button type="button" class="cef-pill" id="cef-btn-rot-der">↻ +90°</button>
+                                        <button type="button" class="cef-pill" id="cef-btn-flip">⇄ Espejo</button>
+                                    </div>
                                 </div>
-                                <div class="cef-btn-row" id="cef-ratio-group">
-                                    <button type="button" class="cef-pill active" data-ratio="original">Original</button>
-                                    <button type="button" class="cef-pill" data-ratio="1:1">1:1</button>
-                                    <button type="button" class="cef-pill" data-ratio="4:5">4:5</button>
-                                    <button type="button" class="cef-pill" data-ratio="libre">Libre</button>
+
+                                <div class="cef-section">
+                                    <div class="cef-sec-head">
+                                        <strong>☀️ Luz y Color</strong>
+                                    </div>
+                                    <div class="cef-slider-row">
+                                        <div class="cef-slider-lbl"><span>Brillo</span><span id="cef-val-brillo">100%</span></div>
+                                        <input type="range" id="cef-rng-brillo" min="50" max="150" value="100">
+                                    </div>
+                                    <div class="cef-slider-row">
+                                        <div class="cef-slider-lbl"><span>Contraste</span><span id="cef-val-contraste">100%</span></div>
+                                        <input type="range" id="cef-rng-contraste" min="50" max="150" value="100">
+                                    </div>
+                                    <div class="cef-slider-row">
+                                        <div class="cef-slider-lbl"><span>Saturación</span><span id="cef-val-saturacion">100%</span></div>
+                                        <input type="range" id="cef-rng-saturacion" min="0" max="200" value="100">
+                                    </div>
                                 </div>
-                                <div class="cef-btn-row" style="margin-top:0.5rem;">
-                                    <button type="button" class="cef-pill" id="cef-btn-rot-izq">↺ -90°</button>
-                                    <button type="button" class="cef-pill" id="cef-btn-rot-der">↻ +90°</button>
-                                    <button type="button" class="cef-pill" id="cef-btn-flip">⇄ Espejo</button>
+
+                                <div class="cef-section">
+                                    <div class="cef-sec-head">
+                                        <strong>🎨 Fondo y Margen</strong>
+                                    </div>
+                                    <div class="cef-bg-swatches" id="cef-bg-swatches">
+                                        <button type="button" class="cef-swatch cef-swatch-checker active" data-bg="transparent" title="Transparente"></button>
+                                        <button type="button" class="cef-swatch" data-bg="#ffffff" style="background:#ffffff;" title="Blanco Estudio"></button>
+                                        <button type="button" class="cef-swatch" data-bg="#f1f5f9" style="background:#f1f5f9;" title="Gris Claro"></button>
+                                        <button type="button" class="cef-swatch" data-bg="#fef3c7" style="background:#fef3c7;" title="Crema Cálido"></button>
+                                        <button type="button" class="cef-swatch" data-bg="#0f172a" style="background:#0f172a;" title="Oscuro Premium"></button>
+                                        <input type="color" id="cef-bg-custom" class="cef-color-custom" value="#ffffff" title="Elegir cualquier color">
+                                    </div>
+                                    <div class="cef-slider-row" style="margin-top:0.65rem;">
+                                        <div class="cef-slider-lbl"><span>Margen / Aire alrededor</span><span id="cef-val-margen">0%</span></div>
+                                        <input type="range" id="cef-rng-margen" min="0" max="20" value="0">
+                                    </div>
                                 </div>
                             </div>
 
-                            <div class="cef-section">
-                                <div class="cef-sec-head">
-                                    <strong>☀️ Luz y Color</strong>
-                                </div>
-                                <div class="cef-slider-row">
-                                    <div class="cef-slider-lbl">
-                                        <span>Brillo</span>
-                                        <span id="cef-val-brillo">100%</span>
+                            <!-- PESTAÑA 2: MARCA DE AGUA Y SELLOS PROMOCIONALES -->
+                            <div class="cef-tab-panel" id="cef-panel-marca">
+                                <div class="cef-section">
+                                    <div class="cef-sec-head">
+                                        <strong>🛡️ Marca de Agua del Negocio</strong>
+                                        <label class="cef-toggle-lbl">
+                                            <input type="checkbox" id="cef-chk-wm">
+                                            <span>Activar</span>
+                                        </label>
                                     </div>
-                                    <input type="range" id="cef-rng-brillo" min="50" max="150" value="100">
-                                </div>
-                                <div class="cef-slider-row">
-                                    <div class="cef-slider-lbl">
-                                        <span>Contraste</span>
-                                        <span id="cef-val-contraste">100%</span>
-                                    </div>
-                                    <input type="range" id="cef-rng-contraste" min="50" max="150" value="100">
-                                </div>
-                                <div class="cef-slider-row">
-                                    <div class="cef-slider-lbl">
-                                        <span>Saturación</span>
-                                        <span id="cef-val-saturacion">100%</span>
-                                    </div>
-                                    <input type="range" id="cef-rng-saturacion" min="0" max="200" value="100">
-                                </div>
-                            </div>
 
-                            <div class="cef-section">
-                                <div class="cef-sec-head">
-                                    <strong>🎨 Fondo y Margen</strong>
-                                </div>
-                                <div class="cef-bg-swatches" id="cef-bg-swatches">
-                                    <button type="button" class="cef-swatch cef-swatch-checker active" data-bg="transparent" title="Transparente (ideal PNG sin fondo)"></button>
-                                    <button type="button" class="cef-swatch" data-bg="#ffffff" style="background:#ffffff;" title="Blanco Estudio"></button>
-                                    <button type="button" class="cef-swatch" data-bg="#f1f5f9" style="background:#f1f5f9;" title="Gris Claro"></button>
-                                    <button type="button" class="cef-swatch" data-bg="#fef3c7" style="background:#fef3c7;" title="Crema Cálido"></button>
-                                    <button type="button" class="cef-swatch" data-bg="#0f172a" style="background:#0f172a;" title="Oscuro Premium"></button>
-                                    <input type="color" id="cef-bg-custom" class="cef-color-custom" value="#ffffff" title="Elegir cualquier color de fondo">
-                                </div>
-                                <div class="cef-slider-row" style="margin-top:0.65rem;">
-                                    <div class="cef-slider-lbl">
-                                        <span>Margen / Aire alrededor</span>
-                                        <span id="cef-val-margen">0%</span>
+                                    <div class="cef-sub-body is-disabled" id="cef-wm-body">
+                                        <div class="cef-btn-row" id="cef-wm-tipo-group">
+                                            <button type="button" class="cef-pill active" data-wmtipo="texto">Texto</button>
+                                            <button type="button" class="cef-pill" data-wmtipo="logo">Solo Logo</button>
+                                            <button type="button" class="cef-pill" data-wmtipo="ambos">Logo + Texto</button>
+                                        </div>
+                                        <div class="cef-mini-hint" id="cef-wm-nologo-hint" style="display:none;">
+                                            💡 Cargá tu logotipo en <strong>Ajustes → Negocio</strong> para habilitar la marca de agua con logo.
+                                        </div>
+
+                                        <label class="cef-field-lbl" for="cef-inp-wm-texto">Texto de marca de agua</label>
+                                        <input type="text" id="cef-inp-wm-texto" class="cef-text-inp" maxlength="40" placeholder="Nombre de tu comercio...">
+
+                                        <label class="cef-field-lbl">Posición</label>
+                                        <div class="cef-btn-row" id="cef-wm-pos-group">
+                                            <button type="button" class="cef-pill" data-wmpos="tl" title="Arriba Izquierda">↖</button>
+                                            <button type="button" class="cef-pill" data-wmpos="tr" title="Arriba Derecha">↗</button>
+                                            <button type="button" class="cef-pill" data-wmpos="bl" title="Abajo Izquierda">↙</button>
+                                            <button type="button" class="cef-pill active" data-wmpos="br" title="Abajo Derecha">↘</button>
+                                            <button type="button" class="cef-pill" data-wmpos="center" title="Diagonal Centrada">╱ Centro</button>
+                                        </div>
+
+                                        <label class="cef-field-lbl">Tono del texto</label>
+                                        <div class="cef-btn-row" id="cef-wm-color-group">
+                                            <button type="button" class="cef-pill active" data-wmcolor="light">⚪ Claro (Blanco)</button>
+                                            <button type="button" class="cef-pill" data-wmcolor="dark">⚫ Oscuro (Negro)</button>
+                                        </div>
+
+                                        <div class="cef-slider-row">
+                                            <div class="cef-slider-lbl"><span>Opacidad</span><span id="cef-val-wm-opac">55%</span></div>
+                                            <input type="range" id="cef-rng-wm-opac" min="15" max="95" value="55">
+                                        </div>
+                                        <div class="cef-slider-row">
+                                            <div class="cef-slider-lbl"><span>Tamaño</span><span id="cef-val-wm-size">100%</span></div>
+                                            <input type="range" id="cef-rng-wm-size" min="60" max="160" value="100">
+                                        </div>
                                     </div>
-                                    <input type="range" id="cef-rng-margen" min="0" max="20" value="0">
+                                </div>
+
+                                <div class="cef-section">
+                                    <div class="cef-sec-head">
+                                        <strong>🏷️ Sello Promocional</strong>
+                                        <label class="cef-toggle-lbl">
+                                            <input type="checkbox" id="cef-chk-sello">
+                                            <span>Activar</span>
+                                        </label>
+                                    </div>
+
+                                    <div class="cef-sub-body is-disabled" id="cef-sello-body">
+                                        <div class="cef-presets-grid" id="cef-sello-presets">
+                                            ${presetsHtml}
+                                        </div>
+
+                                        <label class="cef-field-lbl" for="cef-inp-sello-texto">Texto del sello (editable)</label>
+                                        <input type="text" id="cef-inp-sello-texto" class="cef-text-inp" maxlength="22" value="OFERTA" placeholder="Ej: 20% OFF, CUOTAS...">
+
+                                        <label class="cef-field-lbl">Estilo y Color</label>
+                                        <div class="cef-btn-row" id="cef-sello-estilo-group" style="margin-bottom:0.45rem;">
+                                            <button type="button" class="cef-pill active" data-sestilo="pill">Pastilla</button>
+                                            <button type="button" class="cef-pill" data-sestilo="tag">Etiqueta</button>
+                                            <button type="button" class="cef-pill" data-sestilo="circle">Círculo</button>
+                                        </div>
+                                        <div class="cef-bg-swatches" id="cef-sello-colors">
+                                            <button type="button" class="cef-swatch active" data-sbg="#dc2626" style="background:#dc2626;" title="Rojo Oferta"></button>
+                                            <button type="button" class="cef-swatch" data-sbg="#059669" style="background:#059669;" title="Verde Nuevo"></button>
+                                            <button type="button" class="cef-swatch" data-sbg="#2563eb" style="background:#2563eb;" title="Azul Envío"></button>
+                                            <button type="button" class="cef-swatch" data-sbg="#d97706" style="background:#d97706;" title="Ámbar Destacado"></button>
+                                            <button type="button" class="cef-swatch" data-sbg="#7c3aed" style="background:#7c3aed;" title="Violeta Promo"></button>
+                                            <button type="button" class="cef-swatch" data-sbg="#0f172a" style="background:#0f172a;" title="Negro Premium"></button>
+                                            <input type="color" id="cef-sello-custom" class="cef-color-custom" value="#dc2626" title="Color personalizado">
+                                        </div>
+
+                                        <label class="cef-field-lbl">Esquina</label>
+                                        <div class="cef-btn-row" id="cef-sello-pos-group">
+                                            <button type="button" class="cef-pill active" data-spos="tl">↖ Arriba Izq</button>
+                                            <button type="button" class="cef-pill" data-spos="tr">↗ Arriba Der</button>
+                                            <button type="button" class="cef-pill" data-spos="bl">↙ Abajo Izq</button>
+                                            <button type="button" class="cef-pill" data-spos="br">↘ Abajo Der</button>
+                                        </div>
+
+                                        <div class="cef-slider-row">
+                                            <div class="cef-slider-lbl"><span>Tamaño del sello</span><span id="cef-val-sello-size">100%</span></div>
+                                            <input type="range" id="cef-rng-sello-size" min="70" max="140" value="100">
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -478,6 +787,175 @@
         return c;
     }
 
+    function dibujarRectRedondeado(ctx, x, y, w, h, r) {
+        const rad = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + rad, y);
+        ctx.arcTo(x + w, y, x + w, y + h, rad);
+        ctx.arcTo(x + w, y + h, x, y + h, rad);
+        ctx.arcTo(x, y + h, x, y, rad);
+        ctx.arcTo(x, y, x + w, y, rad);
+        ctx.closePath();
+    }
+
+    function colorTextoContraste(hex) {
+        const clean = String(hex || '').replace('#', '');
+        if (clean.length !== 6) return '#ffffff';
+        const r = parseInt(clean.slice(0, 2), 16);
+        const g = parseInt(clean.slice(2, 4), 16);
+        const b = parseInt(clean.slice(4, 6), 16);
+        const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        return lum > 0.65 ? '#0f172a' : '#ffffff';
+    }
+
+    /* --- DIBUJO DE MARCA DE AGUA (DENTRO DEL ÁREA DE RECORTE) --- */
+    function dibujarMarcaDeAgua(ctx, rx, ry, rw, rh) {
+        if (!state.wmActiva) return;
+
+        const texto = String(state.wmTexto || '').trim();
+        const usarLogo = (state.wmTipo === 'logo' || state.wmTipo === 'ambos') && Boolean(state.logoNegocioImg);
+        const usarTexto = (state.wmTipo === 'texto' || state.wmTipo === 'ambos') && texto.length > 0;
+        if (!usarLogo && !usarTexto) return;
+
+        const base = Math.min(rw, rh);
+        const factor = state.wmTamano / 100;
+        const fontSize = Math.max(10, Math.round(base * 0.052 * factor));
+        const margin = Math.max(8, Math.round(base * 0.04));
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(rx, ry, rw, rh);
+        ctx.clip();
+
+        ctx.globalAlpha = Math.max(0.1, Math.min(1, state.wmOpacidad / 100));
+        ctx.font = `800 ${fontSize}px Inter, system-ui, sans-serif`;
+        ctx.textBaseline = 'middle';
+
+        const logoH = usarLogo ? Math.round(fontSize * 1.65) : 0;
+        const logoW = usarLogo
+            ? Math.round(logoH * ((state.logoNegocioImg.naturalWidth || 1) / Math.max(1, state.logoNegocioImg.naturalHeight || 1)))
+            : 0;
+        const gap = (usarLogo && usarTexto) ? Math.round(fontSize * 0.45) : 0;
+        const textW = usarTexto ? Math.ceil(ctx.measureText(texto).width) : 0;
+        const totalW = logoW + gap + textW;
+        const totalH = Math.max(logoH, fontSize);
+
+        const dibujarContenido = (cx, cy) => {
+            const startX = cx - totalW / 2;
+            if (usarLogo) {
+                ctx.drawImage(state.logoNegocioImg, startX, cy - logoH / 2, logoW, logoH);
+            }
+            if (usarTexto) {
+                const esOscuro = state.wmColor === 'dark';
+                ctx.fillStyle = esOscuro ? '#0f172a' : '#ffffff';
+                ctx.shadowColor = esOscuro ? 'rgba(255,255,255,0.65)' : 'rgba(15,23,42,0.75)';
+                ctx.shadowBlur = Math.max(2, Math.round(fontSize * 0.16));
+                ctx.shadowOffsetX = 0;
+                ctx.shadowOffsetY = 1;
+                ctx.textAlign = 'left';
+                ctx.fillText(texto, startX + logoW + gap, cy);
+            }
+        };
+
+        if (state.wmPosicion === 'center') {
+            ctx.translate(rx + rw / 2, ry + rh / 2);
+            ctx.rotate((-24 * Math.PI) / 180);
+            dibujarContenido(0, 0);
+        } else {
+            let cx = rx + rw - margin - totalW / 2;
+            let cy = ry + rh - margin - totalH / 2;
+            if (state.wmPosicion === 'tl') {
+                cx = rx + margin + totalW / 2;
+                cy = ry + margin + totalH / 2;
+            } else if (state.wmPosicion === 'tr') {
+                cx = rx + rw - margin - totalW / 2;
+                cy = ry + margin + totalH / 2;
+            } else if (state.wmPosicion === 'bl') {
+                cx = rx + margin + totalW / 2;
+                cy = ry + rh - margin - totalH / 2;
+            }
+            dibujarContenido(cx, cy);
+        }
+
+        ctx.restore();
+    }
+
+    /* --- DIBUJO DE SELLO PROMOCIONAL (DENTRO DEL ÁREA DE RECORTE) --- */
+    function dibujarSelloPromo(ctx, rx, ry, rw, rh) {
+        if (!state.selloActivo) return;
+        const texto = String(state.selloTexto || '').trim().toUpperCase();
+        if (!texto) return;
+
+        const base = Math.min(rw, rh);
+        const factor = state.selloTamano / 100;
+        const margin = Math.max(8, Math.round(base * 0.04));
+        const fgColor = colorTextoContraste(state.selloBg);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(rx, ry, rw, rh);
+        ctx.clip();
+
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.32)';
+        ctx.shadowBlur = Math.max(4, Math.round(base * 0.02));
+        ctx.shadowOffsetY = 2;
+
+        if (state.selloEstilo === 'circle') {
+            const radius = Math.max(22, Math.round(base * 0.115 * factor));
+            let cx = rx + margin + radius;
+            let cy = ry + margin + radius;
+            if (state.selloPosicion === 'tr') { cx = rx + rw - margin - radius; cy = ry + margin + radius; }
+            else if (state.selloPosicion === 'bl') { cx = rx + margin + radius; cy = ry + rh - margin - radius; }
+            else if (state.selloPosicion === 'br') { cx = rx + rw - margin - radius; cy = ry + rh - margin - radius; }
+
+            ctx.fillStyle = state.selloBg;
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.shadowColor = 'transparent';
+            ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+            ctx.lineWidth = Math.max(1.5, radius * 0.06);
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius * 0.86, 0, Math.PI * 2);
+            ctx.stroke();
+
+            const fontSize = Math.max(9, Math.round(radius * 0.36));
+            ctx.font = `900 ${fontSize}px Inter, system-ui, sans-serif`;
+            ctx.fillStyle = fgColor;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(texto, cx, cy, radius * 1.55);
+        } else {
+            const fontSize = Math.max(10, Math.round(base * 0.046 * factor));
+            ctx.font = `900 ${fontSize}px Inter, system-ui, sans-serif`;
+            const textW = Math.ceil(ctx.measureText(texto).width);
+            const padX = Math.round(fontSize * 0.72);
+            const padY = Math.round(fontSize * 0.42);
+            const boxW = Math.min(rw - margin * 2, textW + padX * 2);
+            const boxH = fontSize + padY * 2;
+            const rad = state.selloEstilo === 'pill' ? boxH / 2 : Math.round(fontSize * 0.35);
+
+            let bx = rx + margin;
+            let by = ry + margin;
+            if (state.selloPosicion === 'tr') { bx = rx + rw - margin - boxW; by = ry + margin; }
+            else if (state.selloPosicion === 'bl') { bx = rx + margin; by = ry + rh - margin - boxH; }
+            else if (state.selloPosicion === 'br') { bx = rx + rw - margin - boxW; by = ry + rh - margin - boxH; }
+
+            ctx.fillStyle = state.selloBg;
+            dibujarRectRedondeado(ctx, bx, by, boxW, boxH, rad);
+            ctx.fill();
+
+            ctx.shadowColor = 'transparent';
+            ctx.fillStyle = fgColor;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(texto, bx + boxW / 2, by + boxH / 2 + 0.5, boxW - padX);
+        }
+
+        ctx.restore();
+    }
+
     function aplicarRatioPreset(modo) {
         state.ratioMode = modo;
         const tmp = construirCanvasRotado();
@@ -496,12 +974,7 @@
                 cw = 1;
                 ch = imgRatio / targetRatio;
             }
-            state.crop = {
-                x: (1 - cw) / 2,
-                y: (1 - ch) / 2,
-                w: cw,
-                h: ch
-            };
+            state.crop = { x: (1 - cw) / 2, y: (1 - ch) / 2, w: cw, h: ch };
         } else if (modo === 'libre') {
             if (state.crop.w > 0.98 && state.crop.h > 0.98) {
                 state.crop = { x: 0.08, y: 0.08, w: 0.84, h: 0.84 };
@@ -577,13 +1050,20 @@
         ctx.drawImage(tmp, padPx, padPx, drawW - padPx * 2, drawH - padPx * 2);
         ctx.restore();
 
-        // 3. Superposición de recorte si no es "Original" ni viendo original
-        if (!state.viendoOriginal && state.ratioMode !== 'original') {
-            const cx = Math.round(state.crop.x * drawW);
-            const cy = Math.round(state.crop.y * drawH);
-            const cw = Math.round(state.crop.w * drawW);
-            const ch = Math.round(state.crop.h * drawH);
+        // Área activa (completa o recortada) para previsualizar marca y sello en su posición real
+        const cx = state.ratioMode === 'original' ? 0 : Math.round(state.crop.x * drawW);
+        const cy = state.ratioMode === 'original' ? 0 : Math.round(state.crop.y * drawH);
+        const cw = state.ratioMode === 'original' ? drawW : Math.round(state.crop.w * drawW);
+        const ch = state.ratioMode === 'original' ? drawH : Math.round(state.crop.h * drawH);
 
+        // 3. Marca de agua y Sello promocional
+        if (!state.viendoOriginal) {
+            dibujarMarcaDeAgua(ctx, cx, cy, cw, ch);
+            dibujarSelloPromo(ctx, cx, cy, cw, ch);
+        }
+
+        // 4. Superposición de recorte
+        if (!state.viendoOriginal && state.ratioMode !== 'original') {
             ctx.save();
             ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
             ctx.fillRect(0, 0, drawW, cy);
@@ -591,7 +1071,6 @@
             ctx.fillRect(0, cy, cx, ch);
             ctx.fillRect(cx + cw, cy, drawW - (cx + cw), ch);
 
-            // Borde del recorte + regla de tercios
             ctx.strokeStyle = '#ffffff';
             ctx.lineWidth = 2;
             ctx.strokeRect(cx + 1, cy + 1, Math.max(1, cw - 2), Math.max(1, ch - 2));
@@ -605,7 +1084,6 @@
             ctx.moveTo(cx, cy + (ch * 2) / 3); ctx.lineTo(cx + cw, cy + (ch * 2) / 3);
             ctx.stroke();
 
-            // Tirador inferior derecho (verde) para redimensionar
             const hSz = 16;
             ctx.fillStyle = '#10b981';
             ctx.strokeStyle = '#ffffff';
@@ -645,21 +1123,29 @@
         ctx.drawImage(tmp, sx, sy, sw, sh, padPx, padPx, outW - padPx * 2, outH - padPx * 2);
         ctx.filter = 'none';
 
+        // Estampar marca de agua y sello promocional en alta resolución
+        dibujarMarcaDeAgua(ctx, 0, 0, outW, outH);
+        dibujarSelloPromo(ctx, 0, 0, outW, outH);
+
         const webp = out.toDataURL('image/webp', 0.88);
         return webp.startsWith('data:image/webp') ? webp : out.toDataURL('image/png');
     }
 
-    function sincronizarSlidersUI() {
-        const set = (id, val, lblId, suf = '%') => {
+    function sincronizarUI() {
+        const setRng = (id, val, lblId, suf = '%') => {
             const el = document.getElementById(id);
             const lbl = document.getElementById(lblId);
             if (el) el.value = val;
             if (lbl) lbl.textContent = `${val}${suf}`;
         };
-        set('cef-rng-brillo', state.brillo, 'cef-val-brillo');
-        set('cef-rng-contraste', state.contraste, 'cef-val-contraste');
-        set('cef-rng-saturacion', state.saturacion, 'cef-val-saturacion');
-        set('cef-rng-margen', state.margenPct, 'cef-val-margen');
+
+        setRng('cef-rng-brillo', state.brillo, 'cef-val-brillo');
+        setRng('cef-rng-contraste', state.contraste, 'cef-val-contraste');
+        setRng('cef-rng-saturacion', state.saturacion, 'cef-val-saturacion');
+        setRng('cef-rng-margen', state.margenPct, 'cef-val-margen');
+        setRng('cef-rng-wm-opac', state.wmOpacidad, 'cef-val-wm-opac');
+        setRng('cef-rng-wm-size', state.wmTamano, 'cef-val-wm-size');
+        setRng('cef-rng-sello-size', state.selloTamano, 'cef-val-sello-size');
 
         const btnAuto = document.getElementById('cef-btn-auto');
         if (btnAuto) {
@@ -670,9 +1156,67 @@
         document.querySelectorAll('#cef-bg-swatches .cef-swatch').forEach(b => {
             b.classList.toggle('active', b.getAttribute('data-bg') === state.fondo);
         });
+
+        // Marca de agua UI
+        const chkWm = document.getElementById('cef-chk-wm');
+        const wmBody = document.getElementById('cef-wm-body');
+        if (chkWm) chkWm.checked = state.wmActiva;
+        if (wmBody) wmBody.classList.toggle('is-disabled', !state.wmActiva);
+
+        const inpWm = document.getElementById('cef-inp-wm-texto');
+        if (inpWm && document.activeElement !== inpWm) inpWm.value = state.wmTexto;
+
+        document.querySelectorAll('#cef-wm-tipo-group .cef-pill').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-wmtipo') === state.wmTipo);
+        });
+        document.querySelectorAll('#cef-wm-pos-group .cef-pill').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-wmpos') === state.wmPosicion);
+        });
+        document.querySelectorAll('#cef-wm-color-group .cef-pill').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-wmcolor') === state.wmColor);
+        });
+
+        // Sello promocional UI
+        const chkSello = document.getElementById('cef-chk-sello');
+        const selloBody = document.getElementById('cef-sello-body');
+        if (chkSello) chkSello.checked = state.selloActivo;
+        if (selloBody) selloBody.classList.toggle('is-disabled', !state.selloActivo);
+
+        const inpSello = document.getElementById('cef-inp-sello-texto');
+        if (inpSello && document.activeElement !== inpSello) inpSello.value = state.selloTexto;
+
+        const inpSelloColor = document.getElementById('cef-sello-custom');
+        if (inpSelloColor) inpSelloColor.value = state.selloBg;
+
+        document.querySelectorAll('#cef-sello-estilo-group .cef-pill').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-sestilo') === state.selloEstilo);
+        });
+        document.querySelectorAll('#cef-sello-pos-group .cef-pill').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-spos') === state.selloPosicion);
+        });
+        document.querySelectorAll('#cef-sello-colors .cef-swatch').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-sbg') === state.selloBg);
+        });
+        document.querySelectorAll('#cef-sello-presets .cef-preset-chip').forEach((b, idx) => {
+            const p = SELLOS_PRESETS[idx];
+            b.classList.toggle('active', p && p.label === state.selloTexto.toUpperCase());
+        });
+
+        actualizarDisponibilidadLogoUI();
+    }
+
+    function cambiarTab(tab) {
+        state.tabActiva = tab === 'marca' ? 'marca' : 'ajustes';
+        document.querySelectorAll('#cef-tabs-nav .cef-tab-btn').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-ceftab') === state.tabActiva);
+        });
+        document.querySelectorAll('.cef-tab-panel').forEach(p => {
+            p.classList.toggle('active', p.id === `cef-panel-${state.tabActiva}`);
+        });
     }
 
     function restablecerEstado() {
+        const datosNeg = obtenerDatosNegocioLocal();
         state.rotacion = 0;
         state.flipH = false;
         state.brillo = 100;
@@ -685,7 +1229,24 @@
         state.crop = { x: 0, y: 0, w: 1, h: 1 };
         state.viendoOriginal = false;
 
-        sincronizarSlidersUI();
+        state.wmActiva = false;
+        state.wmTipo = 'texto';
+        state.wmTexto = datosNeg.nombre;
+        state.wmPosicion = 'br';
+        state.wmColor = 'light';
+        state.wmOpacidad = 55;
+        state.wmTamano = 100;
+
+        state.selloActivo = false;
+        state.selloTexto = 'OFERTA';
+        state.selloEstilo = 'pill';
+        state.selloBg = '#dc2626';
+        state.selloPosicion = 'tl';
+        state.selloTamano = 100;
+
+        cargarLogoNegocioSiExiste(datosNeg.logoSrc);
+        cambiarTab('ajustes');
+        sincronizarUI();
         aplicarRatioPreset('original');
     }
 
@@ -702,6 +1263,12 @@
         modal.addEventListener('click', (e) => {
             if (e.target === modal || e.target.closest('#cef-btn-close') || e.target.closest('#cef-btn-cancel')) {
                 cerrar();
+                return;
+            }
+
+            const tabBtn = e.target.closest('.cef-tab-btn');
+            if (tabBtn) {
+                cambiarTab(tabBtn.getAttribute('data-ceftab'));
                 return;
             }
 
@@ -738,7 +1305,7 @@
                     state.contraste = 100;
                     state.saturacion = 100;
                 }
-                sincronizarSlidersUI();
+                sincronizarUI();
                 dibujarVistaPrevia();
                 return;
             }
@@ -746,7 +1313,65 @@
             const sw = e.target.closest('#cef-bg-swatches .cef-swatch');
             if (sw) {
                 state.fondo = sw.getAttribute('data-bg');
-                sincronizarSlidersUI();
+                sincronizarUI();
+                dibujarVistaPrevia();
+                return;
+            }
+
+            // Controles Marca de Agua
+            const wmTipoBtn = e.target.closest('#cef-wm-tipo-group .cef-pill');
+            if (wmTipoBtn && !wmTipoBtn.disabled) {
+                state.wmTipo = wmTipoBtn.getAttribute('data-wmtipo');
+                sincronizarUI();
+                dibujarVistaPrevia();
+                return;
+            }
+            const wmPosBtn = e.target.closest('#cef-wm-pos-group .cef-pill');
+            if (wmPosBtn) {
+                state.wmPosicion = wmPosBtn.getAttribute('data-wmpos');
+                sincronizarUI();
+                dibujarVistaPrevia();
+                return;
+            }
+            const wmColorBtn = e.target.closest('#cef-wm-color-group .cef-pill');
+            if (wmColorBtn) {
+                state.wmColor = wmColorBtn.getAttribute('data-wmcolor');
+                sincronizarUI();
+                dibujarVistaPrevia();
+                return;
+            }
+
+            // Controles Sello Promocional
+            const presetBtn = e.target.closest('#cef-sello-presets .cef-preset-chip');
+            if (presetBtn) {
+                const idx = parseInt(presetBtn.getAttribute('data-sello-preset'), 10);
+                const preset = SELLOS_PRESETS[idx];
+                if (preset) {
+                    state.selloTexto = preset.label;
+                    state.selloBg = preset.bg;
+                    sincronizarUI();
+                    dibujarVistaPrevia();
+                }
+                return;
+            }
+            const sEstBtn = e.target.closest('#cef-sello-estilo-group .cef-pill');
+            if (sEstBtn) {
+                state.selloEstilo = sEstBtn.getAttribute('data-sestilo');
+                sincronizarUI();
+                dibujarVistaPrevia();
+                return;
+            }
+            const sPosBtn = e.target.closest('#cef-sello-pos-group .cef-pill');
+            if (sPosBtn) {
+                state.selloPosicion = sPosBtn.getAttribute('data-spos');
+                sincronizarUI();
+                dibujarVistaPrevia();
+                return;
+            }
+            const sColBtn = e.target.closest('#cef-sello-colors .cef-swatch');
+            if (sColBtn) {
+                state.selloBg = sColBtn.getAttribute('data-sbg');
+                sincronizarUI();
                 dibujarVistaPrevia();
                 return;
             }
@@ -774,32 +1399,52 @@
             }
         });
 
-        // Sliders y color personalizado
-        modal.addEventListener('input', (e) => {
-            if (e.target.id === 'cef-rng-brillo') {
-                state.brillo = parseInt(e.target.value, 10) || 100;
-                state.autoMejorado = false;
-                sincronizarSlidersUI();
+        // Checkboxes de activación
+        modal.addEventListener('change', (e) => {
+            if (e.target.id === 'cef-chk-wm') {
+                state.wmActiva = e.target.checked;
+                sincronizarUI();
                 dibujarVistaPrevia();
-            } else if (e.target.id === 'cef-rng-contraste') {
-                state.contraste = parseInt(e.target.value, 10) || 100;
-                state.autoMejorado = false;
-                sincronizarSlidersUI();
-                dibujarVistaPrevia();
-            } else if (e.target.id === 'cef-rng-saturacion') {
-                state.saturacion = parseInt(e.target.value, 10) || 100;
-                state.autoMejorado = false;
-                sincronizarSlidersUI();
-                dibujarVistaPrevia();
-            } else if (e.target.id === 'cef-rng-margen') {
-                state.margenPct = parseInt(e.target.value, 10) || 0;
-                sincronizarSlidersUI();
-                dibujarVistaPrevia();
-            } else if (e.target.id === 'cef-bg-custom') {
-                state.fondo = e.target.value;
-                sincronizarSlidersUI();
+            } else if (e.target.id === 'cef-chk-sello') {
+                state.selloActivo = e.target.checked;
+                sincronizarUI();
                 dibujarVistaPrevia();
             }
+        });
+
+        // Sliders, textos y selectores de color
+        modal.addEventListener('input', (e) => {
+            const id = e.target.id;
+            if (id === 'cef-rng-brillo') {
+                state.brillo = parseInt(e.target.value, 10) || 100;
+                state.autoMejorado = false;
+            } else if (id === 'cef-rng-contraste') {
+                state.contraste = parseInt(e.target.value, 10) || 100;
+                state.autoMejorado = false;
+            } else if (id === 'cef-rng-saturacion') {
+                state.saturacion = parseInt(e.target.value, 10) || 100;
+                state.autoMejorado = false;
+            } else if (id === 'cef-rng-margen') {
+                state.margenPct = parseInt(e.target.value, 10) || 0;
+            } else if (id === 'cef-bg-custom') {
+                state.fondo = e.target.value;
+            } else if (id === 'cef-inp-wm-texto') {
+                state.wmTexto = e.target.value;
+            } else if (id === 'cef-rng-wm-opac') {
+                state.wmOpacidad = parseInt(e.target.value, 10) || 55;
+            } else if (id === 'cef-rng-wm-size') {
+                state.wmTamano = parseInt(e.target.value, 10) || 100;
+            } else if (id === 'cef-inp-sello-texto') {
+                state.selloTexto = e.target.value;
+            } else if (id === 'cef-sello-custom') {
+                state.selloBg = e.target.value;
+            } else if (id === 'cef-rng-sello-size') {
+                state.selloTamano = parseInt(e.target.value, 10) || 100;
+            } else {
+                return;
+            }
+            sincronizarUI();
+            dibujarVistaPrevia();
         });
 
         // Comparador "Antes / Después"
@@ -859,7 +1504,6 @@
                     if (state.ratioMode === '1:1' || state.ratioMode === '4:5') {
                         const targetRatio = state.ratioMode === '1:1' ? 1 : (4 / 5);
                         const imgRatio = state.viewBox.tmpW / state.viewBox.tmpH;
-                        // Relación en coordenadas normalizadas: (nw * tmpW) / (nh * tmpH) = targetRatio
                         nh = (nw * imgRatio) / targetRatio;
                         if (o.y + nh > 1) {
                             nh = 1 - o.y;
@@ -899,7 +1543,6 @@
             const img = new Image();
             if (conCors && src.startsWith('http')) img.crossOrigin = 'anonymous';
             img.onload = () => {
-                // Verificar si el canvas queda habilitado para exportar
                 try {
                     const testC = document.createElement('canvas');
                     testC.width = 1; testC.height = 1;
@@ -921,7 +1564,6 @@
             };
             img.onerror = () => {
                 if (conCors && src.startsWith('http')) {
-                    // Reintento sin CORS solo para mostrar aviso claro
                     cargar(false);
                 } else {
                     alert('No se pudo cargar la imagen para editar.');
