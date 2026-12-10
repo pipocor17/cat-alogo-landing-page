@@ -1206,9 +1206,21 @@ function renderizarGaleriaSlots() {
                         calidad: 0.86,
                         maxLado: 900
                     });
+                    const fotoAnterior = galeriaImagenes[i];
                     galeriaImagenes[i] = finalWebp;
                     renderizarGaleriaSlots();
-                    mostrarEstadoCargaImagen('success', '✅ Fondo eliminado, centrado 1:1 y optimizado en WebP liviano.');
+                    mostrarEstadoCargaImagen(
+                        'success',
+                        `✅ Fondo eliminado y optimizado en WebP. <button type="button" id="btn-undo-bg-slot" style="margin-left:8px;padding:2px 8px;border-radius:6px;border:1px solid #047857;background:#ffffff;color:#047857;font-weight:700;cursor:pointer;">↩️ Deshacer</button>`
+                    );
+                    const btnUndoBg = document.getElementById('btn-undo-bg-slot');
+                    if (btnUndoBg) {
+                        btnUndoBg.addEventListener('click', () => {
+                            galeriaImagenes[i] = fotoAnterior;
+                            renderizarGaleriaSlots();
+                            mostrarEstadoCargaImagen('info', '↩️ Se restauró la foto original.');
+                        });
+                    }
                 } catch (err) {
                     console.error(err);
                     mostrarEstadoCargaImagen('error', `❌ ${err?.message || 'No se pudo quitar el fondo.'}`);
