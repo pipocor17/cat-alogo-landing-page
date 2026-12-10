@@ -70,6 +70,42 @@
         }
     }
 
+    function esSrcImagenValido(val) {
+        if (typeof val !== 'string') return false;
+        const s = val.trim();
+        return s.startsWith('data:image/') || /^https?:\/\//i.test(s) || s.startsWith('blob:');
+    }
+
+    function buscarLogoEnObjeto(obj, profundidad = 0) {
+        if (!obj || typeof obj !== 'object' || profundidad > 4) return '';
+
+        // 1) Prioridad: claves que contengan "logo" (evitando avatar/foto de usuario)
+        for (const [k, v] of Object.entries(obj)) {
+            if (/usuario|avatar|user/i.test(k)) continue;
+            if (/logo/i.test(k) && esSrcImagenValido(v)) {
+                return v.trim();
+            }
+        }
+
+        // 2) Búsqueda recursiva en sub-objetos del negocio (negocio, comercio, empresa, etc.)
+        for (const [k, v] of Object.entries(obj)) {
+            if (/usuario|avatar|user/i.test(k)) continue;
+            if (v && typeof v === 'object' && !Array.isArray(v)) {
+                const encontrado = buscarLogoEnObjeto(v, profundidad + 1);
+                if (encontrado) return encontrado;
+            }
+        }
+
+        // 3) Respaldo: cualquier data:image dentro de un sub-objeto explícito de negocio
+        const subNeg = obj.negocio || obj.perfilNegocio || obj.comercio || obj.empresa;
+        if (subNeg && typeof subNeg === 'object') {
+            for (const v of Object.values(subNeg)) {
+                if (esSrcImagenValido(v)) return v.trim();
+            }
+        }
+        return '';
+    }
+
     function obtenerDatosNegocioLocal() {
         const sysCfg = leerJsonSeguro('cat_alogo_sistema_cfg_v1') || {};
         const pdfCfg = leerJsonSeguro('cat_alogo_pdf_config_v1') || {};
@@ -77,21 +113,41 @@
 
         const nombre = String(
             sysCfg?.negocio?.nombre ||
+            sysCfg?.perfilNegocio?.nombre ||
             sysCfg?.nombreNegocio ||
             pdfCfg?.headerNombre ||
             webCfg?.nombre ||
             'Mi Comercio'
         ).trim();
 
-        const candidatosLogo = [
-            sysCfg?.negocio?.logo,
-            sysCfg?.negocio?.logoUrl,
-            sysCfg?.logoNegocio,
-            pdfCfg?.logoDataUrl,
-            pdfCfg?.logo,
-            webCfg?.logo
-        ];
-        const logoSrc = candidatosLogo.find(s => typeof s === 'string' && s.trim().length > 10) || '';
+        let logoSrc =
+            buscarLogoEnObjeto(sysCfg) ||
+            buscarLogoEnObjeto(pdfCfg) ||
+            buscarLogoEnObjeto(webCfg);
+
+        // Respaldo: revisar otras claves de configuración de Cat-Alogo en localStorage
+        if (!logoSrc) {
+            try {
+                for (let i = 0; i < localStorage.length; i++) {
+                    const key = localStorage.key(i) || '';
+                    if (!/^cat_alogo_/i.test(key)) continue;
+                    if (/productos|ventas|turnos|clientes|movimientos|cobranzas|pedidos/i.test(key)) continue;
+                    const raw = localStorage.getItem(key) || '';
+                    if (!raw) continue;
+                    if (/logo/i.test(key) && esSrcImagenValido(raw)) {
+                        logoSrc = raw.trim();
+                        break;
+                    }
+                    if (raw.startsWith('{')) {
+                        const encontrado = buscarLogoEnObjeto(leerJsonSeguro(key));
+                        if (encontrado) {
+                            logoSrc = encontrado;
+                            break;
+                        }
+                    }
+                }
+            } catch (_) { /* ignorar */ }
+        }
 
         return { nombre, logoSrc };
     }
@@ -99,20 +155,35 @@
     function cargarLogoNegocioSiExiste(src) {
         state.logoNegocioSrc = src || '';
         state.logoNegocioImg = null;
-        if (!src) return;
+        if (!src) {
+            actualizarDisponibilidadLogoUI();
+            return;
+        }
 
-        const img = new Image();
-        if (src.startsWith('http')) img.crossOrigin = 'anonymous';
-        img.onload = () => {
-            state.logoNegocioImg = img;
-            actualizarDisponibilidadLogoUI();
-            if (state.wmActiva) dibujarVistaPrevia();
+        const esHttp = /^https?:\/\//i.test(src);
+        const candidatos = esHttp
+            ? [src, `https://wsrv.nl/?url=${encodeURIComponent(src)}&output=png`]
+            : [src];
+
+        const intentar = (idx) => {
+            if (idx >= candidatos.length) {
+                console.warn('[EditorFoto] No se pudo cargar el logo para canvas:', src);
+                state.logoNegocioImg = null;
+                actualizarDisponibilidadLogoUI();
+                return;
+            }
+            const img = new Image();
+            if (/^https?:\/\//i.test(candidatos[idx])) img.crossOrigin = 'anonymous';
+            img.onload = () => {
+                state.logoNegocioImg = img;
+                actualizarDisponibilidadLogoUI();
+                if (state.wmActiva) dibujarVistaPrevia();
+            };
+            img.onerror = () => intentar(idx + 1);
+            img.src = candidatos[idx];
         };
-        img.onerror = () => {
-            state.logoNegocioImg = null;
-            actualizarDisponibilidadLogoUI();
-        };
-        img.src = src;
+
+        intentar(0);
     }
 
     function actualizarDisponibilidadLogoUI() {
@@ -668,7 +739,11 @@
                                             <button type="button" class="cef-pill" data-wmtipo="ambos">Logo + Texto</button>
                                         </div>
                                         <div class="cef-mini-hint" id="cef-wm-nologo-hint" style="display:none;">
-                                            💡 Cargá tu logotipo en <strong>Ajustes → Negocio</strong> para habilitar la marca de agua con logo.
+                                            💡 No se detectó un logotipo compatible. Cargalo en <strong>Ajustes → Negocio</strong> o elegilo ahora:
+                                        </div>
+                                        <div style="margin-top:0.45rem; display:flex; align-items:center; gap:0.45rem;">
+                                            <label class="cef-pill" for="cef-file-wm-logo" style="flex:0 1 auto; cursor:pointer;">🖼️ Subir / Cambiar Logo</label>
+                                            <input type="file" id="cef-file-wm-logo" accept="image/*" hidden>
                                         </div>
 
                                         <label class="cef-field-lbl" for="cef-inp-wm-texto">Texto de marca de agua</label>
@@ -1399,7 +1474,7 @@
             }
         });
 
-        // Checkboxes de activación
+        // Checkboxes de activación y carga directa de logo
         modal.addEventListener('change', (e) => {
             if (e.target.id === 'cef-chk-wm') {
                 state.wmActiva = e.target.checked;
@@ -1409,6 +1484,20 @@
                 state.selloActivo = e.target.checked;
                 sincronizarUI();
                 dibujarVistaPrevia();
+            } else if (e.target.id === 'cef-file-wm-logo') {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    const dataUrl = String(ev.target.result || '');
+                    if (!dataUrl) return;
+                    cargarLogoNegocioSiExiste(dataUrl);
+                    state.wmActiva = true;
+                    if (state.wmTipo === 'texto') state.wmTipo = 'ambos';
+                    sincronizarUI();
+                };
+                reader.readAsDataURL(file);
             }
         });
 
