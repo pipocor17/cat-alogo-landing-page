@@ -58,7 +58,15 @@
         selloBg: '#dc2626',
         selloFg: '#ffffff',
         selloPosicion: 'tl',     // 'tl' | 'tr' | 'bl' | 'br'
-        selloTamano: 100         // 70..140
+        selloTamano: 100,        // 70..140
+
+        // Fase 3: Tapar / Censurar (Blur o Bloque Sólido)
+        taparModoDibujo: false,
+        taparTipo: 'blur',       // 'blur' | 'solid'
+        taparBlur: 12,           // 4..24
+        taparColor: '#ffffff',
+        mascaras: [],            // [{ tipo, x, y, w, h, intensidad, color }]
+        mascaraEnCurso: null
     };
 
     function leerJsonSeguro(key) {
@@ -359,12 +367,15 @@
 
             .cef-tabs {
                 display: grid;
-                grid-template-columns: 1fr 1fr;
-                gap: 6px;
+                grid-template-columns: repeat(3, 1fr);
+                gap: 5px;
                 padding: 4px;
                 background: #f1f5f9;
                 border-radius: 12px;
                 flex-shrink: 0;
+            }
+            #cef-preview-canvas.is-drawing {
+                cursor: crosshair !important;
             }
             .cef-tab-btn {
                 border: none;
@@ -659,8 +670,9 @@
 
                         <div class="cef-controls-col">
                             <div class="cef-tabs" id="cef-tabs-nav">
-                                <button type="button" class="cef-tab-btn active" data-ceftab="ajustes">🛠️ Ajustes y Fondo</button>
-                                <button type="button" class="cef-tab-btn" data-ceftab="marca">🏷️ Marca y Sellos</button>
+                                <button type="button" class="cef-tab-btn active" data-ceftab="ajustes">🛠️ Ajustes</button>
+                                <button type="button" class="cef-tab-btn" data-ceftab="marca">🏷️ Marca</button>
+                                <button type="button" class="cef-tab-btn" data-ceftab="tapar">🙈 Tapar</button>
                             </div>
 
                             <!-- PESTAÑA 1: AJUSTES, RECORTE Y FONDO -->
@@ -820,6 +832,46 @@
                                             <div class="cef-slider-lbl"><span>Tamaño del sello</span><span id="cef-val-sello-size">100%</span></div>
                                             <input type="range" id="cef-rng-sello-size" min="70" max="140" value="100">
                                         </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- PESTAÑA 3: TAPAR / CENSURAR (BLUR O BLOQUE SÓLIDO) -->
+                            <div class="cef-tab-panel" id="cef-panel-tapar">
+                                <div class="cef-section">
+                                    <div class="cef-sec-head">
+                                        <strong>🙈 Tapar Precios o Códigos</strong>
+                                        <span id="cef-tapar-count" style="font-size:0.72rem; font-weight:800; color:#047857;">0 zonas</span>
+                                    </div>
+                                    <p class="cef-mini-hint" style="margin-top:0; margin-bottom:0.55rem;">
+                                        Arrastrá directamente sobre la foto para crear recuadros que oculten precios viejos, códigos o datos del fondo.
+                                    </p>
+
+                                    <label class="cef-field-lbl">Tipo de cobertura</label>
+                                    <div class="cef-btn-row" id="cef-tapar-tipo-group">
+                                        <button type="button" class="cef-pill active" data-ttipo="blur">🌫️ Borroneo (Blur)</button>
+                                        <button type="button" class="cef-pill" data-ttipo="solid">⬛ Bloque Sólido</button>
+                                    </div>
+
+                                    <div id="cef-tapar-blur-box" class="cef-slider-row" style="margin-top:0.65rem;">
+                                        <div class="cef-slider-lbl"><span>Intensidad del borroneo</span><span id="cef-val-tapar-blur">12 px</span></div>
+                                        <input type="range" id="cef-rng-tapar-blur" min="4" max="24" value="12">
+                                    </div>
+
+                                    <div id="cef-tapar-color-box" style="display:none; margin-top:0.65rem;">
+                                        <label class="cef-field-lbl" style="margin-top:0;">Color del bloque</label>
+                                        <div class="cef-bg-swatches" id="cef-tapar-colors">
+                                            <button type="button" class="cef-swatch active" data-tcol="#ffffff" style="background:#ffffff;" title="Blanco (ideal fondos blancos)"></button>
+                                            <button type="button" class="cef-swatch" data-tcol="#f1f5f9" style="background:#f1f5f9;" title="Gris Claro"></button>
+                                            <button type="button" class="cef-swatch" data-tcol="#0f172a" style="background:#0f172a;" title="Negro"></button>
+                                            <button type="button" class="cef-swatch" data-tcol="#fef3c7" style="background:#fef3c7;" title="Crema"></button>
+                                            <input type="color" id="cef-tapar-custom" class="cef-color-custom" value="#ffffff" title="Elegir cualquier color">
+                                        </div>
+                                    </div>
+
+                                    <div class="cef-btn-row" style="margin-top:0.75rem;">
+                                        <button type="button" class="cef-pill" id="cef-btn-tapar-undo">↩️ Deshacer último</button>
+                                        <button type="button" class="cef-pill" id="cef-btn-tapar-clear">🗑️ Borrar todos</button>
                                     </div>
                                 </div>
                             </div>
@@ -1118,12 +1170,24 @@
 
         // 2. Imagen con margen y filtros
         const padPx = state.viendoOriginal ? 0 : Math.round(Math.min(drawW, drawH) * (state.margenPct / 100));
+        const imgW = drawW - padPx * 2;
+        const imgH = drawH - padPx * 2;
+        state.viewBox.imgX = padPx;
+        state.viewBox.imgY = padPx;
+        state.viewBox.imgW = Math.max(1, imgW);
+        state.viewBox.imgH = Math.max(1, imgH);
+
         ctx.save();
         if (!state.viendoOriginal) {
             ctx.filter = `brightness(${state.brillo}%) contrast(${state.contraste}%) saturate(${state.saturacion}%)`;
         }
-        ctx.drawImage(tmp, padPx, padPx, drawW - padPx * 2, drawH - padPx * 2);
+        ctx.drawImage(tmp, padPx, padPx, imgW, imgH);
         ctx.restore();
+
+        // 2B. Máscaras de borroneo / bloque sólido
+        if (!state.viendoOriginal) {
+            dibujarMascarasSobreRect(ctx, tmp, padPx, padPx, imgW, imgH, state.mascaras, state.mascaraEnCurso);
+        }
 
         // Área activa (completa o recortada) para previsualizar marca y sello en su posición real
         const cx = state.ratioMode === 'original' ? 0 : Math.round(state.crop.x * drawW);
@@ -1169,14 +1233,63 @@
         }
     }
 
+    function dibujarMascarasSobreRect(ctx, srcImgCanvas, ox, oy, ow, oh, mascaras, enCurso) {
+        const lista = enCurso ? [...mascaras, enCurso] : mascaras;
+        if (!lista || lista.length === 0) return;
+
+        const escalaBlur = Math.min(ow, oh) / 380;
+
+        lista.forEach((m) => {
+            const rx = ox + m.x * ow;
+            const ry = oy + m.y * oh;
+            const rw = m.w * ow;
+            const rh = m.h * oh;
+            if (rw < 2 || rh < 2) return;
+
+            ctx.save();
+            if (m.tipo === 'blur') {
+                dibujarRectRedondeado(ctx, rx, ry, rw, rh, 4);
+                ctx.clip();
+                const blurPx = Math.max(2, Math.round((m.intensidad || 12) * escalaBlur));
+                ctx.filter = `brightness(${state.brillo}%) contrast(${state.contraste}%) saturate(${state.saturacion}%) blur(${blurPx}px)`;
+                ctx.drawImage(srcImgCanvas, ox, oy, ow, oh);
+            } else {
+                ctx.fillStyle = m.color || '#ffffff';
+                dibujarRectRedondeado(ctx, rx, ry, rw, rh, 4);
+                ctx.fill();
+            }
+
+            if (m === enCurso) {
+                ctx.filter = 'none';
+                ctx.strokeStyle = '#10b981';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([5, 3]);
+                ctx.strokeRect(rx, ry, rw, rh);
+            }
+            ctx.restore();
+        });
+    }
+
     function generarWebpFinal() {
         const tmp = construirCanvasRotado();
         if (!tmp) return null;
 
-        const sx = Math.round(state.crop.x * tmp.width);
-        const sy = Math.round(state.crop.y * tmp.height);
-        const sw = Math.max(1, Math.round(state.crop.w * tmp.width));
-        const sh = Math.max(1, Math.round(state.crop.h * tmp.height));
+        // Aplicar filtros + máscaras sobre la imagen rotada completa antes del recorte
+        const tmpProcesado = document.createElement('canvas');
+        tmpProcesado.width = tmp.width;
+        tmpProcesado.height = tmp.height;
+        const tctx = tmpProcesado.getContext('2d');
+        tctx.filter = `brightness(${state.brillo}%) contrast(${state.contraste}%) saturate(${state.saturacion}%)`;
+        tctx.drawImage(tmp, 0, 0);
+        tctx.filter = 'none';
+        if (state.mascaras.length > 0) {
+            dibujarMascarasSobreRect(tctx, tmp, 0, 0, tmp.width, tmp.height, state.mascaras, null);
+        }
+
+        const sx = Math.round(state.crop.x * tmpProcesado.width);
+        const sy = Math.round(state.crop.y * tmpProcesado.height);
+        const sw = Math.max(1, Math.round(state.crop.w * tmpProcesado.width));
+        const sh = Math.max(1, Math.round(state.crop.h * tmpProcesado.height));
 
         const maxLado = 1000;
         const escala = Math.min(1, maxLado / Math.max(sw, sh));
@@ -1194,9 +1307,7 @@
         }
 
         const padPx = Math.round(Math.min(outW, outH) * (state.margenPct / 100));
-        ctx.filter = `brightness(${state.brillo}%) contrast(${state.contraste}%) saturate(${state.saturacion}%)`;
-        ctx.drawImage(tmp, sx, sy, sw, sh, padPx, padPx, outW - padPx * 2, outH - padPx * 2);
-        ctx.filter = 'none';
+        ctx.drawImage(tmpProcesado, sx, sy, sw, sh, padPx, padPx, outW - padPx * 2, outH - padPx * 2);
 
         // Estampar marca de agua y sello promocional en alta resolución
         dibujarMarcaDeAgua(ctx, 0, 0, outW, outH);
@@ -1277,17 +1388,53 @@
             b.classList.toggle('active', p && p.label === state.selloTexto.toUpperCase());
         });
 
+        // Controles Tapar / Censurar
+        setRng('cef-rng-tapar-blur', state.taparBlur, 'cef-val-tapar-blur', ' px');
+        document.querySelectorAll('#cef-tapar-tipo-group .cef-pill').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-ttipo') === state.taparTipo);
+        });
+        const blurBox = document.getElementById('cef-tapar-blur-box');
+        const colBox = document.getElementById('cef-tapar-color-box');
+        if (blurBox) blurBox.style.display = state.taparTipo === 'blur' ? 'flex' : 'none';
+        if (colBox) colBox.style.display = state.taparTipo === 'solid' ? 'block' : 'none';
+
+        document.querySelectorAll('#cef-tapar-colors .cef-swatch').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-tcol') === state.taparColor);
+        });
+        const inpTapCol = document.getElementById('cef-tapar-custom');
+        if (inpTapCol) inpTapCol.value = state.taparColor;
+
+        const cntEl = document.getElementById('cef-tapar-count');
+        if (cntEl) cntEl.textContent = `${state.mascaras.length} ${state.mascaras.length === 1 ? 'zona' : 'zonas'}`;
+
+        const btnUndo = document.getElementById('cef-btn-tapar-undo');
+        const btnClear = document.getElementById('cef-btn-tapar-clear');
+        if (btnUndo) btnUndo.disabled = state.mascaras.length === 0;
+        if (btnClear) btnClear.disabled = state.mascaras.length === 0;
+
         actualizarDisponibilidadLogoUI();
     }
 
     function cambiarTab(tab) {
-        state.tabActiva = tab === 'marca' ? 'marca' : 'ajustes';
+        state.tabActiva = ['ajustes', 'marca', 'tapar'].includes(tab) ? tab : 'ajustes';
+        state.taparModoDibujo = state.tabActiva === 'tapar';
+
         document.querySelectorAll('#cef-tabs-nav .cef-tab-btn').forEach(b => {
             b.classList.toggle('active', b.getAttribute('data-ceftab') === state.tabActiva);
         });
         document.querySelectorAll('.cef-tab-panel').forEach(p => {
             p.classList.toggle('active', p.id === `cef-panel-${state.tabActiva}`);
         });
+
+        const canvas = document.getElementById('cef-preview-canvas');
+        if (canvas) canvas.classList.toggle('is-drawing', state.taparModoDibujo);
+
+        const hint = document.querySelector('.cef-stage-hint');
+        if (hint) {
+            hint.textContent = state.taparModoDibujo
+                ? '🙈 Modo Tapar activo: arrastrá sobre la foto para cubrir precios o códigos.'
+                : 'Arrastra el recuadro para mover o la esquina verde para redimensionar.';
+        }
     }
 
     function restablecerEstado() {
@@ -1318,6 +1465,13 @@
         state.selloBg = '#dc2626';
         state.selloPosicion = 'tl';
         state.selloTamano = 100;
+
+        state.taparModoDibujo = false;
+        state.taparTipo = 'blur';
+        state.taparBlur = 12;
+        state.taparColor = '#ffffff';
+        state.mascaras = [];
+        state.mascaraEnCurso = null;
 
         cargarLogoNegocioSiExiste(datosNeg.logoSrc);
         cambiarTab('ajustes');
@@ -1451,6 +1605,32 @@
                 return;
             }
 
+            // Controles Tapar / Censurar
+            const tTipoBtn = e.target.closest('#cef-tapar-tipo-group .cef-pill');
+            if (tTipoBtn) {
+                state.taparTipo = tTipoBtn.getAttribute('data-ttipo');
+                sincronizarUI();
+                return;
+            }
+            const tColBtn = e.target.closest('#cef-tapar-colors .cef-swatch');
+            if (tColBtn) {
+                state.taparColor = tColBtn.getAttribute('data-tcol');
+                sincronizarUI();
+                return;
+            }
+            if (e.target.closest('#cef-btn-tapar-undo')) {
+                state.mascaras.pop();
+                sincronizarUI();
+                dibujarVistaPrevia();
+                return;
+            }
+            if (e.target.closest('#cef-btn-tapar-clear')) {
+                state.mascaras = [];
+                sincronizarUI();
+                dibujarVistaPrevia();
+                return;
+            }
+
             if (e.target.closest('#cef-btn-reset')) {
                 restablecerEstado();
                 return;
@@ -1529,6 +1709,10 @@
                 state.selloBg = e.target.value;
             } else if (id === 'cef-rng-sello-size') {
                 state.selloTamano = parseInt(e.target.value, 10) || 100;
+            } else if (id === 'cef-rng-tapar-blur') {
+                state.taparBlur = parseInt(e.target.value, 10) || 12;
+            } else if (id === 'cef-tapar-custom') {
+                state.taparColor = e.target.value;
             } else {
                 return;
             }
@@ -1558,7 +1742,35 @@
                 };
             };
 
+            const getImgNormPos = (ev) => {
+                const r = canvas.getBoundingClientRect();
+                const px = ((ev.clientX - r.left) / Math.max(1, r.width)) * state.viewBox.w;
+                const py = ((ev.clientY - r.top) / Math.max(1, r.height)) * state.viewBox.h;
+                const ix = (px - (state.viewBox.imgX || 0)) / Math.max(1, state.viewBox.imgW || state.viewBox.w);
+                const iy = (py - (state.viewBox.imgY || 0)) / Math.max(1, state.viewBox.imgH || state.viewBox.h);
+                return {
+                    tx: Math.max(0, Math.min(1, ix)),
+                    ty: Math.max(0, Math.min(1, iy))
+                };
+            };
+
             canvas.addEventListener('pointerdown', (ev) => {
+                if (state.taparModoDibujo) {
+                    const { tx, ty } = getImgNormPos(ev);
+                    canvas.setPointerCapture(ev.pointerId);
+                    state.drag = { tipo: 'mask', startX: tx, startY: ty };
+                    state.mascaraEnCurso = {
+                        tipo: state.taparTipo,
+                        color: state.taparColor,
+                        intensidad: state.taparBlur,
+                        x: tx,
+                        y: ty,
+                        w: 0,
+                        h: 0
+                    };
+                    return;
+                }
+
                 if (state.ratioMode === 'original') return;
                 const { nx, ny } = getNormPos(ev);
                 const c = state.crop;
@@ -1577,6 +1789,17 @@
 
             canvas.addEventListener('pointermove', (ev) => {
                 if (!state.drag) return;
+
+                if (state.drag.tipo === 'mask' && state.mascaraEnCurso) {
+                    const { tx, ty } = getImgNormPos(ev);
+                    state.mascaraEnCurso.x = Math.min(state.drag.startX, tx);
+                    state.mascaraEnCurso.y = Math.min(state.drag.startY, ty);
+                    state.mascaraEnCurso.w = Math.abs(tx - state.drag.startX);
+                    state.mascaraEnCurso.h = Math.abs(ty - state.drag.startY);
+                    dibujarVistaPrevia();
+                    return;
+                }
+
                 const { nx, ny } = getNormPos(ev);
                 const dx = nx - state.drag.startX;
                 const dy = ny - state.drag.startY;
@@ -1605,7 +1828,17 @@
                 dibujarVistaPrevia();
             });
 
-            const finDrag = () => { state.drag = null; };
+            const finDrag = () => {
+                if (state.drag?.tipo === 'mask' && state.mascaraEnCurso) {
+                    if (state.mascaraEnCurso.w > 0.015 && state.mascaraEnCurso.h > 0.015) {
+                        state.mascaras.push({ ...state.mascaraEnCurso });
+                    }
+                    state.mascaraEnCurso = null;
+                    sincronizarUI();
+                    dibujarVistaPrevia();
+                }
+                state.drag = null;
+            };
             canvas.addEventListener('pointerup', finDrag);
             canvas.addEventListener('pointercancel', finDrag);
         }
