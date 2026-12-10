@@ -3913,6 +3913,7 @@ if (!window._posNotaTicketHooked) {
             }
         });
 
+        st._ultimoListadoIds = filtrados.map(p => String(p.id));
         const total = filtrados.length;
         const porPagina = Math.max(6, Number(st.porPagina) || 18);
         const totalPaginas = Math.max(1, Math.ceil(total / porPagina));
@@ -4004,6 +4005,7 @@ if (!window._posNotaTicketHooked) {
 
             return `
                 <article class="pos-prod-card ${sinStock ? 'out-of-stock' : ''} ${isPinned ? 'is-pinned' : ''}" data-prod-id="${p.id}">
+                    <button type="button" class="pos-info-btn" data-info-id="${p.id}" title="Ver ficha completa, fotos y precios por medio de pago">👁️</button>
                     <button type="button" class="pos-pin-btn ${isPinned ? 'is-pinned' : ''}" data-pin-id="${p.id}" title="${isPinned ? 'Quitar anclado' : 'Anclar arriba en el catálogo'}">📌</button>
                     <div class="pos-prod-img-wrap">
                         ${badgeFrac ? `<span class="pos-badge-tl ${badgeFrac.clase}">${badgeFrac.texto}</span>` : ''}
@@ -4187,14 +4189,30 @@ if (!window._posNotaTicketHooked) {
 
         document.getElementById('pos-products-grid')?.addEventListener('click', (e) => {
             const pinBtn = e.target.closest('.pos-pin-btn');
-            if (!pinBtn) return;
-            e.stopPropagation();
-            const pid = String(pinBtn.getAttribute('data-pin-id') || '');
-            if (!pid) return;
-            if (window.posState.pinnedIds.has(pid)) window.posState.pinnedIds.delete(pid);
-            else window.posState.pinnedIds.add(pid);
-            guardarPinesPos();
-            renderizarCatalogoPos();
+            if (pinBtn) {
+                e.stopPropagation();
+                const pid = String(pinBtn.getAttribute('data-pin-id') || '');
+                if (!pid) return;
+                if (window.posState.pinnedIds.has(pid)) window.posState.pinnedIds.delete(pid);
+                else window.posState.pinnedIds.add(pid);
+                guardarPinesPos();
+                renderizarCatalogoPos();
+                return;
+            }
+
+            const abrirDetalleTrigger = e.target.closest('.pos-info-btn, .pos-prod-img-wrap, .pos-prod-name');
+            if (abrirDetalleTrigger && window.CatAlogoPosDetalle?.abrir) {
+                const card = abrirDetalleTrigger.closest('.pos-prod-card');
+                const pid = abrirDetalleTrigger.getAttribute('data-info-id') || card?.getAttribute('data-prod-id');
+                if (!pid) return;
+                const varSel = card?.querySelector('.pos-var-select');
+                const varIdx = varSel ? parseInt(varSel.value, 10) : null;
+                window.CatAlogoPosDetalle.abrir(pid, {
+                    varIdx,
+                    listaIds: window.posState._ultimoListadoIds || [],
+                    onAgregar: (idProd, cant, vIdx) => agregarProductoAlTicketPos(idProd, cant, vIdx)
+                });
+            }
         });
 
         const scrollTopCatalogo = () => {
