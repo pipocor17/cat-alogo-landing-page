@@ -2765,3 +2765,118 @@
 .pos-badge-tl.is-superficie { background: #d97706; color: #ffffff; }
 .pos-badge-tl.is-fraccion   { background: #475569; color: #ffffff; }
 
+/* ==========================================================================
+   VISTA RECUADROS MINI (CON FOTO, 4–5 POR FILA, 1 CLIC) + BADGE EN TICKET
+   ========================================================================== */
+.pos-products-grid.view-grid-mini {
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 0.55rem;
+}
+
+.pos-products-grid.view-grid-mini .pos-prod-img-wrap {
+    height: 86px;
+}
+
+.pos-products-grid.view-grid-mini .pos-badge-tl,
+.pos-products-grid.view-grid-mini .pos-badge-tr {
+    top: 5px;
+    font-size: 0.58rem;
+    padding: 1px 5px;
+}
+
+.pos-products-grid.view-grid-mini .pos-pin-btn {
+    top: 58px;
+    bottom: auto;
+    right: 6px;
+    width: 22px;
+    height: 22px;
+    font-size: 0.64rem;
+}
+
+.pos-products-grid.view-grid-mini .pos-prod-body {
+    padding: 0.48rem 0.52rem;
+    gap: 0.28rem;
+}
+
+.pos-products-grid.view-grid-mini .pos-prod-sku {
+    font-size: 0.58rem;
+}
+
+.pos-products-grid.view-grid-mini .pos-prod-name {
+    font-size: 0.76rem;
+    line-height: 1.2;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    min-height: 1.85em;
+}
+
+.pos-products-grid.view-grid-mini .pos-prod-price {
+    font-size: 0.88rem;
+}
+
+.pos-products-grid.view-grid-mini .pos-prod-unit,
+.pos-products-grid.view-grid-mini .pos-prod-old {
+    font-size: 0.64rem;
+}
+
+.pos-products-grid.view-grid-mini .pos-var-select {
+    padding: 0.24rem 0.35rem;
+    font-size: 0.68rem;
+}
+
+/* En vista Mini ocultamos el stepper (- 1 +) para sumar de 1 clic con botón ancho */
+.pos-products-grid.view-grid-mini .pos-stepper {
+    display: none;
+}
+
+.pos-products-grid.view-grid-mini .pos-qty-input {
+    width: 54px;
+    padding: 0.28rem 0.3rem;
+    font-size: 0.72rem;
+}
+
+.pos-products-grid.view-grid-mini .pos-add-btn {
+    padding: 0.36rem 0.4rem;
+    font-size: 0.72rem;
+}
+
+/* Ajuste de espacio en Vista Rápida (para los 2 botones arriba) y Vista Lista (variantes) */
+.pos-products-grid.view-compact .pos-prod-name {
+    padding-right: 52px;
+}
+
+.pos-products-grid.view-list .pos-var-select {
+    max-width: 155px;
+    font-size: 0.71rem;
+    padding: 0.28rem 0.45rem;
+}
+
+/* Indicador en vivo: producto cargado en el ticket activo */
+.pos-prod-card.in-ticket {
+    border-color: #10b981;
+    box-shadow: 0 0 0 1.5px rgba(16, 185, 129, 0.28);
+}
+
+.pos-in-ticket-badge {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #ecfdf5;
+    border: 1px solid #6ee7b7;
+    color: #047857;
+    font-size: 0.66rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+body.cat-dark-mode .pos-in-ticket-badge {
+    background: rgba(16, 185, 129, 0.18);
+    border-color: #10b981;
+    color: #34d399;
+}
+

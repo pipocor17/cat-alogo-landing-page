@@ -3681,7 +3681,7 @@ if (!window._posNotaTicketHooked) {
         if (document.getElementById('pos-pro-pin-grid-fix')) return;
         const st = document.createElement('style');
         st.id = 'pos-pro-pin-grid-fix';
-        st.textContent = `.pos-products-grid:not(.view-list):not(.view-compact) .pos-pin-btn { top: 86px; bottom: auto; }`;
+        st.textContent = `.pos-products-grid:not(.view-list):not(.view-compact):not(.view-grid-mini) .pos-pin-btn { top: 86px; bottom: auto; }`;
         document.head.appendChild(st);
     }
 
@@ -3826,6 +3826,15 @@ if (!window._posNotaTicketHooked) {
 
         grid.classList.toggle('view-list', st.viewMode === 'list');
         grid.classList.toggle('view-compact', st.viewMode === 'compact');
+        grid.classList.toggle('view-grid-mini', st.viewMode === 'grid-mini');
+
+        const mapaEnTicket = new Map();
+        (st.carrito || []).forEach(it => {
+            const k = String(it.prodId || '');
+            if (!k) return;
+            const prev = mapaEnTicket.get(k) || 0;
+            mapaEnTicket.set(k, Math.round((prev + (Number(it.cantidad) || 0)) * 1000) / 1000);
+        });
 
         const pinnedCountEl = document.getElementById('pos-pinned-count');
         const validPinned = productos.filter(p => st.pinnedIds.has(String(p.id))).length;
@@ -4002,9 +4011,11 @@ if (!window._posNotaTicketHooked) {
             }
 
             const badgeFrac = esBalanza ? obtenerBadgeFraccionablePos(p) : null;
+            const qtyEnTicket = mapaEnTicket.get(String(p.id)) || 0;
+            const qtyTicketTxt = qtyEnTicket > 0 ? formatearCantPos(qtyEnTicket, p.familiaMedicion, p.unidadMedida) : '';
 
             return `
-                <article class="pos-prod-card ${sinStock ? 'out-of-stock' : ''} ${isPinned ? 'is-pinned' : ''}" data-prod-id="${p.id}">
+                <article class="pos-prod-card ${sinStock ? 'out-of-stock' : ''} ${isPinned ? 'is-pinned' : ''} ${qtyEnTicket > 0 ? 'in-ticket' : ''}" data-prod-id="${p.id}">
                     <button type="button" class="pos-info-btn" data-info-id="${p.id}" title="Ver ficha completa, fotos y precios por medio de pago"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span>Ver</span></button>
                     <button type="button" class="pos-pin-btn ${isPinned ? 'is-pinned' : ''}" data-pin-id="${p.id}" title="${isPinned ? 'Quitar anclado' : 'Anclar arriba en el catálogo'}">📌</button>
                     <div class="pos-prod-img-wrap">
@@ -4021,6 +4032,7 @@ if (!window._posNotaTicketHooked) {
                                 <span class="pos-prod-price">${formatearMonedaPos(precioBase)}</span>
                                 <span class="pos-prod-unit">/ ${escaparHtmlPos(abrev)}</span>
                                 ${tieneOferta ? `<span class="pos-prod-old">${formatearMonedaPos(infoVar.precioNormal)}</span>` : ''}
+                                <span class="pos-in-ticket-badge" style="display:${qtyEnTicket > 0 ? 'inline-flex' : 'none'};" title="Cantidad cargada en el ticket actual">✓ ${qtyTicketTxt}</span>
                             </div>
                         </div>
                         ${controlHtml}
@@ -4282,6 +4294,53 @@ if (!window._posNotaTicketHooked) {
             });
             window._posCatDropOutsideBound = true;
         }
+    }
+
+    function sincronizarBadgesEnTicketPos() {
+        const grid = document.getElementById('pos-products-grid');
+        if (!grid) return;
+
+        const mapa = new Map();
+        (window.posState.carrito || []).forEach(it => {
+            const k = String(it.prodId || '');
+            if (!k) return;
+            mapa.set(k, Math.round(((mapa.get(k) || 0) + (Number(it.cantidad) || 0)) * 1000) / 1000);
+        });
+
+        grid.querySelectorAll('.pos-prod-card[data-prod-id]').forEach(card => {
+            const pid = String(card.getAttribute('data-prod-id') || '');
+            const qty = mapa.get(pid) || 0;
+            card.classList.toggle('in-ticket', qty > 0);
+            const badge = card.querySelector('.pos-in-ticket-badge');
+            if (badge) {
+                if (qty > 0) {
+                    badge.textContent = `✓ ${Number.isInteger(qty) ? qty : qty.toFixed(3)}`;
+                    badge.style.display = 'inline-flex';
+                } else {
+                    badge.style.display = 'none';
+                }
+            }
+        });
+    }
+
+    if (typeof window.renderizarTicketActivoPos === 'function' && !window.renderizarTicketActivoPos._conBadge) {
+        const _renderTicketPrev = window.renderizarTicketActivoPos;
+        window.renderizarTicketActivoPos = function (...args) {
+            const res = _renderTicketPrev.apply(this, args);
+            sincronizarBadgesEnTicketPos();
+            return res;
+        };
+        window.renderizarTicketActivoPos._conBadge = true;
+    }
+
+    if (typeof window.actualizarCobroMixtoPos === 'function' && !window.actualizarCobroMixtoPos._conBadge) {
+        const _cobroPrev = window.actualizarCobroMixtoPos;
+        window.actualizarCobroMixtoPos = function (...args) {
+            const res = _cobroPrev.apply(this, args);
+            sincronizarBadgesEnTicketPos();
+            return res;
+        };
+        window.actualizarCobroMixtoPos._conBadge = true;
     }
 
     if (typeof window.inicializarPos === 'function') {

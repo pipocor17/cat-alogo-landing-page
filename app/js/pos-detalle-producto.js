@@ -209,23 +209,49 @@
                 transform: translateY(-1px);
                 box-shadow: 0 4px 10px rgba(4, 120, 87, 0.28);
             }
-            .pos-products-grid.view-list .pos-info-btn,
-            .pos-products-grid.view-compact .pos-info-btn {
-                top: 50%;
-                left: auto;
-                right: 38px;
-                transform: translateY(-50%);
+            /* Vista Lista: integrado en la fila a la izquierda, 100% separado de Agregar */
+            .pos-products-grid.view-list .pos-info-btn {
+                position: static;
+                transform: none;
                 height: 26px;
                 width: 26px;
                 padding: 0;
+                flex-shrink: 0;
+                box-shadow: none;
             }
-            .pos-products-grid.view-list .pos-info-btn span,
-            .pos-products-grid.view-compact .pos-info-btn span {
-                display: none;
+            .pos-products-grid.view-list .pos-info-btn:hover {
+                transform: scale(1.08);
             }
-            .pos-products-grid.view-list .pos-info-btn:hover,
+
+            /* Vista Cuadrícula Rápida (sin foto): al lado del pin arriba a la derecha */
+            .pos-products-grid.view-compact .pos-info-btn {
+                top: 6px;
+                bottom: auto;
+                left: auto;
+                right: 32px;
+                transform: none;
+                height: 22px;
+                width: 22px;
+                padding: 0;
+                box-shadow: none;
+            }
             .pos-products-grid.view-compact .pos-info-btn:hover {
-                transform: translateY(-50%) scale(1.08);
+                transform: scale(1.08);
+            }
+
+            /* Vista Recuadros Mini (4-5 por fila): botón compacto sobre la esquina inferior izquierda de la foto */
+            .pos-products-grid.view-grid-mini .pos-info-btn {
+                top: 58px;
+                left: 6px;
+                height: 22px;
+                width: 22px;
+                padding: 0;
+            }
+
+            .pos-products-grid.view-list .pos-info-btn span,
+            .pos-products-grid.view-compact .pos-info-btn span,
+            .pos-products-grid.view-grid-mini .pos-info-btn span {
+                display: none;
             }
             body.cat-dark-mode .pos-prod-card .pos-info-btn {
                 background: rgba(15, 23, 42, 0.88);
