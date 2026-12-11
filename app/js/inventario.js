@@ -1463,10 +1463,12 @@ if (!window._invToggleStudioDelegado) {
     window.invProState = {
         catMode: prefs.catMode || 'chips',       // 'dropdown' | 'chips'
         catDropdownSearch: '',
-        viewMode: prefs.viewMode || 'cards',     // 'cards' | 'table'
+        viewMode: prefs.viewMode || 'cards',     // 'cards' | 'grid' | 'table'
         canalFiltro: '',                         // '' | 'en-web' | 'en-pdf'
         healthFiltro: 'todos',                   // 'todos' | 'anclados' | 'sin-stock' | 'stock-critico' | 'sin-foto' | 'sin-costo' | 'oferta' | 'balanza' | 'ocultos-web'
-        pinnedIds: new Set(Array.isArray(pines) ? pines.map(String) : [])
+        pinnedIds: new Set(Array.isArray(pines) ? pines.map(String) : []),
+        expandedTableVars: new Set(),
+        collapsedCardVars: new Set()
     };
 
     function guardarPrefsInvPro() {
@@ -1855,14 +1857,61 @@ if (!window._invToggleStudioDelegado) {
         const cont = document.getElementById('inv-productos-creados');
         if (!cont) return;
 
+        const mapaProds = new Map(obtenerListaProductosInv().map(p => [String(p.id), p]));
+
         cont.querySelectorAll('.inv-product-card').forEach(card => {
             const btnEdit = card.querySelector('.btn-editar-prod');
             const pid = card.getAttribute('data-prod-id') || btnEdit?.getAttribute('data-id') || card.getAttribute('data-id');
             if (!pid) return;
             card.dataset.invProdId = pid;
 
+            const prod = mapaProds.get(String(pid));
             const isPinned = window.invProState.pinnedIds.has(String(pid));
             card.classList.toggle('is-pinned', isPinned);
+
+            if (prod) {
+                const stNum = Number(prod.stock) || 0;
+                const stMin = Number(prod.stockMinimo) || 5;
+                const tieneVars = Array.isArray(prod.variantesDetalle) && prod.variantesDetalle.length > 0;
+                card.classList.toggle('has-variants', tieneVars);
+                card.classList.toggle('is-out-stock', stNum <= 0);
+                card.classList.toggle('is-low-stock', stNum > 0 && stNum <= stMin);
+            }
+
+            // Acordeón plegable para el bloque de variantes
+            const drawer = card.querySelector('.variants-drawer');
+            const varHeader = drawer?.querySelector('.variants-header');
+            if (drawer && varHeader) {
+                const colapsada = window.invProState.collapsedCardVars.has(String(pid));
+                drawer.classList.toggle('is-collapsed', colapsada);
+
+                let btnTog = varHeader.querySelector('.btn-toggle-card-vars');
+                if (!btnTog) {
+                    btnTog = document.createElement('button');
+                    btnTog.type = 'button';
+                    btnTog.className = 'btn-toggle-card-vars';
+                    btnTog.setAttribute('data-var-toggle-id', pid);
+                    const btnAdd = varHeader.querySelector('.btn-add-variante');
+                    if (btnAdd) {
+                        const grp = document.createElement('div');
+                        grp.className = 'variants-header-actions';
+                        btnAdd.parentNode.insertBefore(grp, btnAdd);
+                        grp.appendChild(btnTog);
+                        grp.appendChild(btnAdd);
+                    } else {
+                        varHeader.appendChild(btnTog);
+                    }
+                }
+                btnTog.textContent = colapsada ? '▸ Mostrar variantes' : '▾ Ocultar variantes';
+            }
+
+            // Hacer clickeable la pastilla "Sin costo cargado" para ir directo a editar
+            const costPill = card.querySelector('.cost-pill');
+            if (costPill && /sin costo/i.test(costPill.textContent || '')) {
+                costPill.classList.add('is-clickable-cost');
+                costPill.setAttribute('data-edit-cost-id', pid);
+                costPill.title = 'Clic para cargar el costo de este producto';
+            }
 
             const targetBtns = card.querySelector('.left-btns') || card.querySelector('.compact-actions');
             if (!targetBtns) return;
@@ -1932,19 +1981,67 @@ if (!window._invToggleStudioDelegado) {
                 precioVarLabel = minP === maxP ? fmtArsInv(minP) : `${fmtArsInv(minP)} – ${fmtArsInv(maxP)}`;
             }
 
+            const varExpandida = tieneVariantes && window.invProState.expandedTableVars.has(pid);
+
             const celdaPrecioHtml = tieneVariantes
-                ? `<div title="Este producto tiene ${p.variantesDetalle.length} variantes con precios propios. Cambiá a vista Tarjetas para editar cada variante." style="font-size:0.76rem; font-weight:800; color:#1e3a8a; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:4px 8px; white-space:nowrap;">🧩 ${precioVarLabel}</div>`
+                ? `<button type="button" class="inv-ft-var-pill inv-ft-expand-var" data-expand-id="${escHtmlInv(pid)}" title="Clic para desplegar y editar los precios y stock de las ${p.variantesDetalle.length} variantes">${varExpandida ? '▾' : '▸'} 🧩 ${precioVarLabel}</button>`
                 : `<input type="number" class="inv-inline-inp" data-inline-id="${escHtmlInv(pid)}" data-field="precioNormal" min="0" step="0.01" value="${Number(p.precioNormal) || 0}" title="Editar precio de venta y presionar Enter">`;
 
             const celdaStockHtml = tieneVariantes
-                ? `<div title="Stock sumado de ${p.variantesDetalle.length} variantes. Editalo desde vista Tarjetas." style="font-size:0.76rem; font-weight:800; color:#334155; background:#f1f5f9; border:1px solid #cbd5e1; border-radius:8px; padding:4px 8px; white-space:nowrap;">${Number(p.stock) || 0} ${escHtmlInv(abrev)} <small style="color:#64748b;">(${p.variantesDetalle.length} var.)</small></div>`
+                ? `<button type="button" class="inv-ft-stock-var-pill inv-ft-expand-var" data-expand-id="${escHtmlInv(pid)}" title="Clic para desplegar y editar stock de cada variante"><span class="inv-ft-var-stock-sum">${Number(p.stock) || 0}</span> ${escHtmlInv(abrev)} <small>(${p.variantesDetalle.length} var.)</small></button>`
                 : `<div class="inv-inline-stock-wrap">
                         <input type="number" class="inv-inline-inp" data-inline-id="${escHtmlInv(pid)}" data-field="stock" min="0" step="${stepStock}" value="${Number(p.stock) || 0}" title="Editar stock y presionar Enter">
                         <span style="font-size:0.7rem; color:#64748b; font-weight:700;">${escHtmlInv(abrev)}</span>
                    </div>`;
 
+            let subFilasVarHtml = '';
+            if (varExpandida) {
+                subFilasVarHtml = p.variantesDetalle.map((v, vIdx) => {
+                    const vCosto = Number(v.precioCosto) > 0 ? Number(v.precioCosto) : (Number(p.precioCosto) || 0);
+                    const vPrecio = Number(v.precio) > 0 ? Number(v.precio) : (Number(p.precioNormal) || 0);
+                    const vOf = Number(v.precioOferta) || 0;
+                    const vEfect = (vOf > 0 && vOf < vPrecio) ? vOf : vPrecio;
+                    const vMarg = (vCosto > 0 && vEfect > 0) ? Math.round(((vEfect - vCosto) / vCosto) * 1000) / 10 : null;
+                    const vMargHtml = vMarg === null
+                        ? `<span class="inv-margin-pill none">Sin costo</span>`
+                        : `<span class="inv-margin-pill ${vMarg <= 0 ? 'bad' : (vMarg < 20 ? 'warn' : 'ok')}">${vMarg > 0 ? '+' : ''}${vMarg}%</span>`;
+                    const dot = v.color || '#0f766e';
+
+                    return `
+                        <tr class="inv-ft-var-row" data-parent-id="${escHtmlInv(pid)}" data-var-idx="${vIdx}">
+                            <td>
+                                <div class="inv-ft-var-name-cell">
+                                    <span class="inv-ft-var-branch">↳</span>
+                                    <span class="color-dot" style="background:${escHtmlInv(dot)};"></span>
+                                    <div>
+                                        <strong>${escHtmlInv(v.nombre || `Opción ${vIdx + 1}`)}</strong>
+                                        <small>${escHtmlInv(v.sku || 'Sin SKU')}</small>
+                                    </div>
+                                </div>
+                            </td>
+                            <td>
+                                <input type="number" class="inv-inline-inp inv-inline-var-inp" data-var-pid="${escHtmlInv(pid)}" data-var-idx="${vIdx}" data-var-field="precioCosto" min="0" step="0.01" value="${vCosto}" title="Costo de esta variante">
+                            </td>
+                            <td>
+                                <input type="number" class="inv-inline-inp inv-inline-var-inp" data-var-pid="${escHtmlInv(pid)}" data-var-idx="${vIdx}" data-var-field="precio" min="0" step="0.01" value="${vPrecio}" title="Precio de venta de esta variante">
+                            </td>
+                            <td class="inv-ft-var-margin-cell">${vMargHtml}</td>
+                            <td>
+                                <div class="inv-inline-stock-wrap">
+                                    <input type="number" class="inv-inline-inp inv-inline-var-inp" data-var-pid="${escHtmlInv(pid)}" data-var-idx="${vIdx}" data-var-field="stock" min="0" step="${stepStock}" value="${Number(v.stock) || 0}" title="Stock de esta variante">
+                                    <span style="font-size:0.68rem; color:#64748b; font-weight:700;">${escHtmlInv(abrev)}</span>
+                                </div>
+                            </td>
+                            <td colspan="2" style="text-align:right;">
+                                <button type="button" class="inv-ft-var-edit-btn btn-editar-variante" data-prod-id="${escHtmlInv(pid)}" data-var-idx="${vIdx}" title="Editar foto, oferta y detalles de esta variante">✏️ Foto / Oferta</button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+
             return `
-                <tr class="${isPinned ? 'is-pinned' : ''}" data-row-id="${escHtmlInv(pid)}">
+                <tr class="inv-ft-main-row ${isPinned ? 'is-pinned' : ''} ${varExpandida ? 'is-expanded' : ''}" data-row-id="${escHtmlInv(pid)}">
                     <td>
                         <div class="inv-ft-prod-cell">
                             <button type="button" class="inv-ft-ico-btn inv-btn-pin ${isPinned ? 'is-pinned' : ''}" data-pin-id="${escHtmlInv(pid)}" title="Anclar arriba">📌</button>
@@ -1954,7 +2051,7 @@ if (!window._invToggleStudioDelegado) {
                                 <div class="inv-ft-sub">
                                     <span>${escHtmlInv(p.sku || 'Sin SKU')}</span>
                                     <span>• ${escHtmlInv(p.categoria || 'General')}</span>
-                                    ${tieneVariantes ? `<span style="color:#1d4ed8; font-weight:700;">• 🧩 ${p.variantesDetalle.length} var.</span>` : ''}
+                                    ${tieneVariantes ? `<button type="button" class="inv-ft-inline-expand inv-ft-expand-var" data-expand-id="${escHtmlInv(pid)}">${varExpandida ? '▾' : '▸'} 🧩 ${p.variantesDetalle.length} var.</button>` : ''}
                                     ${esBalanzaInv(p) ? '<span>• ⚖️ Balanza</span>' : ''}
                                     ${tieneOferta ? `<span style="color:#dc2626; font-weight:700;">• Oferta ${fmtArsInv(p.precioOferta)}</span>` : ''}
                                 </div>
@@ -1964,9 +2061,9 @@ if (!window._invToggleStudioDelegado) {
                     <td>
                         <input type="number" class="inv-inline-inp" data-inline-id="${escHtmlInv(pid)}" data-field="precioCosto" min="0" step="0.01" value="${Number(p.precioCosto) || 0}" title="Editar costo y presionar Enter">
                     </td>
-                    <td>${celdaPrecioHtml}</td>
+                    <td class="inv-ft-price-cell">${celdaPrecioHtml}</td>
                     <td class="inv-ft-margin-cell">${renderBadgeMargenInv(p)}</td>
-                    <td>${celdaStockHtml}</td>
+                    <td class="inv-ft-stock-cell">${celdaStockHtml}</td>
                     <td>
                         <div style="display:flex; gap:0.25rem;">
                             <button type="button" class="inv-ft-ico-btn btn-toggle-visibilidad ${enWeb ? 'is-on-web' : 'is-off'}" data-id="${escHtmlInv(pid)}" title="${enWeb ? 'Visible en Web (clic para ocultar)' : 'Oculto en Web (clic para publicar)'}">🌐</button>
@@ -1982,6 +2079,7 @@ if (!window._invToggleStudioDelegado) {
                         </div>
                     </td>
                 </tr>
+                ${subFilasVarHtml}
             `;
         }).join('');
 
@@ -2003,6 +2101,94 @@ if (!window._invToggleStudioDelegado) {
         `;
     }
 
+    function renderizarCuadriculaInv(paginaItems) {
+        const wrap = document.getElementById('inv-cuadricula-wrap');
+        if (!wrap) return;
+
+        if (paginaItems.length === 0) {
+            wrap.innerHTML = `
+                <div style="grid-column:1 / -1; text-align:center; padding:2.2rem 1rem; background:#ffffff; border:1px dashed #cbd5e1; border-radius:12px; color:#64748b; font-size:0.84rem; display:flex; flex-direction:column; align-items:center; gap:0.65rem;">
+                    <span>No hay productos que coincidan con los filtros o la búsqueda actual.</span>
+                    <button type="button" class="inv-btn inv-btn-light btn-inv-reset-filtros-all">↺ Limpiar todos los filtros</button>
+                </div>
+            `;
+            return;
+        }
+
+        wrap.innerHTML = paginaItems.map(p => {
+            const pid = String(p.id);
+            const isPinned = window.invProState.pinnedIds.has(pid);
+            const foto = tieneFotoRealInv(p)
+                ? ((Array.isArray(p.imagenes) && p.imagenes[0]) ? p.imagenes[0] : p.imagen_url)
+                : CAT_PLACEHOLDER_PRODUCTO_SVG;
+            const cantFotos = Array.isArray(p.imagenes) ? p.imagenes.filter(Boolean).length : (tieneFotoRealInv(p) ? 1 : 0);
+            const enWeb = estaEnWebInv(p);
+            const enPdf = estaEnPdfInv(p);
+            const abrev = typeof window.obtenerAbrevUnidad === 'function' ? window.obtenerAbrevUnidad(p.unidadMedida) : 'u.';
+            const stockNum = Number(p.stock) || 0;
+            const stockMin = Number(p.stockMinimo) || 5;
+            const stockCls = stockNum <= 0 ? 'is-out' : (stockNum <= stockMin ? 'is-low' : 'is-ok');
+            const tieneVariantes = Array.isArray(p.variantesDetalle) && p.variantesDetalle.length > 0;
+            const tieneOferta = Number(p.precioOferta) > 0 && Number(p.precioOferta) < Number(p.precioNormal);
+
+            let precioLabel = fmtArsInv(precioEfectivoInv(p));
+            const oldLabel = tieneOferta ? fmtArsInv(p.precioNormal) : '';
+            if (tieneVariantes) {
+                const pv = p.variantesDetalle.map(v => {
+                    const pn = Number(v?.precio) > 0 ? Number(v.precio) : (Number(p.precioNormal) || 0);
+                    const po = Number(v?.precioOferta) || 0;
+                    return (po > 0 && po < pn) ? po : pn;
+                });
+                const minP = Math.min(...pv);
+                const maxP = Math.max(...pv);
+                precioLabel = minP === maxP ? fmtArsInv(minP) : `${fmtArsInv(minP)} – ${fmtArsInv(maxP)}`;
+            }
+
+            return `
+                <article class="inv-grid-card ${isPinned ? 'is-pinned' : ''} ${stockNum <= 0 ? 'is-out-stock' : (stockNum <= stockMin ? 'is-low-stock' : '')} ${tieneVariantes ? 'has-variants' : ''}" data-prod-id="${escHtmlInv(pid)}">
+                    <div class="inv-gc-media">
+                        <img src="${foto}" alt="${escHtmlInv(p.nombre)}" loading="lazy" decoding="async">
+                        <div class="inv-gc-badges-tl">
+                            ${tieneVariantes ? `<span class="inv-gc-badge is-var">🧩 ${p.variantesDetalle.length} var.</span>` : ''}
+                            ${tieneOferta ? `<span class="inv-gc-badge is-offer">OFERTA</span>` : ''}
+                            ${cantFotos > 1 ? `<span class="inv-gc-badge is-photos">📷 ${cantFotos}</span>` : ''}
+                        </div>
+                        <span class="inv-gc-stock ${stockCls}">${stockNum <= 0 ? 'SIN STOCK' : `${stockNum} ${escHtmlInv(abrev)}`}</span>
+                        <button type="button" class="inv-gc-pin inv-btn-pin ${isPinned ? 'is-pinned' : ''}" data-pin-id="${escHtmlInv(pid)}" title="${isPinned ? 'Quitar anclado' : 'Anclar arriba'}">📌</button>
+                    </div>
+
+                    <div class="inv-gc-body">
+                        <div class="inv-gc-meta">${escHtmlInv(p.sku || 'Sin SKU')} • ${escHtmlInv(p.categoria || 'General')}</div>
+                        <h4 class="inv-gc-title" title="${escHtmlInv(p.nombre)}">${escHtmlInv(p.nombre)}</h4>
+
+                        <div class="inv-gc-price-row">
+                            <strong class="inv-gc-price">${precioLabel}</strong>
+                            ${oldLabel ? `<del class="inv-gc-old">${oldLabel}</del>` : ''}
+                        </div>
+
+                        <div class="inv-gc-submetrics">
+                            ${renderBadgeMargenInv(p)}
+                            <span class="inv-gc-cost">${Number(p.precioCosto) > 0 ? `Costo ${fmtArsInv(p.precioCosto)}` : 'Sin costo'}</span>
+                        </div>
+                    </div>
+
+                    <footer class="inv-gc-footer">
+                        <div class="inv-gc-channels">
+                            <button type="button" class="inv-ft-ico-btn btn-toggle-visibilidad ${enWeb ? 'is-on-web' : 'is-off'}" data-id="${escHtmlInv(pid)}" title="${enWeb ? 'Visible en Web' : 'Oculto en Web'}">🌐</button>
+                            <button type="button" class="inv-ft-ico-btn btn-toggle-pdf ${enPdf ? 'is-on-pdf' : 'is-off'}" data-id="${escHtmlInv(pid)}" title="${enPdf ? 'Visible en PDF' : 'Oculto en PDF'}">📄</button>
+                        </div>
+                        <div class="inv-gc-actions">
+                            <button type="button" class="inv-ft-ico-btn btn-duplicar-prod" data-dup-id="${escHtmlInv(pid)}" title="Duplicar">📋</button>
+                            <button type="button" class="inv-ft-ico-btn btn-story-trigger" data-id="${escHtmlInv(pid)}" data-title="${escHtmlInv(p.nombre)}" data-price="${escHtmlInv(precioLabel)}" data-old="${escHtmlInv(oldLabel)}" title="Estudio IA">✨</button>
+                            <button type="button" class="inv-ft-ico-btn btn-editar-prod" data-id="${escHtmlInv(pid)}" title="Editar ficha">✏️</button>
+                            <button type="button" class="inv-ft-ico-btn is-del btn-eliminar-prod" data-id="${escHtmlInv(pid)}" title="Eliminar">🗑️</button>
+                        </div>
+                    </footer>
+                </article>
+            `;
+        }).join('');
+    }
+
     function aplicarVistaYPaginacionInvPro(resetPage = false) {
         if (!document.getElementById('inv-productos-creados')) return;
 
@@ -2020,18 +2206,23 @@ if (!window._invToggleStudioDelegado) {
         const paginaItems = filtrados.slice(inicio, inicio + porPagina);
 
         const cardsWrap = document.getElementById('inv-productos-creados');
+        const gridWrap = document.getElementById('inv-cuadricula-wrap');
         const tableWrap = document.getElementById('inv-tabla-rapida-wrap');
-        const esTabla = window.invProState.viewMode === 'table';
+        const modo = window.invProState.viewMode || 'cards';
 
-        if (esTabla) {
-            if (cardsWrap) {
-                cardsWrap.style.display = 'none';
-                cardsWrap.innerHTML = '';
-            }
+        if (modo === 'table') {
+            if (cardsWrap) { cardsWrap.style.display = 'none'; cardsWrap.innerHTML = ''; }
+            if (gridWrap) { gridWrap.style.display = 'none'; gridWrap.innerHTML = ''; }
             if (tableWrap) tableWrap.style.display = 'block';
             renderizarTablaRapidaInv(paginaItems);
+        } else if (modo === 'grid') {
+            if (cardsWrap) { cardsWrap.style.display = 'none'; cardsWrap.innerHTML = ''; }
+            if (tableWrap) tableWrap.style.display = 'none';
+            if (gridWrap) gridWrap.style.display = 'grid';
+            renderizarCuadriculaInv(paginaItems);
         } else {
             if (tableWrap) tableWrap.style.display = 'none';
+            if (gridWrap) { gridWrap.style.display = 'none'; gridWrap.innerHTML = ''; }
             if (cardsWrap) {
                 cardsWrap.style.display = '';
                 if (paginaItems.length === 0) {
@@ -2086,6 +2277,71 @@ if (!window._invToggleStudioDelegado) {
         const row = inputEl.closest('tr');
         const marginCell = row?.querySelector('.inv-ft-margin-cell');
         if (marginCell) marginCell.innerHTML = renderBadgeMargenInv(prod);
+
+        inputEl.classList.add('is-saved');
+        setTimeout(() => inputEl.classList.remove('is-saved'), 900);
+        actualizarContadoresSaludYCanalesInv();
+    }
+
+    function guardarEdicionInlineVarianteInv(inputEl) {
+        const pid = inputEl.getAttribute('data-var-pid');
+        const vIdx = parseInt(inputEl.getAttribute('data-var-idx'), 10);
+        const field = inputEl.getAttribute('data-var-field');
+        const val = Math.max(0, parseFloat(inputEl.value) || 0);
+        const lista = obtenerListaProductosInv();
+        const prod = lista.find(p => String(p.id) === String(pid));
+        if (!prod || !Array.isArray(prod.variantesDetalle) || !prod.variantesDetalle[vIdx]) return;
+
+        const vObj = prod.variantesDetalle[vIdx];
+        const valFinal = field === 'stock'
+            ? Math.round(val * 1000) / 1000
+            : Math.round(val * 100) / 100;
+
+        if (Number(vObj[field]) === valFinal) return;
+        vObj[field] = valFinal;
+
+        if (field === 'stock') {
+            prod.stock = Math.round(prod.variantesDetalle.reduce((acc, v) => acc + (Number(v.stock) || 0), 0) * 1000) / 1000;
+        }
+        prod.actualizadoEn = new Date().toISOString();
+
+        if (typeof guardarBovedaLocal === 'function') guardarBovedaLocal();
+        else localStorage.setItem('cat_alogo_productos_v1', JSON.stringify(lista));
+
+        // Actualizar margen de esta variante
+        const subRow = inputEl.closest('tr.inv-ft-var-row');
+        const margCell = subRow?.querySelector('.inv-ft-var-margin-cell');
+        if (margCell) {
+            const vCosto = Number(vObj.precioCosto) > 0 ? Number(vObj.precioCosto) : (Number(prod.precioCosto) || 0);
+            const vPrecio = Number(vObj.precio) > 0 ? Number(vObj.precio) : (Number(prod.precioNormal) || 0);
+            const vOf = Number(vObj.precioOferta) || 0;
+            const vEfect = (vOf > 0 && vOf < vPrecio) ? vOf : vPrecio;
+            const vMarg = (vCosto > 0 && vEfect > 0) ? Math.round(((vEfect - vCosto) / vCosto) * 1000) / 10 : null;
+            margCell.innerHTML = vMarg === null
+                ? `<span class="inv-margin-pill none">Sin costo</span>`
+                : `<span class="inv-margin-pill ${vMarg <= 0 ? 'bad' : (vMarg < 20 ? 'warn' : 'ok')}">${vMarg > 0 ? '+' : ''}${vMarg}%</span>`;
+        }
+
+        // Actualizar resumen en la fila padre (rango de precios y stock total)
+        const mainRow = document.querySelector(`tr.inv-ft-main-row[data-row-id="${CSS.escape(String(pid))}"]`);
+        if (mainRow) {
+            if (field === 'stock') {
+                const sumEl = mainRow.querySelector('.inv-ft-var-stock-sum');
+                if (sumEl) sumEl.textContent = String(prod.stock);
+            }
+            if (field === 'precio') {
+                const pv = prod.variantesDetalle.map(v => {
+                    const pn = Number(v?.precio) > 0 ? Number(v.precio) : (Number(prod.precioNormal) || 0);
+                    const po = Number(v?.precioOferta) || 0;
+                    return (po > 0 && po < pn) ? po : pn;
+                });
+                const minP = Math.min(...pv);
+                const maxP = Math.max(...pv);
+                const lbl = minP === maxP ? fmtArsInv(minP) : `${fmtArsInv(minP)} – ${fmtArsInv(maxP)}`;
+                const pill = mainRow.querySelector('.inv-ft-var-pill');
+                if (pill) pill.textContent = `▾ 🧩 ${lbl}`;
+            }
+        }
 
         inputEl.classList.add('is-saved');
         setTimeout(() => inputEl.classList.remove('is-saved'), 900);
@@ -2302,16 +2558,59 @@ if (!window._invToggleStudioDelegado) {
                 if (dupBtn) {
                     e.stopPropagation();
                     duplicarProductoInv(dupBtn.getAttribute('data-dup-id'));
+                    return;
+                }
+                const expVarBtn = e.target.closest('.inv-ft-expand-var');
+                if (expVarBtn) {
+                    e.stopPropagation();
+                    const pid = String(expVarBtn.getAttribute('data-expand-id') || '');
+                    if (!pid) return;
+                    if (window.invProState.expandedTableVars.has(pid)) window.invProState.expandedTableVars.delete(pid);
+                    else window.invProState.expandedTableVars.add(pid);
+                    aplicarVistaYPaginacionInvPro(false);
+                    return;
+                }
+                const togCardVar = e.target.closest('.btn-toggle-card-vars');
+                if (togCardVar) {
+                    e.stopPropagation();
+                    const pid = String(togCardVar.getAttribute('data-var-toggle-id') || '');
+                    const drawer = togCardVar.closest('.variants-drawer');
+                    if (!pid || !drawer) return;
+                    const nowCollapsed = drawer.classList.toggle('is-collapsed');
+                    if (nowCollapsed) window.invProState.collapsedCardVars.add(pid);
+                    else window.invProState.collapsedCardVars.delete(pid);
+                    togCardVar.textContent = nowCollapsed ? '▸ Mostrar variantes' : '▾ Ocultar variantes';
+                    return;
+                }
+                const sinCostoPill = e.target.closest('.inv-margin-pill.none');
+                if (sinCostoPill) {
+                    const row = sinCostoPill.closest('tr');
+                    const costInp = row?.querySelector('input[data-field="precioCosto"], input[data-var-field="precioCosto"]');
+                    if (costInp) {
+                        costInp.focus();
+                        costInp.select();
+                    }
+                    return;
+                }
+                const cardCostPill = e.target.closest('.cost-pill.is-clickable-cost');
+                if (cardCostPill && typeof abrirModalEditarProducto === 'function') {
+                    abrirModalEditarProducto(cardCostPill.getAttribute('data-edit-cost-id'));
                 }
             });
 
             listCol.addEventListener('change', (e) => {
-                if (e.target.classList.contains('inv-inline-inp')) {
+                if (e.target.classList.contains('inv-inline-var-inp')) {
+                    guardarEdicionInlineVarianteInv(e.target);
+                } else if (e.target.classList.contains('inv-inline-inp')) {
                     guardarEdicionInlineInv(e.target);
                 }
             });
             listCol.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter' && e.target.classList.contains('inv-inline-inp')) {
+                if (e.key === 'Enter' && e.target.classList.contains('inv-inline-var-inp')) {
+                    e.preventDefault();
+                    guardarEdicionInlineVarianteInv(e.target);
+                    e.target.blur();
+                } else if (e.key === 'Enter' && e.target.classList.contains('inv-inline-inp')) {
                     e.preventDefault();
                     guardarEdicionInlineInv(e.target);
                     e.target.blur();

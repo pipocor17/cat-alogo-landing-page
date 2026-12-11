@@ -129,6 +129,7 @@
 
                 <div class="inv-view-switch" id="inv-view-switcher" role="group" aria-label="Formato de vista">
                     <button type="button" class="inv-view-btn active" data-inv-view="cards" title="Vista Tarjetas completas (con variantes)">▦ Tarjetas</button>
+                    <button type="button" class="inv-view-btn" data-inv-view="grid" title="Vista Cuadrícula con fotos grandes (3–4 por fila)">⊞ Cuadrícula</button>
                     <button type="button" class="inv-view-btn" data-inv-view="table" title="Vista Tabla Rápida con edición directa de Costo, Precio y Stock">☰ Tabla Rápida</button>
                 </div>
             </div>
@@ -138,6 +139,9 @@
         <div class="inv-list-scroll-area" id="inv-list-scroll-area">
             <!-- Contenedor dinámico de tarjetas (modal-producto.js) -->
             <div id="inv-productos-creados"></div>
+
+            <!-- Contenedor dinámico de Vista Cuadrícula (3–4 por fila) -->
+            <div id="inv-cuadricula-wrap" class="inv-cuadricula-wrap" style="display: none;"></div>
 
             <!-- Contenedor dinámico de Vista Tabla Rápida (edición en línea) -->
             <div id="inv-tabla-rapida-wrap" class="inv-tabla-rapida-wrap" style="display: none;"></div>
@@ -157,6 +161,7 @@
                         <option value="5">5 / pág.</option>
                         <option value="10">10 / pág.</option>
                         <option value="20">20 / pág.</option>
+                        <option value="24">24 / pág.</option>
                         <option value="30" selected>30 / pág.</option>
                         <option value="50">50 / pág.</option>
                         <option value="100">100 / pág.</option>
