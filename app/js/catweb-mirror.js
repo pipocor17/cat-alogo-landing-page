@@ -191,6 +191,7 @@
             sku: String(prod.sku || '').trim(),
             nombre: String(prod.nombre || 'Producto').trim(),
             categoria: String(prod.categoria || 'General').trim() || 'General',
+            descripcion: String(prod.descripcion || '').trim(),
             descripcionCorta: String(prod.descripcion || '').trim(),
             precio: Math.max(0, Number(prod.precioNormal) || 0),
             precioOferta: Math.max(0, Number(prod.precioOferta) || 0),
@@ -482,7 +483,8 @@
             nombre: String(it.nombre || 'Producto'),
             cantidad: Number(it.cantidad) || 1,
             precioUnit: Number(it.precioUnit ?? it.precioFinal ?? it.precio) || 0,
-            unidadMedida: it.unidadMedida || it.unidadVenta || 'Unidad'
+            unidadMedida: it.unidadMedida || it.unidadVenta || 'Unidad',
+            notaItem: String(it.notaItem || it.nota || it.aclaracion || '').trim()
         }));
 
         const subtotalItems = items.reduce((acc, it) => acc + it.cantidad * it.precioUnit, 0);

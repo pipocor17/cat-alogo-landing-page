@@ -1009,12 +1009,18 @@ function abrirModalTicketWebCw(pedidoId) {
     window.cwState.ticketActivoId = pedidoId;
     document.getElementById('cw-tk-num').textContent = `Pedido ${pedido.codigo}`;
 
-    const itemsHtml = (pedido.items || []).map(it => `
-        <div class="cw-order-item-line" style="padding:0.25rem 0; border-bottom:1px solid #e2e8f0;">
-            <span><strong>${it.cantidad}</strong> ${escaparHtmlCw(it.nombre)}</span>
-            <strong>${formatearArsCw(it.precioUnit * it.cantidad)}</strong>
-        </div>
-    `).join('');
+    const itemsHtml = (pedido.items || []).map(it => {
+        const notaIt = String(it.notaItem || it.nota || '').trim();
+        return `
+            <div style="padding:0.3rem 0; border-bottom:1px solid #e2e8f0;">
+                <div class="cw-order-item-line">
+                    <span><strong>${it.cantidad}</strong> ${escaparHtmlCw(it.nombre)}</span>
+                    <strong>${formatearArsCw(it.precioUnit * it.cantidad)}</strong>
+                </div>
+                ${notaIt ? `<div style="margin-top:3px; padding:3px 8px; border-radius:6px; background:#fffbeb; border:1px solid #fde68a; color:#92400e; font-size:0.74rem; font-weight:700;">📝 Aclaración: ${escaparHtmlCw(notaIt)}</div>` : ''}
+            </div>
+        `;
+    }).join('');
 
     document.getElementById('cw-tk-body').innerHTML = `
         <div class="cw-tk-card">
@@ -1036,6 +1042,11 @@ function abrirModalTicketWebCw(pedidoId) {
             ${itemsHtml}
             ${pedido.costoEnvio > 0 ? `<div class="cw-order-item-line" style="padding-top:0.3rem;"><span>🛵 Costo de Envío</span><strong>+${formatearArsCw(pedido.costoEnvio)}</strong></div>` : ''}
         </div>
+        ${pedido.notas ? `
+        <div class="cw-tk-card" style="background:#fffbeb; border-color:#fde68a;">
+            <span class="cw-tk-card-lbl" style="color:#92400e;">📝 Nota General del Pedido</span>
+            <span style="color:#78350f; font-weight:700;">${escaparHtmlCw(pedido.notas)}</span>
+        </div>` : ''}
 
         <div class="cw-tk-total-bar">
             <div>
@@ -1232,16 +1243,21 @@ function imprimirComandaDepositoCw(pedido) {
     const cfg = obtenerConfigCatWeb();
     const w = window.open('', '_blank', 'width=400,height=560');
     if (!w) return;
-    const filas = (pedido.items || []).map(i => `<li><strong>${i.cantidad}×</strong> ${escaparHtmlCw(i.nombre)} ${i.sku ? `(${escaparHtmlCw(i.sku)})` : ''}</li>`).join('');
+    const filas = (pedido.items || []).map(i => {
+        const notaIt = String(i.notaItem || i.nota || '').trim();
+        return `<li><strong>${i.cantidad}×</strong> ${escaparHtmlCw(i.nombre)} ${i.sku ? `(${escaparHtmlCw(i.sku)})` : ''}${notaIt ? `<div style="margin-top:3px;padding:2px 6px;border-left:3px solid #000;font-weight:bold;">↳ ACLARACIÓN: ${escaparHtmlCw(notaIt)}</div>` : ''}</li>`;
+    }).join('');
     w.document.write(`
         <html><head><title>Comanda ${pedido.codigo}</title>
-        <style>body{font-family:monospace;padding:18px;font-size:13px;}h2,p{margin:4px 0;}ul{padding-left:18px;}li{margin:6px 0;}</style>
+        <style>body{font-family:monospace;padding:18px;font-size:13px;}h2,p{margin:4px 0;}ul{padding-left:18px;}li{margin:7px 0;}</style>
         </head><body>
         <h2>COMANDA DE ARMADO — ${escaparHtmlCw(cfg.nombre)}</h2>
         <p><strong>Pedido:</strong> ${escaparHtmlCw(pedido.codigo)} • ${new Date(pedido.fecha).toLocaleString('es-AR')}</p>
         <p><strong>Cliente:</strong> ${escaparHtmlCw(pedido.clienteNombre)} (${escaparHtmlCw(pedido.clienteTelefono)})</p>
         <p><strong>Entrega:</strong> ${pedido.modalidad === 'envio' ? `ENVÍO — ${escaparHtmlCw(pedido.direccion)} (${escaparHtmlCw(pedido.referencia)})` : 'RETIRO EN LOCAL'}</p>
-        <hr><ul>${filas}</ul><hr>
+        <hr><ul>${filas}</ul>
+        ${pedido.notas ? `<p style="margin-top:8px;padding:6px;border:1px dashed #000;"><strong>NOTA GENERAL:</strong> ${escaparHtmlCw(pedido.notas)}</p>` : ''}
+        <hr>
         <p><strong>Medio:</strong> ${escaparHtmlCw(pedido.medioPago)} | <strong>Total:</strong> ${formatearArsCw(pedido.total)}</p>
         <script>window.onload=()=>{window.print();}</script></body></html>
     `);
@@ -2329,9 +2345,18 @@ function renderizarRadarPedidosCw() {
         }
 
         const yaFacturado = p.estado === 'facturado';
-        const itemsHtml = (p.items || []).map(it =>
-            `<div class="cw-order-item-line"><span>${it.cantidad}× ${escaparHtmlCw(it.nombre)}</span><strong>${formatearArsCw(it.precioUnit * it.cantidad)}</strong></div>`
-        ).join('');
+        const itemsHtml = (p.items || []).map(it => {
+            const notaIt = String(it.notaItem || it.nota || '').trim();
+            return `
+                <div class="cw-order-item-line">
+                    <span>
+                        ${it.cantidad}× ${escaparHtmlCw(it.nombre)}
+                        ${notaIt ? `<span style="display:block; margin-top:2px; padding:2px 7px; border-radius:6px; background:#fffbeb; border:1px solid #fde68a; color:#92400e; font-size:0.72rem; font-weight:700; width:fit-content;">📝 ${escaparHtmlCw(notaIt)}</span>` : ''}
+                    </span>
+                    <strong>${formatearArsCw(it.precioUnit * it.cantidad)}</strong>
+                </div>
+            `;
+        }).join('');
 
         return `
             <article class="cw-order-card st-${escaparHtmlCw(p.estado)}" data-oid="${escaparHtmlCw(p.id)}">
@@ -2362,6 +2387,7 @@ function renderizarRadarPedidosCw() {
                 </div>
 
                 <div class="cw-order-items-mini">${itemsHtml}</div>
+                ${p.notas ? `<div style="padding:6px 10px; border-radius:8px; background:#fffbeb; border:1px solid #fde68a; color:#92400e; font-size:0.75rem; font-weight:700;">📝 Nota del pedido: ${escaparHtmlCw(p.notas)}</div>` : ''}
 
                 <div class="cw-order-actions">
                     <div class="cw-order-actions-left">
