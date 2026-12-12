@@ -25,6 +25,8 @@
 
     const ramCache = new Map();
     const escriturasPendientes = new Set();
+    const colaEscrituraIdb = new Map(); // Agrupa escrituras repetidas antes de tocar disco
+    let timerFlushIdb = null;
     let dbInstancia = null;
     let idbListo = false;
 
@@ -70,15 +72,27 @@
         });
     }
 
-    function escribirEnIdb(key, value) {
-        if (!dbInstancia) return Promise.resolve();
+    function flushColaIdb() {
+        if (timerFlushIdb) {
+            clearTimeout(timerFlushIdb);
+            timerFlushIdb = null;
+        }
+        if (!dbInstancia || colaEscrituraIdb.size === 0) return Promise.resolve();
+
+        const entradas = Array.from(colaEscrituraIdb.entries());
+        colaEscrituraIdb.clear();
+
         const p = new Promise((resolve) => {
             try {
                 const tx = dbInstancia.transaction(STORE_NAME, 'readwrite');
-                tx.objectStore(STORE_NAME).put({
-                    key: String(key),
-                    value: String(value),
-                    updatedAt: Date.now()
+                const store = tx.objectStore(STORE_NAME);
+                const ahora = Date.now();
+                entradas.forEach(([k, op]) => {
+                    if (op.tipo === 'delete') {
+                        store.delete(String(k));
+                    } else {
+                        store.put({ key: String(k), value: String(op.value), updatedAt: ahora });
+                    }
                 });
                 tx.oncomplete = () => resolve();
                 tx.onerror = () => resolve();
@@ -92,29 +106,43 @@
         return p;
     }
 
-    function eliminarDeIdb(key) {
+    function programarFlushIdb(delayMs = 280) {
+        if (!dbInstancia) return;
+        if (timerFlushIdb) clearTimeout(timerFlushIdb);
+        timerFlushIdb = setTimeout(() => {
+            timerFlushIdb = null;
+            flushColaIdb();
+        }, delayMs);
+    }
+
+    function escribirEnIdb(key, value, inmediato = false) {
         if (!dbInstancia) return Promise.resolve();
-        const p = new Promise((resolve) => {
-            try {
-                const tx = dbInstancia.transaction(STORE_NAME, 'readwrite');
-                tx.objectStore(STORE_NAME).delete(String(key));
-                tx.oncomplete = () => resolve();
-                tx.onerror = () => resolve();
-                tx.onabort = () => resolve();
-            } catch {
-                resolve();
-            }
-        });
-        escriturasPendientes.add(p);
-        p.finally(() => escriturasPendientes.delete(p));
-        return p;
+        colaEscrituraIdb.set(String(key), { tipo: 'put', value: String(value) });
+        if (inmediato) return flushColaIdb();
+        programarFlushIdb(280);
+        return Promise.resolve();
+    }
+
+    function eliminarDeIdb(key, inmediato = false) {
+        if (!dbInstancia) return Promise.resolve();
+        colaEscrituraIdb.set(String(key), { tipo: 'delete' });
+        if (inmediato) return flushColaIdb();
+        programarFlushIdb(280);
+        return Promise.resolve();
     }
 
     async function esperarPendientes() {
+        await flushColaIdb();
         while (escriturasPendientes.size > 0) {
             await Promise.all(Array.from(escriturasPendientes));
         }
     }
+
+    // Garantizar volcado a disco si el usuario cierra o cambia de pestaña
+    window.addEventListener('pagehide', () => { flushColaIdb(); });
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') flushColaIdb();
+    });
 
     /* --- 3. INTERCEPTOR TRANSPARENTE SOBRE LOCALSTORAGE (SOLO CLAVES cat_alogo_*) --- */
     function obtenerListaClavesCombinadas() {

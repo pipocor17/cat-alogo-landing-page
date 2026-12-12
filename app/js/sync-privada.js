@@ -1468,11 +1468,23 @@
         }
     }
 
+    const timersDiffLocal = new Map();
+    function programarProcesarEscrituraLocal(key) {
+        if (state.aplicandoDesdeNube) return;
+        if (!obtenerConfigSync().autoSync) return;
+        if (timersDiffLocal.has(key)) clearTimeout(timersDiffLocal.get(key));
+        timersDiffLocal.set(key, setTimeout(() => {
+            timersDiffLocal.delete(key);
+            const rawActual = localStorage.getItem(key);
+            if (rawActual !== null) procesarEscrituraLocal(key, rawActual);
+        }, 120));
+    }
+
     const _origSetItemSync = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
         const res = _origSetItemSync.call(this, key, value);
         if (this === window.localStorage && typeof key === 'string' && (COLECCIONES_ARRAY[key] || DOCUMENTOS_CONFIG[key])) {
-            procesarEscrituraLocal(key, String(value));
+            programarProcesarEscrituraLocal(key);
         }
         return res;
     };
@@ -1552,7 +1564,7 @@
         }
     }
 
-    function fusionarDocRemotoEnLocal(storageKey, meta, docId, remoto, ignorarEcoPropio = true) {
+    function fusionarDocRemotoEnLocal(storageKey, meta, docId, remoto, ignorarEcoPropio = true, loteCtx = null) {
         if (!remoto || typeof remoto !== 'object') return;
         if (ignorarEcoPropio && remoto.deviceId && remoto.deviceId === getPcDeviceId()) return;
 
@@ -1577,11 +1589,12 @@
             }
         }
 
-        const arr = leerJson(storageKey, []);
+        const arr = loteCtx ? loteCtx.arr : leerJson(storageKey, []);
 
         if (storageKey === 'cat_alogo_cuentas_pagar_v1' && (remoto.tipo === 'pago_deuda_proveedor' || remoto.esPagoDeudaProveedor)) {
             const refId = String(remoto.transaccionReferencia || '');
-            const cxpOrig = refId ? arr.find(x => String(x?.id || '') === refId) : null;
+            const idxRef = (loteCtx && refId && loteCtx.idIndexMap.has(refId)) ? loteCtx.idIndexMap.get(refId) : -1;
+            const cxpOrig = idxRef >= 0 ? arr[idxRef] : (refId ? arr.find(x => String(x?.id || '') === refId) : null);
             if (cxpOrig) {
                 if (!Array.isArray(cxpOrig.pagos)) cxpOrig.pagos = [];
                 const yaRegistrado = cxpOrig.pagos.some(p => String(p.id || '') === String(docId));
@@ -1597,14 +1610,18 @@
                     cxpOrig.montoEntregado = Math.round(((Number(cxpOrig.montoEntregado) || 0) + montoPago) * 100) / 100;
                     cxpOrig.deudaPendiente = Math.max(0, Math.round(((Number(cxpOrig.totalGeneral) || 0) - cxpOrig.montoEntregado) * 100) / 100);
                     cxpOrig.estado = cxpOrig.deudaPendiente <= 0 ? 'pagado' : 'pendiente';
-                    escribirLocalSilencioso(storageKey, arr, meta.idField);
+                    if (loteCtx) loteCtx.modificado = true;
+                    else escribirLocalSilencioso(storageKey, arr, meta.idField);
                     vincularCxpConPedidoLocalSiAplica(cxpOrig);
                 }
             }
             return;
         }
 
-        let idx = arr.findIndex(x => String(x?.[meta.idField] || '') === String(docId));
+        const docIdStr = String(docId);
+        let idx = (loteCtx && loteCtx.idIndexMap.has(docIdStr))
+            ? loteCtx.idIndexMap.get(docIdStr)
+            : (loteCtx ? -1 : arr.findIndex(x => String(x?.[meta.idField] || '') === docIdStr));
 
         if (idx < 0 && storageKey === 'cat_alogo_proveedores_v1' && remoto.nombre) {
             const claveRem = normalizarNombreProvClave(remoto.nombre);
@@ -1618,8 +1635,14 @@
 
         if (remoto._deleted || esPedidoCancelado) {
             if (idx >= 0) {
-                arr.splice(idx, 1);
-                escribirLocalSilencioso(storageKey, arr, meta.idField);
+                if (loteCtx) {
+                    arr[idx] = null;
+                    loteCtx.idIndexMap.delete(docIdStr);
+                    loteCtx.modificado = true;
+                } else {
+                    arr.splice(idx, 1);
+                    escribirLocalSilencioso(storageKey, arr, meta.idField);
+                }
             }
             return;
         }
@@ -1678,14 +1701,50 @@
                 };
             }
         } else {
-            arr.unshift({ ...normalizado, id: String(docId) });
+            const nuevoDoc = { ...normalizado, id: docIdStr };
+            if (loteCtx) {
+                loteCtx.nuevos.push(nuevoDoc);
+                loteCtx.idIndexMap.set(docIdStr, -2); // marcado como ya insertado en este lote
+            } else {
+                arr.unshift(nuevoDoc);
+            }
         }
 
-        escribirLocalSilencioso(storageKey, arr, meta.idField);
+        if (loteCtx) {
+            loteCtx.modificado = true;
+        } else {
+            escribirLocalSilencioso(storageKey, arr, meta.idField);
+        }
 
         if (storageKey === 'cat_alogo_cuentas_pagar_v1') {
             vincularCxpConPedidoLocalSiAplica(normalizado);
         }
+    }
+
+    function fusionarLoteRemotoEnLocal(storageKey, meta, docsEntries, ignorarEcoPropio = true) {
+        if (!Array.isArray(docsEntries) || docsEntries.length === 0) return false;
+        const arr = leerJson(storageKey, []);
+        const idIndexMap = new Map();
+        for (let i = 0; i < arr.length; i++) {
+            const k = String(arr[i]?.[meta.idField] || '');
+            if (k) idIndexMap.set(k, i);
+        }
+
+        const loteCtx = { arr, idIndexMap, nuevos: [], modificado: false };
+        for (let i = 0; i < docsEntries.length; i++) {
+            const { id, data } = docsEntries[i];
+            fusionarDocRemotoEnLocal(storageKey, meta, id, data, ignorarEcoPropio, loteCtx);
+        }
+
+        if (loteCtx.modificado) {
+            const existentes = loteCtx.arr.filter(Boolean);
+            const listaFinal = loteCtx.nuevos.length > 0
+                ? [...loteCtx.nuevos.reverse(), ...existentes]
+                : existentes;
+            escribirLocalSilencioso(storageKey, listaFinal, meta.idField);
+            return true;
+        }
+        return false;
     }
 
     function escribirLocalSilencioso(storageKey, dataObj, idField = 'id') {
@@ -1814,19 +1873,21 @@
 
         Object.entries(COLECCIONES_ARRAY).forEach(([storageKey, meta]) => {
             const unsub = userDoc.collection(meta.subcol).onSnapshot((snap) => {
-                let huboCambios = false;
+                const lote = [];
                 snap.docChanges().forEach((change) => {
                     if (change.doc.metadata.hasPendingWrites) return;
                     const data = change.doc.data();
                     if (!data) return;
                     if (data.deviceId && data.deviceId === getPcDeviceId()) return;
-                    fusionarDocRemotoEnLocal(storageKey, meta, change.doc.id, data, true);
-                    huboCambios = true;
+                    lote.push({ id: change.doc.id, data });
                 });
-                if (huboCambios) {
-                    state.ultimaSync = new Date().toISOString();
-                    guardarConfigSync({ ultimaSync: state.ultimaSync });
-                    actualizarTarjetaSyncEnAjustes();
+                if (lote.length > 0) {
+                    const huboCambios = fusionarLoteRemotoEnLocal(storageKey, meta, lote, true);
+                    if (huboCambios) {
+                        state.ultimaSync = new Date().toISOString();
+                        guardarConfigSync({ ultimaSync: state.ultimaSync });
+                        actualizarTarjetaSyncEnAjustes();
+                    }
                 }
             }, (err) => {
                 console.warn(`Error en listener de ${meta.subcol}:`, err);
@@ -1951,10 +2012,12 @@
             for (const storageKey of colsPull) {
                 const meta = COLECCIONES_ARRAY[storageKey];
                 const snap = await userDoc.collection(meta.subcol).get();
+                const lote = [];
                 snap.forEach((doc) => {
-                    fusionarDocRemotoEnLocal(storageKey, meta, doc.id, doc.data(), true);
+                    lote.push({ id: doc.id, data: doc.data() });
                     recibidos++;
                 });
+                fusionarLoteRemotoEnLocal(storageKey, meta, lote, true);
             }
 
             for (const [storageKey, meta] of Object.entries(DOCUMENTOS_CONFIG)) {
@@ -2119,10 +2182,12 @@
 
             for (const [storageKey, meta] of Object.entries(COLECCIONES_ARRAY)) {
                 const snap = await userDoc.collection(meta.subcol).get();
+                const lote = [];
                 snap.forEach((doc) => {
-                    fusionarDocRemotoEnLocal(storageKey, meta, doc.id, doc.data(), false);
+                    lote.push({ id: doc.id, data: doc.data() });
                     recibidos++;
                 });
+                fusionarLoteRemotoEnLocal(storageKey, meta, lote, false);
             }
 
             for (const [storageKey, meta] of Object.entries(DOCUMENTOS_CONFIG)) {

@@ -656,8 +656,8 @@ function inicializarEventosModalVariante() {
     });
 }
 
-/* ==========================================================================
-   MODAL DE CREACIÓN / EDICIÓN DE PRODUCTO PRINCIPAL
+    /* ==========================================================================
+    MODAL DE CREACIÓN / EDICIÓN DE PRODUCTO PRINCIPAL
    ========================================================================== */
 async function abrirModalNuevoProducto() {
     const listo = await asegurarModalCargado();
