@@ -191,6 +191,7 @@
             }
         }
 
+        let huboSubidaVar = false;
         for (let idx = 0; idx < copia.variantesDetalle.length; idx++) {
             const v = copia.variantesDetalle[idx];
             const src = v?.imagen_url || '';
@@ -201,6 +202,7 @@
                 const ref = state.storage.ref().child(ruta);
                 await ref.put(blob, { contentType: 'image/webp' });
                 v.imagen_url = await ref.getDownloadURL();
+                huboSubidaVar = true;
             } catch (err) {
                 console.warn(`No se pudo subir imagen de variante ${idx} a Storage:`, err);
                 if (src.length > 180000) v.imagen_url = '';
@@ -209,6 +211,31 @@
 
         if (huboSubida) {
             copia.imagenes = copia.imagenes.filter(Boolean);
+        }
+
+        // Reemplazar en la bóveda local el Base64 pesado por la URL pública liviana
+        if (huboSubida || huboSubidaVar) {
+            try {
+                const prodsLocales = leerJson('cat_alogo_productos_v1', []);
+                const idxLocal = prodsLocales.findIndex(p => String(p?.id) === String(docId));
+                if (idxLocal >= 0) {
+                    if (huboSubida) {
+                        prodsLocales[idxLocal].imagenes = [...copia.imagenes];
+                        prodsLocales[idxLocal].imagen_url = copia.imagenes[0] || '';
+                        prodsLocales[idxLocal].imagen = copia.imagenes[0] || '';
+                    }
+                    if (huboSubidaVar && Array.isArray(prodsLocales[idxLocal].variantesDetalle)) {
+                        copia.variantesDetalle.forEach((vNew, vI) => {
+                            if (prodsLocales[idxLocal].variantesDetalle[vI] && vNew?.imagen_url) {
+                                prodsLocales[idxLocal].variantesDetalle[vI].imagen_url = vNew.imagen_url;
+                            }
+                        });
+                    }
+                    escribirLocalSilencioso('cat_alogo_productos_v1', prodsLocales, 'id');
+                }
+            } catch (err) {
+                console.warn('No se pudo actualizar URL liviana en bóveda local:', err);
+            }
         }
         return copia;
     }
@@ -2278,6 +2305,7 @@
                     <button type="button" class="cfg-btn cfg-btn-primary cfg-btn-sm" id="btn-sync-forzar-ahora">🔄 Forzar Sincronización Ahora</button>
                     <button type="button" class="cfg-btn cfg-btn-light cfg-btn-sm" id="btn-sync-subir-todo">⬆️ Subir Bóveda</button>
                     <button type="button" class="cfg-btn cfg-btn-light cfg-btn-sm" id="btn-sync-bajar-todo">⬇️ Traer de la Nube</button>
+                    <button type="button" class="cfg-btn cfg-btn-light cfg-btn-sm" id="btn-sync-optimizar-fotos" title="Convierte fotos pesadas (Base64) a enlaces livianos en Firebase Storage para acelerar el POS">⚡ Optimizar Fotos</button>
                 </div>
             </div>
         `;
@@ -2295,6 +2323,7 @@
         card.querySelector('#btn-sync-forzar-ahora')?.addEventListener('click', () => forzarSincronizacionBidireccional(false));
         card.querySelector('#btn-sync-subir-todo')?.addEventListener('click', subirBovedaCompletaANube);
         card.querySelector('#btn-sync-bajar-todo')?.addEventListener('click', bajarBovedaDesdeNube);
+        card.querySelector('#btn-sync-optimizar-fotos')?.addEventListener('click', migrarFotosBase64AStorage);
     }
 
     /* --- 10. CONEXIÓN CON AUTH, INDEXEDDB, RED Y CAMBIO DE PESTAÑA --- */
@@ -2386,10 +2415,64 @@
         }
     }
 
+    async function migrarFotosBase64AStorage() {
+        if (!puedeSincronizarAhora() || !state.storage) {
+            alert('☁️ Inicia sesión con conexión a internet para optimizar las fotos en Firebase Storage.');
+            return;
+        }
+
+        const prods = leerJson('cat_alogo_productos_v1', []);
+        const esBase64 = (s) => typeof s === 'string' && s.startsWith('data:image/') && !s.startsWith('data:image/svg+xml');
+        const conBase64 = prods.filter(p =>
+            (Array.isArray(p?.imagenes) && p.imagenes.some(esBase64)) ||
+            (Array.isArray(p?.variantesDetalle) && p.variantesDetalle.some(v => esBase64(v?.imagen_url)))
+        );
+
+        if (conBase64.length === 0) {
+            alert('✅ Tu catálogo ya está 100% optimizado: no quedan fotos pesadas Base64.');
+            return;
+        }
+
+        const ok = confirm(
+            `⚡ Se detectaron ${conBase64.length} producto(s) con fotos pesadas (Base64).\n\n` +
+            `Se subirán en WebP liviano a tu Firebase Storage y se reemplazará el texto pesado por URLs cortas para acelerar el POS e Inventario.\n\n¿Comenzar ahora?`
+        );
+        if (!ok) return;
+
+        const btn = document.getElementById('btn-sync-optimizar-fotos');
+        let procesados = 0;
+        const userInvCol = state.db.collection('users').doc(state.uid).collection('inventario');
+
+        try {
+            for (const p of conBase64) {
+                procesados++;
+                if (btn) {
+                    btn.disabled = true;
+                    btn.textContent = `⏳ Optimizando ${procesados}/${conBase64.length}…`;
+                }
+                const docId = String(p.id);
+                const actualizado = await subirImagenesBase64SiAplica('inventario', docId, p);
+                await userInvCol.doc(docId).set(construirPayloadProductoCompat(actualizado), { merge: true });
+                // Pausa mínima para mantener el navegador 100% fluido durante la migración
+                await new Promise(r => setTimeout(r, 30));
+            }
+            alert(`✅ ¡Listo! Se optimizaron ${procesados} producto(s). Recargá la página con Ctrl + F5 para ver el nuevo peso en memoria.`);
+        } catch (err) {
+            console.error('Error optimizando fotos Base64:', err);
+            alert(`⚠️ Se optimizaron ${procesados} producto(s), pero ocurrió un error: ${err?.message || err}`);
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = '⚡ Optimizar Fotos';
+            }
+        }
+    }
+
     window.CatAlogoSync = {
         forzarSincronizacion: () => forzarSincronizacionBidireccional(false),
         subirBovedaCompleta: subirBovedaCompletaANube,
         bajarBovedaDesdeNube,
+        migrarFotosBase64AStorage,
         procesarColaPendiente,
         sincronizarAntesDeSalir,
         ajustarStockAtomico: (prodId, delta) => {

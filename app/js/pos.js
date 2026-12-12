@@ -92,17 +92,70 @@ function obtenerTurnoActivoPos() {
     return obtenerTurnosPos().find(t => t && (t.estado === 'abierto' || t.estado === 'abierta')) || null;
 }
 
+let _posVentasCacheRaw = null;
+let _posVentasCacheArr = null;
+
+function limpiarImagenBase64ItemPos(it) {
+    if (!it || typeof it !== 'object') return it;
+    const copia = { ...it };
+    if (typeof copia.imagen === 'string' && copia.imagen.startsWith('data:image/')) {
+        copia.imagen = '';
+    }
+    if (typeof copia.imagen_url === 'string' && copia.imagen_url.startsWith('data:image/')) {
+        copia.imagen_url = '';
+    }
+    return copia;
+}
+
 function obtenerVentasPos() {
     try {
-        const arr = JSON.parse(localStorage.getItem(STORAGE_KEY_POS_VENTAS) || '[]');
-        return Array.isArray(arr) ? arr : [];
+        const raw = localStorage.getItem(STORAGE_KEY_POS_VENTAS) || '[]';
+        if (_posVentasCacheArr && _posVentasCacheRaw === raw) {
+            return _posVentasCacheArr;
+        }
+        const arr = JSON.parse(raw);
+        _posVentasCacheRaw = raw;
+        _posVentasCacheArr = Array.isArray(arr) ? arr : [];
+        return _posVentasCacheArr;
     } catch {
         return [];
     }
 }
 
 function guardarVentasPos(lista) {
-    localStorage.setItem(STORAGE_KEY_POS_VENTAS, JSON.stringify(lista));
+    const arr = Array.isArray(lista) ? lista : [];
+    const raw = JSON.stringify(arr);
+    _posVentasCacheRaw = raw;
+    _posVentasCacheArr = arr;
+    localStorage.setItem(STORAGE_KEY_POS_VENTAS, raw);
+}
+
+function sanitizarVentasHistoricasPos() {
+    const ventas = obtenerVentasPos();
+    if (!Array.isArray(ventas) || ventas.length === 0) return;
+
+    let huboLimpieza = false;
+    ventas.forEach(v => {
+        if (!v || typeof v !== 'object') return;
+        ['items', 'detalleProductos'].forEach(prop => {
+            if (!Array.isArray(v[prop])) return;
+            v[prop].forEach(it => {
+                if (it && typeof it.imagen === 'string' && it.imagen.startsWith('data:image/')) {
+                    it.imagen = '';
+                    huboLimpieza = true;
+                }
+                if (it && typeof it.imagen_url === 'string' && it.imagen_url.startsWith('data:image/')) {
+                    it.imagen_url = '';
+                    huboLimpieza = true;
+                }
+            });
+        });
+    });
+
+    if (huboLimpieza) {
+        guardarVentasPos(ventas);
+        console.info('⚡ Historial de ventas POS optimizado (se removieron copias Base64 redundantes).');
+    }
 }
 
 function obtenerTicketsEnEsperaPos() {
@@ -436,6 +489,7 @@ function calcularResumenCorteXPos(turno) {
 function inicializarPos() {
     if (!document.getElementById('pos-module-root')) return;
 
+    sanitizarVentasHistoricasPos();
     inicializarEventosPos();
     asegurarBotonCierreEnArqueoPos();
     renderizarTodoPos();
@@ -1320,6 +1374,9 @@ function confirmarVentaPos() {
     const fechaIso = new Date().toISOString();
     const vueltoTotal = Math.round(pagos.reduce((acc, p) => acc + (p.vuelto || 0), 0) * 100) / 100;
 
+    const inpNotaEl = document.getElementById('pos-nota-ticket-input');
+    const notaTicketTxt = (inpNotaEl?.value || '').trim();
+
     const nuevaVenta = {
         id: 'vta-' + Date.now(),
         numeroTicket: numTicket,
@@ -1330,7 +1387,7 @@ function confirmarVentaPos() {
         clienteId: clienteObj ? clienteObj.id : null,
         clienteNombre: clienteObj ? clienteObj.nombre : 'Consumidor Final',
         clienteTelefono: clienteObj ? (clienteObj.telefono || '') : '',
-        items: JSON.parse(JSON.stringify(st.carrito)),
+        items: st.carrito.map(limpiarImagenBase64ItemPos),
         subtotal,
         descuentoPct: descPct,
         descuentoMonto: descMonto,
@@ -1341,12 +1398,14 @@ function confirmarVentaPos() {
         gananciaBruta: Math.round((total - costoTotalVenta) * 100) / 100,
         pagos,
         vueltoTotal,
+        ...(notaTicketTxt ? { nota: notaTicketTxt } : {}),
         estado: 'completada'
     };
 
     ventas.unshift(nuevaVenta);
     guardarVentasPos(ventas);
     st.ultimaVentaId = nuevaVenta.id;
+    if (inpNotaEl) inpNotaEl.value = '';
 
     if (montoFiado > 0 && clienteObj) {
         const nuevoSaldo = Math.round(((Number(clienteObj.saldoActual) || 0) + montoFiado) * 100) / 100;
@@ -1386,8 +1445,7 @@ function confirmarVentaPos() {
     renderizarClienteAsignadoPos();
     renderizarTicketActivoPos(true);
 
-    const notaTxt = (document.getElementById('pos-nota-ticket-input')?.value || '').trim();
-    if (notaTxt) nuevaVenta.nota = notaTxt;
+    // Nota del ticket ya guardada junto con nuevaVenta
 
     const txtVuelto = vueltoTotal > 0 ? `\n💵 Vuelto a entregar: ${formatearMonedaPos(vueltoTotal)}` : '';
     const txtFiado = montoFiado > 0 ? `\n📒 Cargado a cuenta corriente: ${formatearMonedaPos(montoFiado)}` : '';
@@ -3596,31 +3654,7 @@ if (!window._posNotaTicketHooked) {
         };
     }
 
-    document.addEventListener('click', (e) => {
-        if (!e.target.closest('#btn-pos-ir-cobro')) return;
-
-        const inp = document.getElementById('pos-nota-ticket-input');
-        const notaIngresada = (inp?.value || '').trim();
-        if (!notaIngresada) return;
-
-        let cantidadPrevia = 0;
-        try {
-            cantidadPrevia = JSON.parse(localStorage.getItem('cat_alogo_pos_ventas_v1') || '[]').length;
-        } catch { cantidadPrevia = 0; }
-
-        setTimeout(() => {
-            try {
-                const ventas = JSON.parse(localStorage.getItem('cat_alogo_pos_ventas_v1') || '[]');
-                if (Array.isArray(ventas) && ventas.length > cantidadPrevia && ventas[0]) {
-                    ventas[0].nota = notaIngresada;
-                    localStorage.setItem('cat_alogo_pos_ventas_v1', JSON.stringify(ventas));
-                    if (inp) inp.value = '';
-                }
-            } catch (err) {
-                console.warn('No se pudo adjuntar la nota al ticket:', err);
-            }
-        }, 30);
-    }, true);
+    // La nota se guarda directamente dentro de confirmarVentaPos() sin reescribir el historial
 
     document.addEventListener('click', (e) => {
         if (e.target.closest('#btn-pos-vaciar-ticket') || e.target.closest('#btn-pos-cmd-cancelar')) {
