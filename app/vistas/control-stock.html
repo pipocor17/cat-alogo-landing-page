@@ -131,20 +131,66 @@
 
     </section>
 
-    <!-- BARRA DE BÚSQUEDA, FILTROS Y UMBRAL GLOBAL -->
-    <section class="stk-card stock-toolbar">
-        <div class="stock-search-wrap">
-            <span class="search-ico">🔍</span>
-            <input type="text" id="stock-search-input" placeholder="Buscar por SKU, nombre de producto o proveedor...">
+    <!-- BARRA DE BÚSQUEDA, PROVEEDOR, CATEGORÍAS DUALES Y AUDITORÍA RÁPIDA -->
+    <section class="stk-card stock-toolbar stock-toolbar-pro">
+        <div class="stk-tb-row-top">
+            <div class="stock-search-wrap">
+                <span class="search-ico">🔍</span>
+                <input type="text" id="stock-search-input" placeholder="Buscar por SKU, nombre de producto, variante o proveedor...">
+            </div>
+
+            <select id="stock-filter-prov" class="stk-tb-select" title="Filtrar tabla por proveedor">
+                <option value="todos">🏪 Todos los proveedores</option>
+            </select>
+
+            <div class="stock-global-umbral" title="Umbral mínimo usado en productos que no tienen umbral individual cargado">
+                <label for="stock-umbral-global">Umbral global:</label>
+                <input type="number" id="stock-umbral-global" min="0" step="1" value="5">
+            </div>
         </div>
 
-        <div class="stock-global-umbral" title="Umbral mínimo usado en productos que no tienen umbral individual cargado">
-            <label for="stock-umbral-global">Umbral global:</label>
-            <input type="number" id="stock-umbral-global" min="0" step="1" value="5">
+        <!-- SELECTOR DUAL DE CATEGORÍAS (DESPLEGABLE A-Z / BOTONES COMPLETOS) -->
+        <div class="stk-cats-shell">
+            <div class="stk-cats-top-row">
+                <div class="stk-cat-dropdown-wrap" id="stk-cats-dropdown-wrap">
+                    <button type="button" class="stk-cat-dropdown-btn" id="stk-cat-dropdown-btn" aria-expanded="false">
+                        <span id="stk-cat-dropdown-label">📂 Todas las categorías (0)</span>
+                        <span class="stk-cat-caret">▼</span>
+                    </button>
+                    <div class="stk-cat-dropdown-menu" id="stk-cat-dropdown-menu">
+                        <div class="stk-cat-dropdown-search-wrap">
+                            <input type="text" id="stk-cat-dropdown-search" class="stk-cat-dropdown-search" placeholder="🔍 Buscar categoría (A-Z)...">
+                        </div>
+                        <div class="stk-cat-dropdown-list" id="stk-cat-dropdown-list"></div>
+                    </div>
+                </div>
+
+                <div class="stk-cats-mode-switch" role="group" aria-label="Formato de categorías">
+                    <button type="button" class="stk-cat-mode-btn active" id="btn-stk-cat-mode-dropdown" data-cat-mode="dropdown" title="Ver todas las categorías en desplegable con buscador">
+                        📋 Desplegable
+                    </button>
+                    <button type="button" class="stk-cat-mode-btn" id="btn-stk-cat-mode-chips" data-cat-mode="chips" title="Ver todas las categorías como botones">
+                        🏷️ Botones
+                    </button>
+                </div>
+            </div>
+
+            <div class="stock-filter-chips" id="stock-filter-chips" style="display: none;">
+                <!-- Chips dinámicos con el 100% de las categorías -->
+            </div>
         </div>
 
-        <div class="stock-filter-chips" id="stock-filter-chips">
-            <!-- Chips dinámicos -->
+        <!-- BARRA DE AUDITORÍA RÁPIDA (1 CLIC) -->
+        <div class="stk-audit-row" id="stock-audit-filters">
+            <span class="stk-audit-lbl">🩺 AUDITORÍA:</span>
+            <button type="button" class="stk-audit-chip active" data-audit="todos">Todos (<span id="stk-acnt-todos">0</span>)</button>
+            <button type="button" class="stk-audit-chip chip-danger" data-audit="agotados">🔴 Agotados (<span id="stk-acnt-agotados">0</span>)</button>
+            <button type="button" class="stk-audit-chip chip-amber" data-audit="criticos">🟠 Críticos (<span id="stk-acnt-criticos">0</span>)</button>
+            <button type="button" class="stk-audit-chip chip-warn" data-audit="preventivos">🟡 Preventivos (<span id="stk-acnt-preventivos">0</span>)</button>
+            <button type="button" class="stk-audit-chip" data-audit="sin_prov">🏪 Sin proveedor (<span id="stk-acnt-sinprov">0</span>)</button>
+            <button type="button" class="stk-audit-chip" data-audit="sin_costo">💸 Sin costo (<span id="stk-acnt-sincosto">0</span>)</button>
+            <button type="button" class="stk-audit-chip" data-audit="variantes">🧩 Con variantes (<span id="stk-acnt-variantes">0</span>)</button>
+            <button type="button" class="stk-audit-chip chip-blue" data-audit="transito">🚚 En tránsito (<span id="stk-acnt-transito">0</span>)</button>
         </div>
     </section>
 
@@ -162,14 +208,14 @@
             <table class="stock-table">
                 <thead>
                     <tr>
-                        <th style="width: 28%;">PRODUCTO & VARIANTES</th>
-                        <th>SKU / CÓDIGO</th>
-                        <th>CATEGORÍA</th>
-                        <th>COSTO (ARS)</th>
-                        <th>VENTA (ARS)</th>
-                        <th>MARGEN</th>
-                        <th style="min-width: 175px;">NIVEL DE STOCK</th>
-                        <th>PROVEEDOR</th>
+                        <th class="stk-sortable" data-sort="nombre" style="width: 28%;" title="Clic para ordenar alfabéticamente por producto">PRODUCTO &amp; VARIANTES <span class="stk-sort-ind"></span></th>
+                        <th class="stk-sortable" data-sort="sku" title="Clic para ordenar por SKU">SKU / CÓDIGO <span class="stk-sort-ind"></span></th>
+                        <th class="stk-sortable" data-sort="categoria" title="Clic para ordenar por categoría">CATEGORÍA <span class="stk-sort-ind"></span></th>
+                        <th class="stk-sortable" data-sort="costo" title="Clic para ordenar por precio de costo">COSTO (ARS) <span class="stk-sort-ind"></span></th>
+                        <th class="stk-sortable" data-sort="venta" title="Clic para ordenar por precio de venta">VENTA (ARS) <span class="stk-sort-ind"></span></th>
+                        <th class="stk-sortable" data-sort="margen" title="Clic para ordenar por margen %">MARGEN <span class="stk-sort-ind"></span></th>
+                        <th class="stk-sortable" data-sort="stock" style="min-width: 175px;" title="Clic para ordenar por cantidad en stock">NIVEL DE STOCK <span class="stk-sort-ind"></span></th>
+                        <th class="stk-sortable" data-sort="proveedor" title="Clic para ordenar por proveedor">PROVEEDOR <span class="stk-sort-ind"></span></th>
                         <th style="text-align: right;">ACCIONES</th>
                     </tr>
                 </thead>
@@ -181,8 +227,19 @@
 
         <footer class="stock-table-footer">
             <span id="stock-pagination-info">Mostrando 0 de 0 registros • Bóveda Local sincronizada</span>
-            <div class="stock-pagination-controls" id="stock-pagination-controls">
-                <!-- Botones de paginación -->
+            <div class="stock-footer-right">
+                <label class="stk-per-page-wrap" for="stock-per-page-select">
+                    <span>Ver:</span>
+                    <select id="stock-per-page-select" class="stk-per-page-select">
+                        <option value="15">15 / pág.</option>
+                        <option value="30">30 / pág.</option>
+                        <option value="50">50 / pág.</option>
+                        <option value="100">100 / pág.</option>
+                    </select>
+                </label>
+                <div class="stock-pagination-controls" id="stock-pagination-controls">
+                    <!-- Botones de paginación -->
+                </div>
             </div>
         </footer>
     </section>

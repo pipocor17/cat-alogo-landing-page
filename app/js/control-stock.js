@@ -6,6 +6,22 @@ const STORAGE_KEY_PROVEEDORES = 'cat_alogo_proveedores_v1';
 const STORAGE_KEY_PEDIDOS = 'cat_alogo_pedidos_v1';
 const STORAGE_KEY_CUENTAS_PAGAR = 'cat_alogo_cuentas_pagar_v1';
 const STORAGE_KEY_UMBRAL_GLOBAL = 'cat_alogo_stock_umbral_global_v1';
+const STORAGE_KEY_STOCK_UI_PREFS = 'cat_alogo_stock_ui_prefs_v1';
+
+function leerPrefsUiStock() {
+    try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY_STOCK_UI_PREFS) || '{}') || {};
+    } catch {
+        return {};
+    }
+}
+
+function guardarPrefsUiStock() {
+    localStorage.setItem(STORAGE_KEY_STOCK_UI_PREFS, JSON.stringify({
+        catMode: window.stockState.catMode,
+        porPagina: window.stockState.porPagina
+    }));
+}
 
 const PROVEEDORES_DEFAULT_SEED = [
     { id: 'prov-1', nombre: 'Hilandería Norte S.A.', rubro: 'Textil & Indumentaria', whatsapp: '+54 9 351 5432-8890', entrega: 'Entrega 24 hs', alias: 'Hilanderia.Norte', notas: '' },
@@ -13,11 +29,20 @@ const PROVEEDORES_DEFAULT_SEED = [
     { id: 'prov-3', nombre: 'Mayorista Central', rubro: 'Polirrubro Mayorista', whatsapp: '+54 9 351 654-1122', entrega: 'Programado', alias: 'Mayorista.Central', notas: '' }
 ];
 
+const _stkUiPrefs = leerPrefsUiStock();
+
 window.stockState = {
     filtroActivo: 'todos',
+    categoriaActiva: 'todos',
+    catMode: _stkUiPrefs.catMode || 'dropdown', // 'dropdown' | 'chips'
+    catDropdownSearch: '',
+    proveedorFiltro: 'todos',
+    auditoriaFiltro: 'todos',                   // 'todos' | 'agotados' | 'criticos' | 'preventivos' | 'sin_prov' | 'sin_costo' | 'variantes' | 'transito'
+    sortCol: '',                                // '' | 'nombre' | 'sku' | 'categoria' | 'costo' | 'venta' | 'margen' | 'stock' | 'proveedor'
+    sortDir: '',                                // '' | 'asc' | 'desc'
     busqueda: '',
     paginaActual: 1,
-    porPagina: 15,
+    porPagina: Number(_stkUiPrefs.porPagina) || 15,
     umbralGlobal: parseFloat(localStorage.getItem(STORAGE_KEY_UMBRAL_GLOBAL) || '5') || 5,
     expandidos: new Set(),
     ajusteRef: null,
@@ -304,6 +329,9 @@ function inicializarControlStock() {
 
     const inpUmbral = document.getElementById('stock-umbral-global');
     if (inpUmbral) inpUmbral.value = window.stockState.umbralGlobal;
+
+    const selPerPage = document.getElementById('stock-per-page-select');
+    if (selPerPage) selPerPage.value = String(window.stockState.porPagina || 15);
 
     inicializarEventosControlStock();
     renderizarTodoControlStock();
@@ -2048,54 +2076,173 @@ function guardarPagoPedidoFormulario(e) {
 }
 
 /* ==========================================================================
-   FILTROS Y TABLA OPERATIVA DE STOCK (CON ALERTAS Y BÚSQUEDA POR VARIANTE)
+   FILTROS DUALES, AUDITORÍA, EN TRÁNSITO Y TABLA OPERATIVA ORDENABLE
    ========================================================================== */
-function renderizarFiltrosControlStock() {
-    const cont = document.getElementById('stock-filter-chips');
-    if (!cont) return;
+function obtenerMapaEnTransitoStock() {
+    const mapa = new Map();
+    const enEspera = obtenerPedidosStock().filter(p => p && p.estado === 'en_espera');
+    enEspera.forEach(ped => {
+        (ped.items || []).forEach(it => {
+            const pid = String(it.prodId || '');
+            if (!pid) return;
+            if (!mapa.has(pid)) mapa.set(pid, { codigos: new Set(), cantidad: 0 });
+            const entry = mapa.get(pid);
+            if (ped.codigo) entry.codigos.add(ped.codigo);
+            entry.cantidad = Math.round((entry.cantidad + (Number(it.cantidadPedida) || 0)) * 1000) / 1000;
+        });
+    });
+    return mapa;
+}
+
+function aplicarModoCategoriasStock() {
+    const esDrop = window.stockState.catMode !== 'chips';
+    const dropWrap = document.getElementById('stk-cats-dropdown-wrap');
+    const chipsRow = document.getElementById('stock-filter-chips');
+    if (dropWrap) dropWrap.style.display = esDrop ? 'block' : 'none';
+    if (chipsRow) chipsRow.style.display = esDrop ? 'none' : 'flex';
+    document.getElementById('btn-stk-cat-mode-dropdown')?.classList.toggle('active', esDrop);
+    document.getElementById('btn-stk-cat-mode-chips')?.classList.toggle('active', !esDrop);
+}
+
+function renderizarDesplegableCategoriasStock() {
+    const listEl = document.getElementById('stk-cat-dropdown-list');
+    const lblBtn = document.getElementById('stk-cat-dropdown-label');
+    if (!listEl) return;
 
     const productos = obtenerProductosStock();
-    const criticosCount = productos.filter(p => evaluarEstadoProductoStock(p).critico).length;
-
-    const categoriasMap = {};
+    const mapa = {};
     productos.forEach(p => {
         const cat = (p.categoria || 'General').trim() || 'General';
-        categoriasMap[cat] = (categoriasMap[cat] || 0) + 1;
+        mapa[cat] = (mapa[cat] || 0) + 1;
     });
+    const cats = Object.keys(mapa).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+    const activa = window.stockState.categoriaActiva || 'todos';
+    const q = (window.stockState.catDropdownSearch || '').trim().toLowerCase();
 
-    const categorias = Object.keys(categoriasMap).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
-    const activo = window.stockState.filtroActivo;
+    if (lblBtn) {
+        if (activa === 'todos') {
+            lblBtn.textContent = `📂 Todas las categorías (${productos.length})`;
+        } else {
+            const match = cats.find(c => c.toLowerCase() === activa);
+            lblBtn.textContent = match ? `📂 ${match} (${mapa[match]})` : '📂 Todas las categorías';
+        }
+    }
 
-    let html = `
-        <button type="button" class="stk-chip ${activo === 'todos' ? 'active' : ''}" data-filter="todos">
-            Todos (${productos.length})
-        </button>
-    `;
-
-    categorias.slice(0, 5).forEach(cat => {
-        const key = `cat:${cat.toLowerCase()}`;
+    let html = '';
+    if (!q || 'todos'.includes(q) || 'todas'.includes(q)) {
         html += `
-            <button type="button" class="stk-chip ${activo === key ? 'active' : ''}" data-filter="${escaparHtmlStock(key)}">
-                ${escaparHtmlStock(cat)} (${categoriasMap[cat]})
+            <button type="button" class="stk-cat-dropdown-item ${activa === 'todos' ? 'active' : ''}" data-stkcat="todos">
+                <span>Todas las categorías</span>
+                <span>${productos.length}</span>
+            </button>
+        `;
+    }
+    cats.filter(c => !q || c.toLowerCase().includes(q)).forEach(cat => {
+        const key = cat.toLowerCase();
+        html += `
+            <button type="button" class="stk-cat-dropdown-item ${activa === key ? 'active' : ''}" data-stkcat="${escaparHtmlStock(key)}">
+                <span>${escaparHtmlStock(cat)}</span>
+                <span>${mapa[cat]}</span>
             </button>
         `;
     });
 
-    html += `
-        <button type="button" class="stk-chip chip-critico ${activo === 'criticos' ? 'active' : ''}" data-filter="criticos">
-            ! Solo Stock Crítico (${criticosCount})
-        </button>
-    `;
+    listEl.innerHTML = html || `<div style="padding:0.65rem; text-align:center; font-size:0.75rem; color:#64748b;">Sin categorías con ese nombre</div>`;
+}
 
-    cont.innerHTML = html;
+function renderizarFiltrosControlStock() {
+    aplicarModoCategoriasStock();
+    renderizarDesplegableCategoriasStock();
 
-    cont.querySelectorAll('.stk-chip').forEach(btn => {
-        btn.addEventListener('click', () => {
-            window.stockState.filtroActivo = btn.getAttribute('data-filter');
-            window.stockState.paginaActual = 1;
-            renderizarFiltrosControlStock();
-            renderizarTablaControlStock();
+    const productos = obtenerProductosStock();
+    const transitoMap = obtenerMapaEnTransitoStock();
+
+    // 1. Selector de Proveedor
+    const selProv = document.getElementById('stock-filter-prov');
+    if (selProv) {
+        const provMap = new Map();
+        let sinProvCnt = 0;
+        productos.forEach(p => {
+            const raw = (p.proveedor || '').trim();
+            if (!raw || raw.toLowerCase() === 'sin proveedor') {
+                sinProvCnt++;
+            } else {
+                const k = raw.toLowerCase();
+                if (!provMap.has(k)) provMap.set(k, { nombre: raw, count: 0 });
+                provMap.get(k).count++;
+            }
         });
+        const provsOrd = Array.from(provMap.values()).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+        let opts = `<option value="todos">🏪 Todos los proveedores (${productos.length})</option>`;
+        provsOrd.forEach(pr => {
+            opts += `<option value="${escaparHtmlStock(pr.nombre.toLowerCase())}">${escaparHtmlStock(pr.nombre)} (${pr.count})</option>`;
+        });
+        if (sinProvCnt > 0) {
+            opts += `<option value="__sin_prov__">⚠️ Sin proveedor (${sinProvCnt})</option>`;
+        }
+        selProv.innerHTML = opts;
+        if (Array.from(selProv.options).some(o => o.value === window.stockState.proveedorFiltro)) {
+            selProv.value = window.stockState.proveedorFiltro;
+        } else {
+            window.stockState.proveedorFiltro = 'todos';
+            selProv.value = 'todos';
+        }
+    }
+
+    // 2. Chips completos de Categorías (modo Botones)
+    const cont = document.getElementById('stock-filter-chips');
+    if (cont) {
+        const categoriasMap = {};
+        productos.forEach(p => {
+            const cat = (p.categoria || 'General').trim() || 'General';
+            categoriasMap[cat] = (categoriasMap[cat] || 0) + 1;
+        });
+        const categorias = Object.keys(categoriasMap).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+        const activa = window.stockState.categoriaActiva || 'todos';
+
+        let html = `
+            <button type="button" class="stk-chip ${activa === 'todos' ? 'active' : ''}" data-stkcat="todos">
+                Todos (${productos.length})
+            </button>
+        `;
+        categorias.forEach(cat => {
+            const key = cat.toLowerCase();
+            html += `
+                <button type="button" class="stk-chip ${activa === key ? 'active' : ''}" data-stkcat="${escaparHtmlStock(key)}">
+                    ${escaparHtmlStock(cat)} (${categoriasMap[cat]})
+                </button>
+            `;
+        });
+        cont.innerHTML = html;
+    }
+
+    // 3. Contadores de Auditoría Rápida
+    let cAgot = 0, cCrit = 0, cPrev = 0, cSinProv = 0, cSinCosto = 0, cVars = 0, cTrans = 0;
+    productos.forEach(p => {
+        const est = evaluarEstadoProductoStock(p);
+        const s = Number(p.stock) || 0;
+        if (s <= 0 || est.agotadas > 0) cAgot++;
+        if (est.critico) cCrit++;
+        if (est.nivel === 'warning') cPrev++;
+        const pr = (p.proveedor || '').trim().toLowerCase();
+        if (!pr || pr === 'sin proveedor') cSinProv++;
+        if ((Number(p.precioCosto) || 0) <= 0) cSinCosto++;
+        if (Array.isArray(p.variantesDetalle) && p.variantesDetalle.length > 0) cVars++;
+        if (transitoMap.has(String(p.id))) cTrans++;
+    });
+
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+    setTxt('stk-acnt-todos', productos.length);
+    setTxt('stk-acnt-agotados', cAgot);
+    setTxt('stk-acnt-criticos', cCrit);
+    setTxt('stk-acnt-preventivos', cPrev);
+    setTxt('stk-acnt-sinprov', cSinProv);
+    setTxt('stk-acnt-sincosto', cSinCosto);
+    setTxt('stk-acnt-variantes', cVars);
+    setTxt('stk-acnt-transito', cTrans);
+
+    document.querySelectorAll('#stock-audit-filters .stk-audit-chip').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-audit') === window.stockState.auditoriaFiltro);
     });
 }
 
@@ -2106,8 +2253,11 @@ function renderizarTablaControlStock() {
     if (!tbody) return;
 
     const productos = obtenerProductosStock();
-    const filtro = window.stockState.filtroActivo;
+    const catActiva = window.stockState.categoriaActiva || 'todos';
+    const provFiltro = window.stockState.proveedorFiltro || 'todos';
+    const auditFiltro = window.stockState.auditoriaFiltro || 'todos';
     const q = (window.stockState.busqueda || '').trim().toLowerCase();
+    const transitoMap = obtenerMapaEnTransitoStock();
 
     const estadoCache = new Map();
     const getEstado = (p) => {
@@ -2119,13 +2269,44 @@ function renderizarTablaControlStock() {
         return est;
     };
 
+    const getVentaProd = (p) => {
+        const pNorm = Number(p.precioNormal) || 0;
+        const pOf = Number(p.precioOferta) || 0;
+        return (pOf > 0 && pOf < pNorm) ? pOf : pNorm;
+    };
+
+    const getMargenProd = (p) => {
+        const costo = Number(p.precioCosto) || 0;
+        const venta = getVentaProd(p);
+        if (costo <= 0 || venta <= 0) return -9999;
+        return ((venta - costo) / venta) * 100;
+    };
+
     const filtrados = productos.filter(p => {
-        if (filtro === 'criticos') {
-            if (!getEstado(p).critico) return false;
-        } else if (filtro.startsWith('cat:')) {
-            const buscada = filtro.slice(4);
-            if ((p.categoria || 'General').toLowerCase() !== buscada) return false;
+        if (catActiva !== 'todos') {
+            if (((p.categoria || 'General').trim() || 'General').toLowerCase() !== catActiva) return false;
         }
+
+        if (provFiltro !== 'todos') {
+            const pr = (p.proveedor || '').trim().toLowerCase();
+            if (provFiltro === '__sin_prov__') {
+                if (pr && pr !== 'sin proveedor') return false;
+            } else if (pr !== provFiltro) {
+                return false;
+            }
+        }
+
+        const est = getEstado(p);
+        if (auditFiltro === 'agotados' && !((Number(p.stock) || 0) <= 0 || est.agotadas > 0)) return false;
+        if (auditFiltro === 'criticos' && !est.critico) return false;
+        if (auditFiltro === 'preventivos' && est.nivel !== 'warning') return false;
+        if (auditFiltro === 'sin_prov') {
+            const pr = (p.proveedor || '').trim().toLowerCase();
+            if (pr && pr !== 'sin proveedor') return false;
+        }
+        if (auditFiltro === 'sin_costo' && (Number(p.precioCosto) || 0) > 0) return false;
+        if (auditFiltro === 'variantes' && !(Array.isArray(p.variantesDetalle) && p.variantesDetalle.length > 0)) return false;
+        if (auditFiltro === 'transito' && !transitoMap.has(String(p.id))) return false;
 
         if (q) {
             const varTxt = Array.isArray(p.variantesDetalle)
@@ -2137,10 +2318,56 @@ function renderizarTablaControlStock() {
         return true;
     });
 
+    // Actualizar indicadores visuales de orden en encabezados
+    document.querySelectorAll('.stock-table thead th.stk-sortable').forEach(th => {
+        const col = th.getAttribute('data-sort');
+        const active = col === window.stockState.sortCol && !!window.stockState.sortDir;
+        th.classList.toggle('is-sorted', active);
+        const ind = th.querySelector('.stk-sort-ind');
+        if (ind) {
+            ind.textContent = active ? (window.stockState.sortDir === 'asc' ? '▲' : '▼') : '⇅';
+        }
+    });
+
+    const sortCol = window.stockState.sortCol;
+    const sortDir = window.stockState.sortDir;
+    const mult = sortDir === 'desc' ? -1 : 1;
+
     filtrados.sort((a, b) => {
-        const critA = getEstado(a).critico ? 0 : 1;
-        const critB = getEstado(b).critico ? 0 : 1;
-        if (critA !== critB) return critA - critB;
+        if (sortCol && sortDir) {
+            let cmp = 0;
+            switch (sortCol) {
+                case 'nombre':
+                    cmp = String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es', { sensitivity: 'base' });
+                    break;
+                case 'sku':
+                    cmp = String(a.sku || '').localeCompare(String(b.sku || ''), 'es', { numeric: true, sensitivity: 'base' });
+                    break;
+                case 'categoria':
+                    cmp = String(a.categoria || 'General').localeCompare(String(b.categoria || 'General'), 'es', { sensitivity: 'base' });
+                    break;
+                case 'costo':
+                    cmp = (Number(a.precioCosto) || 0) - (Number(b.precioCosto) || 0);
+                    break;
+                case 'venta':
+                    cmp = getVentaProd(a) - getVentaProd(b);
+                    break;
+                case 'margen':
+                    cmp = getMargenProd(a) - getMargenProd(b);
+                    break;
+                case 'stock':
+                    cmp = (Number(a.stock) || 0) - (Number(b.stock) || 0);
+                    break;
+                case 'proveedor':
+                    cmp = String(a.proveedor || 'Sin proveedor').localeCompare(String(b.proveedor || 'Sin proveedor'), 'es', { sensitivity: 'base' });
+                    break;
+            }
+            if (cmp !== 0) return cmp * mult;
+        } else {
+            const critA = getEstado(a).critico ? 0 : 1;
+            const critB = getEstado(b).critico ? 0 : 1;
+            if (critA !== critB) return critA - critB;
+        }
         return String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es', { sensitivity: 'base' });
     });
 
@@ -2195,8 +2422,14 @@ function renderizarTablaControlStock() {
         const rawFoto = (p.imagenes && p.imagenes[0]) ? String(p.imagenes[0]).trim() : '';
         const foto = (rawFoto && !rawFoto.includes('producto.png')) ? rawFoto : fallbackImg;
 
+        const infoTransito = transitoMap.get(String(p.id));
+        const transitoHtml = infoTransito
+            ? `<button type="button" class="stk-transito-pill" title="Este producto ya está pedido en ${Array.from(infoTransito.codigos).join(', ')} (clic para abrir Recepción F8)">🚚 En camino (${Array.from(infoTransito.codigos)[0]})</button>`
+            : '';
+        const tieneUmbralProp = p.umbralCritico !== null && p.umbralCritico !== undefined && p.umbralCritico !== '';
+
         filasHtml.push(`
-            <tr class="stk-main-row" data-prod-id="${p.id}">
+            <tr class="stk-main-row st-${estado.nivel} ${expandido ? 'is-expanded' : ''}" data-prod-id="${p.id}">
                 <td>
                     <div class="stk-prod-cell">
                         ${tieneVariantes
@@ -2208,6 +2441,7 @@ function renderizarTablaControlStock() {
                             <div class="stk-prod-name-row">
                                 <strong>${escaparHtmlStock(p.nombre)}</strong>
                                 ${estado.tag ? `<span class="stk-tag-status ${estado.claseTag}">${estado.tag}</span>` : ''}
+                                ${transitoHtml}
                             </div>
                             <div class="stk-prod-sub">
                                 ${tieneVariantes
@@ -2227,7 +2461,9 @@ function renderizarTablaControlStock() {
                     <div class="stk-level-wrap">
                         <div class="stk-level-labels">
                             <span class="stk-level-val ${estado.nivel}">${stockTxt} ${escaparHtmlStock(abrev)}</span>
-                            <span class="stk-level-min">Mín: ${umbralTxt} ${escaparHtmlStock(abrev)}</span>
+                            <button type="button" class="stk-min-edit-btn ${tieneUmbralProp ? 'is-custom' : ''}" data-id="${p.id}" title="Clic para editar umbral mínimo individual (actual: ${tieneUmbralProp ? 'personalizado' : 'global'})">
+                                Mín: ${umbralTxt} ${escaparHtmlStock(abrev)} ✎
+                            </button>
                         </div>
                         <div class="stk-bar-track">
                             <div class="stk-bar-fill ${estado.nivel}" style="width: ${pctBar}%;"></div>
@@ -2405,7 +2641,145 @@ function inicializarEventosControlStock() {
         onUmbralGlobalChange();
     });
 
+    // Filtro rápido por Proveedor
+    document.getElementById('stock-filter-prov')?.addEventListener('change', (e) => {
+        window.stockState.proveedorFiltro = e.target.value || 'todos';
+        window.stockState.paginaActual = 1;
+        renderizarTablaControlStock();
+    });
+
+    // Selector dual de Categorías (Desplegable A-Z vs Botones)
+    const setCatModeStk = (mode) => {
+        window.stockState.catMode = mode;
+        guardarPrefsUiStock();
+        aplicarModoCategoriasStock();
+        renderizarDesplegableCategoriasStock();
+    };
+    document.getElementById('btn-stk-cat-mode-dropdown')?.addEventListener('click', () => setCatModeStk('dropdown'));
+    document.getElementById('btn-stk-cat-mode-chips')?.addEventListener('click', () => setCatModeStk('chips'));
+
+    const stkDropWrap = document.getElementById('stk-cats-dropdown-wrap');
+    const stkDropBtn = document.getElementById('stk-cat-dropdown-btn');
+    const stkDropSearch = document.getElementById('stk-cat-dropdown-search');
+
+    stkDropBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const open = stkDropWrap.classList.toggle('is-open');
+        stkDropBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+            window.stockState.catDropdownSearch = '';
+            if (stkDropSearch) { stkDropSearch.value = ''; stkDropSearch.focus(); }
+            renderizarDesplegableCategoriasStock();
+        }
+    });
+
+    stkDropSearch?.addEventListener('input', (e) => {
+        window.stockState.catDropdownSearch = e.target.value;
+        renderizarDesplegableCategoriasStock();
+    });
+
+    document.getElementById('stk-cat-dropdown-list')?.addEventListener('click', (e) => {
+        const item = e.target.closest('.stk-cat-dropdown-item');
+        if (!item) return;
+        window.stockState.categoriaActiva = item.getAttribute('data-stkcat') || 'todos';
+        window.stockState.paginaActual = 1;
+        stkDropWrap?.classList.remove('is-open');
+        stkDropBtn?.setAttribute('aria-expanded', 'false');
+        renderizarFiltrosControlStock();
+        renderizarTablaControlStock();
+    });
+
+    document.getElementById('stock-filter-chips')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('.stk-chip[data-stkcat]');
+        if (!btn) return;
+        window.stockState.categoriaActiva = btn.getAttribute('data-stkcat') || 'todos';
+        window.stockState.paginaActual = 1;
+        renderizarFiltrosControlStock();
+        renderizarTablaControlStock();
+    });
+
+    if (!window._stkCatDropOutsideBound) {
+        document.addEventListener('click', (e) => {
+            const w = document.getElementById('stk-cats-dropdown-wrap');
+            if (w && w.classList.contains('is-open') && !w.contains(e.target)) {
+                w.classList.remove('is-open');
+                document.getElementById('stk-cat-dropdown-btn')?.setAttribute('aria-expanded', 'false');
+            }
+        });
+        window._stkCatDropOutsideBound = true;
+    }
+
+    // Barra de Auditoría Rápida
+    document.getElementById('stock-audit-filters')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('.stk-audit-chip');
+        if (!btn) return;
+        window.stockState.auditoriaFiltro = btn.getAttribute('data-audit') || 'todos';
+        window.stockState.paginaActual = 1;
+        renderizarFiltrosControlStock();
+        renderizarTablaControlStock();
+    });
+
+    // Ordenamiento al hacer clic en cada columna (asc -> desc -> defecto)
+    document.querySelector('.stock-table thead')?.addEventListener('click', (e) => {
+        const th = e.target.closest('th.stk-sortable');
+        if (!th) return;
+        const col = th.getAttribute('data-sort');
+        if (window.stockState.sortCol !== col) {
+            window.stockState.sortCol = col;
+            window.stockState.sortDir = 'asc';
+        } else if (window.stockState.sortDir === 'asc') {
+            window.stockState.sortDir = 'desc';
+        } else {
+            window.stockState.sortCol = '';
+            window.stockState.sortDir = '';
+        }
+        window.stockState.paginaActual = 1;
+        renderizarTablaControlStock();
+    });
+
+    // Selector de cantidad por página
+    document.getElementById('stock-per-page-select')?.addEventListener('change', (e) => {
+        window.stockState.porPagina = Math.max(10, parseInt(e.target.value, 10) || 15);
+        window.stockState.paginaActual = 1;
+        guardarPrefsUiStock();
+        renderizarTablaControlStock();
+    });
+
     document.getElementById('stock-table-tbody')?.addEventListener('click', (e) => {
+        if (e.target.closest('.stk-transito-pill')) {
+            abrirModalRecepcionTransito('en_espera');
+            return;
+        }
+
+        const btnMin = e.target.closest('.stk-min-edit-btn');
+        if (btnMin) {
+            const prod = obtenerProductosStock().find(p => String(p.id) === String(btnMin.getAttribute('data-id')));
+            if (!prod) return;
+            const actual = (prod.umbralCritico !== null && prod.umbralCritico !== undefined && prod.umbralCritico !== '')
+                ? String(prod.umbralCritico)
+                : '';
+            const val = prompt(
+                `Umbral mínimo individual para "${prod.nombre}":\n(Dejá vacío para usar el umbral global de ${window.stockState.umbralGlobal})`,
+                actual
+            );
+            if (val === null) return;
+            const limpio = val.trim();
+            if (limpio === '') {
+                prod.umbralCritico = null;
+            } else {
+                const num = parseFloat(limpio);
+                if (isNaN(num) || num < 0) {
+                    alert('Ingresa un número válido mayor o igual a 0.');
+                    return;
+                }
+                prod.umbralCritico = num;
+            }
+            prod.actualizadoEn = new Date().toISOString();
+            guardarProductosStock();
+            renderizarTodoControlStock();
+            return;
+        }
+
         const btnExpand = e.target.closest('.stk-expand-btn');
         if (btnExpand) {
             const id = String(btnExpand.getAttribute('data-expand-id'));
