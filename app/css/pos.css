@@ -761,6 +761,11 @@
 
 .pos-modal-overlay.active { display: flex; }
 
+/* Prioridad de apilamiento: Retiro de Efectivo siempre al frente de Corte X y Arqueo */
+#modal-pos-retiro {
+    z-index: 2450;
+}
+
 .pos-modal-box {
     background: #ffffff;
     border-radius: 16px;
