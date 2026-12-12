@@ -109,12 +109,14 @@ function obtenerProveedoresStock() {
     }
 
     const productos = obtenerProductosStock();
+    const nombresExistentes = new Set(lista.map(pr => String(pr?.nombre || '').toLowerCase()));
     let huboNuevos = false;
     productos.forEach(p => {
         const nom = (p.proveedor || '').trim();
-        if (!nom || nom.toLowerCase() === 'sin proveedor') return;
-        const existe = lista.some(pr => pr.nombre.toLowerCase() === nom.toLowerCase());
-        if (!existe) {
+        const nomLow = nom.toLowerCase();
+        if (!nom || nomLow === 'sin proveedor') return;
+        if (!nombresExistentes.has(nomLow)) {
+            nombresExistentes.add(nomLow);
             lista.push({
                 id: 'prov-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
                 nombre: nom,
@@ -358,6 +360,7 @@ function actualizarBadgeTransitoStock() {
    ========================================================================== */
 function calcularGruposCriticosStock() {
     const lineas = construirLineasCatalogoParaPedido();
+    const prodsMap = new Map(obtenerProductosStock().map(p => [String(p.id), p]));
     const gruposMap = new Map();
     let totalLineasCriticas = 0;
     let costoReordenTotal = 0;
@@ -367,7 +370,7 @@ function calcularGruposCriticosStock() {
         totalLineasCriticas++;
 
         const cantSug = sugerirCantidadPedidoLinea(l);
-        const prodRef = obtenerProductosStock().find(p => String(p.id) === String(l.prodId));
+        const prodRef = prodsMap.get(String(l.prodId));
         const ventaRef = Number(prodRef?.precioOferta) > 0 && Number(prodRef?.precioOferta) < Number(prodRef?.precioNormal)
             ? Number(prodRef.precioOferta)
             : (Number(prodRef?.precioNormal) || 0);
@@ -633,8 +636,14 @@ function renderizarListaLateralProveedores() {
         return;
     }
 
+    const conteoProv = new Map();
+    for (let i = 0; i < productos.length; i++) {
+        const k = String(productos[i]?.proveedor || '').trim().toLowerCase();
+        if (k) conteoProv.set(k, (conteoProv.get(k) || 0) + 1);
+    }
+
     cont.innerHTML = proveedores.map(pr => {
-        const cant = productos.filter(p => (p.proveedor || '').toLowerCase() === pr.nombre.toLowerCase()).length;
+        const cant = conteoProv.get(String(pr.nombre || '').trim().toLowerCase()) || 0;
         return `
             <button type="button" class="stk-prov-list-item ${String(pr.id) === String(activoId) ? 'active' : ''}" data-prov-id="${escaparHtmlStock(pr.id)}">
                 <strong>${escaparHtmlStock(pr.nombre)}</strong>

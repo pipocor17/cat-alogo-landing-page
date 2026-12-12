@@ -2590,7 +2590,9 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         renderizarSemaforoTopbar();
-        setInterval(renderizarSemaforoTopbar, 3000);
+        setInterval(() => {
+            if (!document.hidden) renderizarSemaforoTopbar();
+        }, 5000);
     });
     window.addEventListener('online', renderizarSemaforoTopbar);
     window.addEventListener('offline', renderizarSemaforoTopbar);

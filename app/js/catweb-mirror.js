@@ -934,7 +934,11 @@
     if (!window._catWebVisBridgeBound) {
         const _origSetItemVis = Storage.prototype.setItem;
         Storage.prototype.setItem = function (key, value) {
-            if (this === window.localStorage && key === PROD_KEY && typeof value === 'string') {
+            const enModuloSinVisibilidad = Boolean(
+                document.getElementById('pos-module-root') ||
+                document.getElementById('stock-module-root')
+            );
+            if (!enModuloSinVisibilidad && this === window.localStorage && key === PROD_KEY && typeof value === 'string') {
                 try {
                     const parsed = JSON.parse(value);
                     if (Array.isArray(parsed)) {

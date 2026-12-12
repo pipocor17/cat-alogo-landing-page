@@ -1100,9 +1100,10 @@ async function descargarRecortePNG() {
    ========================================================================== */
 window.CAT_PLACEHOLDER_PRODUCTO_SVG = CAT_PLACEHOLDER_PRODUCTO_SVG;
 
-function reemplazarImagenesGenericasInventario(raiz = document) {
-    if (!raiz || typeof raiz.querySelectorAll !== 'function') return;
-    raiz.querySelectorAll('img').forEach(img => {
+function reemplazarImagenesGenericasInventario(raiz = null) {
+    const scope = raiz || document.getElementById('inv-list-scroll-area') || document.getElementById('inv-module-root');
+    if (!scope || typeof scope.querySelectorAll !== 'function') return;
+    scope.querySelectorAll('img').forEach(img => {
         const src = (img.getAttribute('src') || '').trim();
         if (!src || src.includes('producto.png')) {
             img.src = CAT_PLACEHOLDER_PRODUCTO_SVG;
@@ -1692,6 +1693,20 @@ if (!window._invToggleStudioDelegado) {
         document.getElementById('btn-inv-cat-mode-chips')?.classList.toggle('active', !esDrop);
     }
 
+    const _invCorpusCache = new WeakMap();
+    function obtenerCorpusBusquedaInv(p) {
+        const stamp = `${p.actualizadoEn || ''}|${p.nombre || ''}|${p.sku || ''}|${p.categoria || ''}|${Array.isArray(p.variantesDetalle) ? p.variantesDetalle.length : 0}`;
+        const prev = _invCorpusCache.get(p);
+        if (prev && prev.stamp === stamp) return prev.corpus;
+
+        const varTxt = Array.isArray(p.variantesDetalle)
+            ? p.variantesDetalle.map(v => `${v.nombre || ''} ${v.sku || ''}`).join(' ')
+            : '';
+        const corpus = normalizarTextoInv(`${p.nombre || ''} ${p.sku || ''} ${p.codigoBarras || ''} ${p.categoria || ''} ${p.descripcion || ''} ${varTxt}`);
+        _invCorpusCache.set(p, { stamp, corpus });
+        return corpus;
+    }
+
     /* --- 2. FILTRADO Y ORDENAMIENTO UNIFICADO (TARJETAS Y TABLA RÁPIDA) --- */
     function obtenerProductosFiltradosYOrdenadosInv() {
         const st = window.invProState;
@@ -1728,13 +1743,7 @@ if (!window._invToggleStudioDelegado) {
             if (st.healthFiltro === 'balanza' && !esBalanzaInv(p)) return false;
             if (st.healthFiltro === 'ocultos-web' && estaEnWebInv(p)) return false;
 
-            if (q) {
-                const varTxt = Array.isArray(p.variantesDetalle)
-                    ? p.variantesDetalle.map(v => `${v.nombre || ''} ${v.sku || ''}`).join(' ')
-                    : '';
-                const corpus = normalizarTextoInv(`${p.nombre || ''} ${p.sku || ''} ${p.codigoBarras || ''} ${p.categoria || ''} ${p.descripcion || ''} ${varTxt}`);
-                if (!corpus.includes(q)) return false;
-            }
+            if (q && !obtenerCorpusBusquedaInv(p).includes(q)) return false;
             return true;
         });
 
