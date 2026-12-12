@@ -2885,8 +2885,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 {
                     tipo: 'blue',
                     icono: '🪄',
-                    titulo: 'Fotos sin Fondo (IA Local) y Pegado Rápido',
-                    cuerpo: 'Al crear o editar un producto podés pegar imágenes directo con <kbd>Ctrl</kbd> + <kbd>V</kbd> desde el portapapeles. Usá el botón <strong>🪄</strong> para quitar el fondo localmente, centrar la foto y optimizarla a WebP liviano.'
+                    titulo: 'Fotos sin Fondo (IA Local), Pegado Rápido y Optimización',
+                    cuerpo: 'Al crear o editar un producto podés pegar imágenes directo con <kbd>Ctrl</kbd> + <kbd>V</kbd> desde el portapapeles y usar <strong>🪄</strong> para quitar el fondo localmente. Si cargaste muchas fotos nuevas, pasá por <em>Ajustes → Nube &amp; Sincronización</em> y tocá <strong>⚡ Optimizar Fotos</strong> para mantener tu catálogo ultra liviano.'
                 }
             ]
         },
@@ -3075,8 +3075,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 {
                     tipo: 'amber',
                     icono: '⚡',
-                    titulo: 'Si notás la PC lenta o sin espacio local',
-                    cuerpo: 'Andá a <em>Ajustes → Seguridad &amp; Mantenimiento</em> y ejecutá <strong>⚡ Optimizar Todas las Fotos a WebP</strong>. Comprime tus fotos automáticamente y libera memoria sin perder calidad visual.'
+                    titulo: 'Optimizador de Fotos & Rendimiento (evitá que el POS se trabe o vaya lento)',
+                    cuerpo: 'Encontralo destacado en <em>Ajustes → ☁️ Nube &amp; Sincronización</em> dentro de la tarjeta <strong>⚡ Optimizador de Fotos &amp; Rendimiento</strong>:',
+                    lista: [
+                        '<strong>🛠️ Qué hace:</strong> convierte las fotos pesadas guardadas en la PC (Base64) a formato <strong>WebP liviano</strong> en tu nube y deja solo enlaces cortos en la bóveda local, sin borrar imágenes ni perder calidad.',
+                        '<strong>🚀 Para qué sirve:</strong> reduce hasta un <strong>90%</strong> el peso de tu bóveda, evita pausas o trabas al cobrar en el POS y permite trabajar fluido incluso con miles de productos.',
+                        '<strong>🕒 Cuándo usarlo:</strong> después de cargar muchos productos nuevos, pegar capturas con <kbd>Ctrl</kbd> + <kbd>V</kbd>, usar el Borrador IA o importar respaldos antiguos (si trabajás 100% sin internet, usá la compresión local en <em>Seguridad &amp; Mantenimiento</em>).'
+                    ]
                 },
                 {
                     tipo: 'blue',
@@ -3715,7 +3720,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 <div class="cfg-guia-pro-toolbar">
                     <div class="cfg-guia-search-wrap">
-                        <input type="text" id="cfg-guia-search-inp" placeholder="🔍 Buscar ayuda (ej: fiado, variantes, F9, PDF, respaldo, USB)...">
+                        <input type="text" id="cfg-guia-search-inp" placeholder="🔍 Buscar ayuda (ej: fiado, variantes, optimizar fotos, F9, PDF, respaldo)...">
                         <button type="button" class="cfg-guia-search-clear" id="btn-cfg-guia-clear-search" title="Limpiar búsqueda">✕</button>
                     </div>
                     <div class="cfg-guia-tabs" id="cfg-guia-tabs">${tabsHtml}</div>

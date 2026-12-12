@@ -2305,7 +2305,6 @@
                     <button type="button" class="cfg-btn cfg-btn-primary cfg-btn-sm" id="btn-sync-forzar-ahora">🔄 Forzar Sincronización Ahora</button>
                     <button type="button" class="cfg-btn cfg-btn-light cfg-btn-sm" id="btn-sync-subir-todo">⬆️ Subir Bóveda</button>
                     <button type="button" class="cfg-btn cfg-btn-light cfg-btn-sm" id="btn-sync-bajar-todo">⬇️ Traer de la Nube</button>
-                    <button type="button" class="cfg-btn cfg-btn-light cfg-btn-sm" id="btn-sync-optimizar-fotos" title="Convierte fotos pesadas (Base64) a enlaces livianos en Firebase Storage para acelerar el POS">⚡ Optimizar Fotos</button>
                 </div>
             </div>
         `;
@@ -2323,7 +2322,78 @@
         card.querySelector('#btn-sync-forzar-ahora')?.addEventListener('click', () => forzarSincronizacionBidireccional(false));
         card.querySelector('#btn-sync-subir-todo')?.addEventListener('click', subirBovedaCompletaANube);
         card.querySelector('#btn-sync-bajar-todo')?.addEventListener('click', bajarBovedaDesdeNube);
-        card.querySelector('#btn-sync-optimizar-fotos')?.addEventListener('click', migrarFotosBase64AStorage);
+
+        // Tarjeta destacada independiente: Optimizador de Fotos & Rendimiento
+        const col = anchor.querySelector('.cfg-col') || anchor;
+        let cardOpt = document.getElementById('cfg-card-optimizar-fotos');
+        if (!cardOpt) {
+            cardOpt = document.createElement('article');
+            cardOpt.className = 'cfg-card';
+            cardOpt.id = 'cfg-card-optimizar-fotos';
+            if (card.nextSibling) col.insertBefore(cardOpt, card.nextSibling);
+            else col.appendChild(cardOpt);
+        }
+
+        const prodsCheck = leerJson('cat_alogo_productos_v1', []);
+        const esB64 = (s) => typeof s === 'string' && s.startsWith('data:image/') && !s.startsWith('data:image/svg+xml');
+        const cantPesados = Array.isArray(prodsCheck)
+            ? prodsCheck.filter(p =>
+                (Array.isArray(p?.imagenes) && p.imagenes.some(esB64)) ||
+                (Array.isArray(p?.variantesDetalle) && p.variantesDetalle.some(v => esB64(v?.imagen_url)))
+            ).length
+            : 0;
+
+        const hayPendientes = cantPesados > 0;
+        cardOpt.style.border = hayPendientes ? '2px solid #f59e0b' : '1.5px solid #6ee7b7';
+        cardOpt.style.background = hayPendientes
+            ? 'linear-gradient(135deg, #fffbeb 0%, #ffffff 65%)'
+            : 'linear-gradient(135deg, #ecfdf5 0%, #ffffff 65%)';
+
+        cardOpt.innerHTML = `
+            <div class="cfg-card-head">
+                <div>
+                    <h3 style="display:flex; align-items:center; gap:0.4rem;">
+                        <span>⚡ Optimizador de Fotos &amp; Rendimiento</span>
+                    </h3>
+                    <p>Mantiene tu Punto de Venta (POS) e Inventario ultra rápidos incluso con miles de productos.</p>
+                </div>
+                <span class="${hayPendientes ? 'cfg-badge-warn' : 'cfg-badge-ok'}">
+                    ${hayPendientes ? `⚠️ ${cantPesados} prod. por optimizar` : '✅ Catálogo 100% liviano'}
+                </span>
+            </div>
+
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap:0.65rem; margin:0.75rem 0; font-size:0.77rem; color:#334155;">
+                <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:0.65rem 0.75rem;">
+                    <strong style="display:block; color:#0f172a; margin-bottom:3px;">🛠️ ¿Qué hace?</strong>
+                    Convierte las fotos guardadas como texto pesado (Base64) a formato <strong>WebP liviano</strong> en tu nube y deja solo enlaces cortos en la PC.
+                </div>
+                <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:0.65rem 0.75rem;">
+                    <strong style="display:block; color:#0f172a; margin-bottom:3px;">🚀 ¿Para qué sirve?</strong>
+                    Reduce el peso de tu bóveda hasta un <strong>90%</strong>, elimina pausas o trabas al cobrar en el POS y acelera el inicio del sistema.
+                </div>
+                <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:0.65rem 0.75rem;">
+                    <strong style="display:block; color:#0f172a; margin-bottom:3px;">🕒 ¿Cuándo usarlo?</strong>
+                    Después de cargar muchos productos nuevos, pegar capturas (Ctrl+V), usar el Borrador IA o importar respaldos antiguos.
+                </div>
+            </div>
+
+            <div class="cfg-cloud-card-row" style="margin-top:0.25rem; background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:0.7rem 0.85rem;">
+                <div>
+                    <strong>${hayPendientes ? `Se detectaron ${cantPesados} producto(s) con fotos sin optimizar` : 'Tus fotos ya están optimizadas y livianas'}</strong>
+                    <small style="display:block; color:#64748b; margin-top:2px;">
+                        No borra ninguna imagen ni pierde calidad visual. Requiere conexión a internet y sesión iniciada.
+                    </small>
+                </div>
+                <button type="button"
+                    class="cfg-btn cfg-btn-sm"
+                    id="btn-sync-optimizar-fotos"
+                    style="background:${hayPendientes ? '#d97706' : '#047857'}; color:#ffffff; border:none; font-weight:800; padding:0.55rem 1.05rem; box-shadow:0 3px 10px ${hayPendientes ? 'rgba(217,119,6,0.28)' : 'rgba(4,120,87,0.22)'}; white-space:nowrap;">
+                    ⚡ ${hayPendientes ? `Optimizar ${cantPesados} Foto(s) Ahora` : 'Verificar y Optimizar Fotos'}
+                </button>
+            </div>
+        `;
+
+        cardOpt.querySelector('#btn-sync-optimizar-fotos')?.addEventListener('click', migrarFotosBase64AStorage);
     }
 
     /* --- 10. CONEXIÓN CON AUTH, INDEXEDDB, RED Y CAMBIO DE PESTAÑA --- */
@@ -2463,8 +2533,8 @@
         } finally {
             if (btn) {
                 btn.disabled = false;
-                btn.textContent = '⚡ Optimizar Fotos';
             }
+            actualizarTarjetaSyncEnAjustes();
         }
     }
 
