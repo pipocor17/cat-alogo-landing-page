@@ -2336,6 +2336,9 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
 
     const mediosMap = {};
     const conciliacion = { efectivo: 0, bancarizado: 0, fiado: 0 };
+    const loteCreditoMap = new Map();
+    let loteCreditoCupones = 0;
+    let loteCreditoTotal = 0;
     const prodsMap = {};
     const catMap = {};
     const opexCatMap = {};
@@ -2368,8 +2371,18 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
 
         pagosArr.forEach(pg => {
             const mon = Number(pg.monto) || 0;
+            const medNorm = normalizarNombreMedioPdfFin(pg.medio);
             acumularMedioIngreso(pg.medio || 'Efectivo', mon);
-            if (normalizarNombreMedioPdfFin(pg.medio) === 'Efectivo') ventasEfvo += mon;
+            if (medNorm === 'Efectivo') ventasEfvo += mon;
+            if (medNorm === 'Tarjeta Crédito' && mon > 0) {
+                const c = Math.max(1, parseInt(pg.cuotas, 10) || 1);
+                const prev = loteCreditoMap.get(c) || { cuotas: c, ops: 0, monto: 0 };
+                prev.ops++;
+                prev.monto = Math.round((prev.monto + mon) * 100) / 100;
+                loteCreditoMap.set(c, prev);
+                loteCreditoCupones++;
+                loteCreditoTotal = Math.round((loteCreditoTotal + mon) * 100) / 100;
+            }
         });
 
         const itemsPdf = Array.isArray(v.items) ? v.items : [];
@@ -2580,6 +2593,11 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
         opexCatMap,
         catMap,
         operaciones,
+        cierreLoteCredito: {
+            cupones: loteCreditoCupones,
+            total: loteCreditoTotal,
+            porCuotas: Array.from(loteCreditoMap.values()).sort((a, b) => a.cuotas - b.cuotas)
+        },
         topProductos: Object.values(prodsMap).sort((a, b) => b.total - a.total).slice(0, 5)
     };
 }
@@ -2809,7 +2827,54 @@ function dibujarPaginaDiarioOHibridoPdf(doc, inicioTs, finTs, etiqueta, turnoObj
         : [{ k: 'Sin productos vendidos', v: '$0' }];
     const yD = dibujarTablaMini(107, y, 89, 'TOP 5 PRODUCTOS VENDIDOS', filasTop);
 
-    y = Math.max(yC, yD) + 5;
+    y = Math.max(yC, yD) + 4;
+
+    if (r.cierreLoteCredito && r.cierreLoteCredito.cupones > 0) {
+        if (y > 250) { doc.addPage(); y = 18; }
+        const lote = r.cierreLoteCredito;
+        const comPct = Math.max(0, Math.min(50, Number(r.cfg?.comisionTarjetaPct) || 0));
+        const comMonto = Math.round((lote.total * (comPct / 100)) * 100) / 100;
+        const netoBanco = Math.round(Math.max(0, lote.total - comMonto) * 100) / 100;
+
+        const detalleCuotasTxt = lote.porCuotas
+            .map(c => `${c.cuotas} ${c.cuotas === 1 ? 'cuota' : 'cuotas'} (${c.ops}): ${formatearArsFin(c.monto)}`)
+            .join('   •   ');
+        const cuotasWrap = doc.splitTextToSize(`Desglose por cuotas: ${detalleCuotasTxt}`, 176);
+        const boxH = 12 + cuotasWrap.length * 3.8;
+
+        doc.setFillColor(30, 58, 138);
+        doc.rect(14, y, 182, 6.2, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.2);
+        doc.setTextColor(255, 255, 255);
+        doc.text(
+            `CIERRE DE LOTE POSNET — TARJETAS DE CRÉDITO (${lote.cupones} ${lote.cupones === 1 ? 'CUPÓN' : 'CUPONES'})`,
+            16.5,
+            y + 4.3
+        );
+        doc.text(`BRUTO: ${formatearArsFin(lote.total)}`, 193.5, y + 4.3, { align: 'right' });
+
+        doc.setFillColor(239, 246, 255);
+        doc.setDrawColor(191, 219, 254);
+        doc.rect(14, y + 6.2, 182, boxH, 'FD');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.3);
+        doc.setTextColor(30, 58, 138);
+        doc.text(cuotasWrap, 16.5, y + 10.6);
+
+        const yLineaNeto = y + 11.4 + cuotasWrap.length * 3.8;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.2);
+        doc.setTextColor(51, 65, 85);
+        doc.text(
+            `Bruto Posnet: ${formatearArsFin(lote.total)}   |   Comisión Est. (${comPct}%): -${formatearArsFin(comMonto)}   |   Neto Est. a acreditar en Banco: ${formatearArsFin(netoBanco)}`,
+            16.5,
+            yLineaNeto
+        );
+
+        y += 6.2 + boxH + 4;
+    }
 
     const dibujarHeaderMovs = (yy) => {
         doc.setFillColor(15, 23, 42);
