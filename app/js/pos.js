@@ -374,6 +374,8 @@ function calcularFlujosTurnoPos(turno) {
         if (montoEfvo > 0) eventos.push({ ts: new Date(v.fecha).getTime() || 0, delta: montoEfvo });
     });
 
+    const ventasPosEfectivo = Math.round(ventasEfectivo * 100) / 100;
+
     // 1. Abonos en efectivo de Cuenta Corriente (Clientes) durante el turno
     let abonosClientesEfvo = 0;
     obtenerClientesPos().forEach(cli => {
@@ -391,11 +393,13 @@ function calcularFlujosTurnoPos(turno) {
 
     // 2. Retiros de gaveta POS + Gastos OPEX en efectivo + Pagos a Proveedores en efectivo
     const retiros = Array.isArray(turno.retiros) ? turno.retiros : [];
-    let totalRetiros = retiros.reduce((acc, r) => acc + (Number(r.monto) || 0), 0);
+    const retirosGaveta = Math.round(retiros.reduce((acc, r) => acc + (Number(r.monto) || 0), 0) * 100) / 100;
     retiros.forEach(r => {
         eventos.push({ ts: new Date(r.fecha).getTime() || 0, delta: -(Number(r.monto) || 0) });
     });
 
+    let gastosOpexEfvo = 0;
+    let ingresosManualesEfvo = 0;
     try {
         const movsFin = JSON.parse(localStorage.getItem('cat_alogo_fin_movimientos_v1') || '[]');
         (Array.isArray(movsFin) ? movsFin : []).forEach(m => {
@@ -405,15 +409,16 @@ function calcularFlujosTurnoPos(turno) {
             const mon = Math.max(0, Number(m.monto) || 0);
             if (mon <= 0) return;
             if (m.tipo === 'gasto') {
-                totalRetiros += mon;
+                gastosOpexEfvo += mon;
                 eventos.push({ ts: tsM, delta: -mon });
             } else if (m.tipo === 'ingreso') {
-                abonosClientesEfvo += mon;
+                ingresosManualesEfvo += mon;
                 eventos.push({ ts: tsM, delta: mon });
             }
         });
     } catch { /* ignore */ }
 
+    let pagosProveedoresEfvo = 0;
     try {
         const cuentasPagar = JSON.parse(localStorage.getItem('cat_alogo_cuentas_pagar_v1') || '[]');
         (Array.isArray(cuentasPagar) ? cuentasPagar : []).forEach(cxp => {
@@ -424,15 +429,20 @@ function calcularFlujosTurnoPos(turno) {
                 if (isNaN(tsPg) || tsPg < tsInicio || tsPg > tsFin) return;
                 const mon = Math.max(0, Number(pg.monto) || 0);
                 if (mon > 0) {
-                    totalRetiros += mon;
+                    pagosProveedoresEfvo += mon;
                     eventos.push({ ts: tsPg, delta: -mon });
                 }
             });
         });
     } catch { /* ignore */ }
 
-    ventasEfectivo = Math.round((ventasEfectivo + abonosClientesEfvo) * 100) / 100;
-    totalRetiros = Math.round(totalRetiros * 100) / 100;
+    abonosClientesEfvo = Math.round(abonosClientesEfvo * 100) / 100;
+    ingresosManualesEfvo = Math.round(ingresosManualesEfvo * 100) / 100;
+    gastosOpexEfvo = Math.round(gastosOpexEfvo * 100) / 100;
+    pagosProveedoresEfvo = Math.round(pagosProveedoresEfvo * 100) / 100;
+
+    ventasEfectivo = Math.round((ventasPosEfectivo + abonosClientesEfvo + ingresosManualesEfvo) * 100) / 100;
+    const totalRetiros = Math.round((retirosGaveta + gastosOpexEfvo + pagosProveedoresEfvo) * 100) / 100;
     const fondoInicial = Math.max(0, Number(turno.fondoInicial) || 0);
     const efectivoTeorico = Math.round((fondoInicial + ventasEfectivo - totalRetiros) * 100) / 100;
 
@@ -448,9 +458,11 @@ function calcularFlujosTurnoPos(turno) {
 
     return {
         fondoInicial,
-        ventasEfectivo: Math.round(ventasEfectivo * 100) / 100,
-        totalRetiros: Math.round(totalRetiros * 100) / 100,
+        ventasEfectivo,
+        totalRetiros,
         efectivoTeorico,
+        desgloseEntradas: { ventasPosEfectivo, abonosClientesEfvo, ingresosManualesEfvo },
+        desgloseSalidas: { retirosGaveta, gastosOpexEfvo, pagosProveedoresEfvo },
         ventasTurno,
         serieFlujo
     };
@@ -484,7 +496,15 @@ function calcularResumenCorteXPos(turno) {
         costoTotal += Number(v.costoTotal) || 0;
 
         (v.pagos || []).forEach(pg => {
-            const k = pg.medio || 'Efectivo';
+            const rawM = String(pg.medio || 'Efectivo').trim();
+            const lowM = rawM.toLowerCase();
+            let k = rawM;
+            if (lowM.includes('efectivo')) k = 'Efectivo';
+            else if (lowM.includes('corriente') || lowM.includes('fiado')) k = 'Cuenta Corriente';
+            else if (lowM.includes('débito') || lowM.includes('debito')) k = 'Tarjeta Débito';
+            else if (lowM.includes('crédito') || lowM.includes('credito')) k = 'Tarjeta Crédito';
+            else if (lowM.includes('transfer') || lowM.includes('cbu') || lowM.includes('alias') || lowM.includes('qr') || lowM.includes('mercado')) k = 'QR / Transferencia';
+
             if (!mapaMedios[k]) {
                 mapaMedios[k] = { medio: k, icono: '💰', desc: 'Otros medios', monto: 0, ops: 0 };
             }
@@ -1802,6 +1822,31 @@ function actualizarDatosArqueoPos() {
     setTxt('arq-val-retiros', `-${formatearMonedaPos(flujos.totalRetiros)}`);
     setTxt('arq-val-teorico', formatearMonedaPos(flujos.efectivoTeorico));
 
+    // Sub-desglose claro de salidas en efectivo (Retiros F8 / OPEX / Proveedores)
+    const retValEl = document.getElementById('arq-val-retiros');
+    const retRowEl = retValEl?.parentElement;
+    if (retRowEl) {
+        let subBox = document.getElementById('pos-arq-salidas-desglose');
+        const sal = flujos.desgloseSalidas || {};
+        const partesSal = [];
+        if (sal.retirosGaveta > 0) partesSal.push(`<span>• Retiros gaveta (F8):</span><strong>-${formatearMonedaPos(sal.retirosGaveta)}</strong>`);
+        if (sal.gastosOpexEfvo > 0) partesSal.push(`<span>• Gastos OPEX (Efvo):</span><strong>-${formatearMonedaPos(sal.gastosOpexEfvo)}</strong>`);
+        if (sal.pagosProveedoresEfvo > 0) partesSal.push(`<span>• Pagos a Proveedores (Efvo):</span><strong>-${formatearMonedaPos(sal.pagosProveedoresEfvo)}</strong>`);
+
+        if (partesSal.length > 0) {
+            if (!subBox) {
+                subBox = document.createElement('div');
+                subBox.id = 'pos-arq-salidas-desglose';
+                subBox.style.cssText = 'margin: -0.2rem 0 0.35rem 0.6rem; padding-left: 0.55rem; border-left: 2px solid #fecaca; display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.7rem; color: #64748b;';
+                retRowEl.insertAdjacentElement('afterend', subBox);
+            }
+            subBox.innerHTML = partesSal.map(h => `<div style="display:flex; justify-content:space-between; gap:0.5rem;">${h}</div>`).join('');
+            subBox.style.display = 'flex';
+        } else if (subBox) {
+            subBox.style.display = 'none';
+        }
+    }
+
     document.getElementById('pos-arq-flow-list')?.classList.toggle('pos-arq-blind', ciego);
     document.getElementById('arq-val-teorico')?.classList.toggle('pos-arq-blind', ciego);
 
@@ -2084,7 +2129,18 @@ function construirTextoTicketCorteX(turno, res, esCorteZ = false) {
     }
 
     lines.push('----------------------------------------');
-    lines.push(padLineThermal('RETIROS / GASTOS CAJA:', `-${formatearMonedaPos(res.totalRetiros)}`, 40));
+    lines.push(padLineThermal('RETIROS / SALIDAS EFVO:', `-${formatearMonedaPos(res.totalRetiros)}`, 40));
+    if (res.desgloseSalidas) {
+        if (res.desgloseSalidas.retirosGaveta > 0) {
+            lines.push(padLineThermal('  - Retiros gaveta (F8):', `-${formatearMonedaPos(res.desgloseSalidas.retirosGaveta)}`, 40));
+        }
+        if (res.desgloseSalidas.gastosOpexEfvo > 0) {
+            lines.push(padLineThermal('  - Gastos OPEX efvo:', `-${formatearMonedaPos(res.desgloseSalidas.gastosOpexEfvo)}`, 40));
+        }
+        if (res.desgloseSalidas.pagosProveedoresEfvo > 0) {
+            lines.push(padLineThermal('  - Proveedores efvo:', `-${formatearMonedaPos(res.desgloseSalidas.pagosProveedoresEfvo)}`, 40));
+        }
+    }
     lines.push('========================================');
     lines.push(padLineThermal('EFECTIVO TEORICO GAVETA:', formatearMonedaPos(res.efectivoTeorico), 40));
 
