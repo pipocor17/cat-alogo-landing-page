@@ -4489,10 +4489,10 @@ function renderizarTarjetaAcreditacionCreditoFin(m) {
                 <strong style="font-size:0.95rem; color:#0f172a;">${formatearArsFin(res.totalBruto)}</strong>
             </div>
             <div style="background:#ffffff; border:1px solid #dbeafe; border-radius:9px; padding:0.5rem 0.65rem;">
-                <div style="display:flex; align-items:center; justify-content:space-between; gap:4px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
                     <span style="font-size:0.66rem; font-weight:700; color:#64748b; text-transform:uppercase;">Comisión Est.</span>
-                    <label style="display:inline-flex; align-items:center; gap:2px; font-size:0.7rem; font-weight:700; color:#1e3a8a;">
-                        <input type="number" id="fin-inp-comision-tarj" min="0" max="50" step="0.5" value="${comPct}" style="width:46px; padding:1px 4px; border:1px solid #93c5fd; border-radius:5px; font-size:0.72rem; font-weight:700; text-align:right;">%
+                    <label style="display:inline-flex; align-items:center; gap:3px; font-size:0.72rem; font-weight:700; color:#1e3a8a;">
+                        <input type="number" id="fin-inp-comision-tarj" min="0" max="50" step="0.01" value="${comPct}" style="width:72px; min-width:72px; box-sizing:border-box; padding:2px 5px; border:1px solid #93c5fd; border-radius:6px; font-size:0.75rem; font-weight:700; text-align:right;">%
                     </label>
                 </div>
                 <strong id="fin-val-comision-tarj" class="text-danger" style="font-size:0.95rem;">-${formatearArsFin(comMonto)}</strong>
