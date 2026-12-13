@@ -366,11 +366,6 @@ function calcularFlujosTurnoPos(turno) {
         });
     });
 
-    const retiros = Array.isArray(turno.retiros) ? turno.retiros : [];
-    const totalRetiros = retiros.reduce((acc, r) => acc + (Number(r.monto) || 0), 0);
-    const fondoInicial = Math.max(0, Number(turno.fondoInicial) || 0);
-    const efectivoTeorico = Math.round((fondoInicial + ventasEfectivo - totalRetiros) * 100) / 100;
-
     const eventos = [];
     ventasTurno.forEach(v => {
         const montoEfvo = (v.pagos || [])
@@ -378,9 +373,69 @@ function calcularFlujosTurnoPos(turno) {
             .reduce((a, p) => a + (Number(p.monto) || 0), 0);
         if (montoEfvo > 0) eventos.push({ ts: new Date(v.fecha).getTime() || 0, delta: montoEfvo });
     });
+
+    // 1. Abonos en efectivo de Cuenta Corriente (Clientes) durante el turno
+    let abonosClientesEfvo = 0;
+    obtenerClientesPos().forEach(cli => {
+        (cli.movimientos || []).forEach(m => {
+            if (m.tipo !== 'credito' || m.medio === 'Anulación POS') return;
+            if (!String(m.medio || '').toLowerCase().includes('efectivo')) return;
+            const tsM = new Date(m.fecha || 0).getTime();
+            if (!isNaN(tsM) && tsM >= tsInicio && tsM <= tsFin) {
+                const mon = Math.max(0, Number(m.monto) || 0);
+                abonosClientesEfvo += mon;
+                if (mon > 0) eventos.push({ ts: tsM, delta: mon });
+            }
+        });
+    });
+
+    // 2. Retiros de gaveta POS + Gastos OPEX en efectivo + Pagos a Proveedores en efectivo
+    const retiros = Array.isArray(turno.retiros) ? turno.retiros : [];
+    let totalRetiros = retiros.reduce((acc, r) => acc + (Number(r.monto) || 0), 0);
     retiros.forEach(r => {
         eventos.push({ ts: new Date(r.fecha).getTime() || 0, delta: -(Number(r.monto) || 0) });
     });
+
+    try {
+        const movsFin = JSON.parse(localStorage.getItem('cat_alogo_fin_movimientos_v1') || '[]');
+        (Array.isArray(movsFin) ? movsFin : []).forEach(m => {
+            if (!m || !String(m.medio || '').toLowerCase().includes('efectivo')) return;
+            const tsM = new Date(m.fecha || 0).getTime();
+            if (isNaN(tsM) || tsM < tsInicio || tsM > tsFin) return;
+            const mon = Math.max(0, Number(m.monto) || 0);
+            if (mon <= 0) return;
+            if (m.tipo === 'gasto') {
+                totalRetiros += mon;
+                eventos.push({ ts: tsM, delta: -mon });
+            } else if (m.tipo === 'ingreso') {
+                abonosClientesEfvo += mon;
+                eventos.push({ ts: tsM, delta: mon });
+            }
+        });
+    } catch { /* ignore */ }
+
+    try {
+        const cuentasPagar = JSON.parse(localStorage.getItem('cat_alogo_cuentas_pagar_v1') || '[]');
+        (Array.isArray(cuentasPagar) ? cuentasPagar : []).forEach(cxp => {
+            (cxp?.pagos || []).forEach(pg => {
+                const medioPg = String(pg.medio || cxp.medioPago || '').toLowerCase();
+                if (!medioPg.includes('efectivo')) return;
+                const tsPg = new Date(pg.fecha || cxp.fecha || 0).getTime();
+                if (isNaN(tsPg) || tsPg < tsInicio || tsPg > tsFin) return;
+                const mon = Math.max(0, Number(pg.monto) || 0);
+                if (mon > 0) {
+                    totalRetiros += mon;
+                    eventos.push({ ts: tsPg, delta: -mon });
+                }
+            });
+        });
+    } catch { /* ignore */ }
+
+    ventasEfectivo = Math.round((ventasEfectivo + abonosClientesEfvo) * 100) / 100;
+    totalRetiros = Math.round(totalRetiros * 100) / 100;
+    const fondoInicial = Math.max(0, Number(turno.fondoInicial) || 0);
+    const efectivoTeorico = Math.round((fondoInicial + ventasEfectivo - totalRetiros) * 100) / 100;
+
     eventos.sort((a, b) => a.ts - b.ts);
 
     const serieFlujo = [fondoInicial];

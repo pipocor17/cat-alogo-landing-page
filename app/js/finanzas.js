@@ -3919,7 +3919,12 @@ function calcularSaldoNetoMediosPeriodoFin(m) {
         const val = Math.max(0, Number(monto) || 0);
         if (val <= 0) return;
         let k = String(medioRaw || 'Efectivo').trim();
-        if (k === 'Transferencia' || k === 'Mercado Pago') k = 'QR / Transferencia';
+        const low = k.toLowerCase();
+        if (low.includes('efectivo')) k = 'Efectivo';
+        else if (low.includes('corriente') || low.includes('fiado')) k = 'Cuenta Corriente';
+        else if (low.includes('débito') || low.includes('debito')) k = 'Tarjeta Débito';
+        else if (low.includes('crédito') || low.includes('credito')) k = 'Tarjeta Crédito';
+        else if (low.includes('transfer') || low.includes('cbu') || low.includes('alias') || low.includes('qr') || low.includes('mercado')) k = 'QR / Transferencia';
         if (!mapa[k]) mapa[k] = { medio: k, icono: '💰', ingresos: 0, egresos: 0 };
         if (tipo === 'in') mapa[k].ingresos = Math.round((mapa[k].ingresos + val) * 100) / 100;
         else mapa[k].egresos = Math.round((mapa[k].egresos + val) * 100) / 100;
