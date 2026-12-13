@@ -21,7 +21,23 @@
             // Medios físicos y bancarios
             { id: 'efectivo', nombre: 'Efectivo', grupo: 'fisicos', habilitado: true, modo: 'sin_modificar', porcentaje: 10, esPersonalizado: false },
             { id: 'debito', nombre: 'Tarjeta de débito', grupo: 'fisicos', habilitado: true, modo: 'recargo', porcentaje: 5, esPersonalizado: false },
-            { id: 'credito', nombre: 'Tarjeta de crédito', grupo: 'fisicos', habilitado: false, modo: 'recargo', porcentaje: 10, esPersonalizado: false },
+            {
+                id: 'credito',
+                nombre: 'Tarjeta de crédito',
+                grupo: 'fisicos',
+                habilitado: false,
+                modo: 'recargo',
+                porcentaje: 10,
+                esPersonalizado: false,
+                cuotasHabilitadas: true,
+                planesCuotas: [
+                    { cuotas: 1, recargoPct: 0, habilitado: true },
+                    { cuotas: 3, recargoPct: 15, habilitado: true },
+                    { cuotas: 6, recargoPct: 28, habilitado: true },
+                    { cuotas: 12, recargoPct: 45, habilitado: true },
+                    { cuotas: 24, recargoPct: 75, habilitado: false }
+                ]
+            },
             { id: 'prepaga', nombre: 'Tarjeta prepaga', grupo: 'fisicos', habilitado: false, modo: 'sin_modificar', porcentaje: 0, esPersonalizado: false },
             { id: 'transferencia', nombre: 'Transferencia / CBU / Alias', grupo: 'fisicos', habilitado: true, modo: 'sin_modificar', porcentaje: 0, esPersonalizado: false },
             { id: 'homebanking', nombre: 'Homebanking', grupo: 'fisicos', habilitado: false, modo: 'sin_modificar', porcentaje: 0, esPersonalizado: false },
@@ -69,19 +85,51 @@
                     ...DEFAULT_CONFIG_MP.datosBancarios,
                     ...(raw.datosBancarios || {})
                 },
-                medios: raw.medios.map(m => ({
-                    id: String(m.id || ''),
-                    nombre: String(m.nombre || 'Medio'),
-                    grupo: m.grupo || 'fisicos',
-                    habilitado: !!m.habilitado,
-                    modo: ['sin_modificar', 'descuento', 'recargo'].includes(m.modo) ? m.modo : 'sin_modificar',
-                    porcentaje: Math.max(0, Math.min(100, Number(m.porcentaje) || 0)),
-                    esPersonalizado: !!m.esPersonalizado
-                }))
+                medios: raw.medios.map(m => {
+                    const esCred = String(m.id || '').toLowerCase() === 'credito' || /cr[eé]dito/i.test(String(m.nombre || ''));
+                    const defCred = DEFAULT_CONFIG_MP.medios.find(x => x.id === 'credito');
+                    let planes = Array.isArray(m.planesCuotas)
+                        ? m.planesCuotas
+                            .map(p => ({
+                                cuotas: Math.max(1, Math.min(60, parseInt(p.cuotas, 10) || 1)),
+                                recargoPct: Math.max(0, Math.min(300, Number(p.recargoPct) || 0)),
+                                habilitado: p.habilitado !== false
+                            }))
+                            .sort((a, b) => a.cuotas - b.cuotas)
+                        : (esCred ? clonar(defCred.planesCuotas) : []);
+
+                    return {
+                        id: String(m.id || ''),
+                        nombre: String(m.nombre || 'Medio'),
+                        grupo: m.grupo || 'fisicos',
+                        habilitado: !!m.habilitado,
+                        modo: ['sin_modificar', 'descuento', 'recargo'].includes(m.modo) ? m.modo : 'sin_modificar',
+                        porcentaje: Math.max(0, Math.min(100, Number(m.porcentaje) || 0)),
+                        esPersonalizado: !!m.esPersonalizado,
+                        cuotasHabilitadas: m.cuotasHabilitadas !== undefined ? !!m.cuotasHabilitadas : esCred,
+                        planesCuotas: planes
+                    };
+                })
             };
         } catch {
             return clonar(DEFAULT_CONFIG_MP);
         }
+    }
+
+    function esMedioCredito(medio) {
+        if (!medio) return false;
+        const id = String(medio.id || '').toLowerCase();
+        const nom = String(medio.nombre || '').toLowerCase();
+        return id === 'credito' || nom.includes('crédito') || nom.includes('credito');
+    }
+
+    function obtenerPlanesCuotas(medioIdONombre, soloHabilitados = true) {
+        const medio = buscarMedio(medioIdONombre);
+        if (!medio || !medio.cuotasHabilitadas || !Array.isArray(medio.planesCuotas)) return [];
+        const lista = soloHabilitados
+            ? medio.planesCuotas.filter(p => p.habilitado !== false)
+            : medio.planesCuotas;
+        return lista.slice().sort((a, b) => a.cuotas - b.cuotas);
     }
 
     function guardarConfig(cfg) {
@@ -120,6 +168,33 @@
         const medio = buscarMedio(medioIdONombre, cfg);
 
         const aplicarAuto = opciones.aplicarReglaAutomatica !== false;
+
+        // Si el medio usa Tabla de Planes de Cuotas y se indicó cantidad de cuotas
+        const usaTablaCuotas = Boolean(medio && medio.cuotasHabilitadas && Array.isArray(medio.planesCuotas) && medio.planesCuotas.length > 0);
+        if (usaTablaCuotas && base > 0) {
+            const cuotasReq = Math.max(1, parseInt(opciones.cuotas, 10) || 1);
+            const plan = medio.planesCuotas.find(p => p.cuotas === cuotasReq)
+                || medio.planesCuotas.find(p => p.habilitado !== false)
+                || { cuotas: cuotasReq, recargoPct: 0 };
+
+            const pctPlan = aplicarAuto ? Math.max(0, Number(plan.recargoPct) || 0) : 0;
+            const totalRed = redondearMonto(base + (base * pctPlan) / 100, cfg.reglasGlobales.redondeo);
+            const deltaPlan = Math.round((totalRed - base) * 100) / 100;
+            const totalFinal = Math.max(0, totalRed);
+
+            return {
+                medioNombre: medio.nombre,
+                modo: pctPlan > 0 ? 'recargo' : 'sin_modificar',
+                porcentaje: pctPlan,
+                montoBase: base,
+                delta: deltaPlan,
+                totalFinal,
+                cuotas: plan.cuotas,
+                montoCuota: Math.round((totalFinal / Math.max(1, plan.cuotas)) * 100) / 100,
+                motivoBloqueo: !aplicarAuto ? 'Excepción manual en caja' : ''
+            };
+        }
+
         if (!aplicarAuto || !medio || medio.modo === 'sin_modificar' || medio.porcentaje <= 0 || base <= 0) {
             return {
                 medioNombre: medio ? medio.nombre : String(medioIdONombre || ''),
@@ -128,6 +203,8 @@
                 montoBase: base,
                 delta: 0,
                 totalFinal: redondearMonto(base, cfg.reglasGlobales.redondeo),
+                cuotas: 1,
+                montoCuota: redondearMonto(base, cfg.reglasGlobales.redondeo),
                 motivoBloqueo: !aplicarAuto ? 'Excepción manual en caja' : ''
             };
         }
@@ -177,7 +254,9 @@
      */
     function calcularAjustesPagosMixtos(listaPagos, opciones = {}) {
         const cfg = obtenerConfig();
-        const detalle = (listaPagos || []).map(p => calcularAjusteMedio(p.montoBase, p.medio, opciones));
+        const detalle = (listaPagos || []).map(p =>
+            calcularAjusteMedio(p.montoBase, p.medio, { ...opciones, cuotas: p.cuotas })
+        );
         const totalBase = detalle.reduce((a, d) => a + d.montoBase, 0);
         const totalDescuento = detalle.filter(d => d.delta < 0).reduce((a, d) => a + Math.abs(d.delta), 0);
         const totalRecargo = detalle.filter(d => d.delta > 0).reduce((a, d) => a + d.delta, 0);
@@ -370,8 +449,73 @@
                 rulesCont.innerHTML = `<div style="text-align:center; padding:1.4rem; color:#64748b; font-size:0.78rem; border:1px dashed #cbd5e1; border-radius:10px;">Habilita al menos un medio de pago a la izquierda para configurar sus porcentajes.</div>`;
             } else {
                 const pasoRed = Number(reglasGlobales.redondeo) || 0;
+                if (!document.getElementById('mp-cuotas-styles')) {
+                    const st = document.createElement('style');
+                    st.id = 'mp-cuotas-styles';
+                    st.textContent = `
+                        .mp-cuotas-panel { margin-top:0.55rem; padding-top:0.55rem; border-top:1px dashed #cbd5e1; display:flex; flex-direction:column; gap:0.45rem; }
+                        .mp-cuotas-toggle { display:flex; align-items:center; gap:0.45rem; font-size:0.75rem; font-weight:700; color:#1e3a8a; cursor:pointer; }
+                        .mp-cuotas-table { display:flex; flex-direction:column; gap:0.35rem; }
+                        .mp-cuota-row { display:grid; grid-template-columns: auto 76px 90px 1fr auto; align-items:center; gap:0.45rem; background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:0.32rem 0.5rem; font-size:0.75rem; }
+                        .mp-cuota-row.is-off { opacity:0.55; background:#f8fafc; }
+                        .mp-cuota-sim { text-align:right; font-weight:700; color:#334155; font-size:0.72rem; }
+                        .mp-cuota-add { display:grid; grid-template-columns: 82px 92px 1fr; gap:0.4rem; align-items:center; margin-top:0.15rem; }
+                        .mp-cuota-del { border:none; background:transparent; color:#dc2626; cursor:pointer; font-weight:800; padding:2px 5px; border-radius:6px; }
+                        .mp-cuota-del:hover { background:#fef2f2; }
+                    `;
+                    document.head.appendChild(st);
+                }
+
                 rulesCont.innerHTML = activos.map(m => {
                     const baseSim = 10000;
+                    const soportaCuotas = esMedioCredito(m);
+                    const usaCuotas = soportaCuotas && m.cuotasHabilitadas;
+
+                    if (usaCuotas) {
+                        const planes = Array.isArray(m.planesCuotas) ? m.planesCuotas : [];
+                        const cantHab = planes.filter(p => p.habilitado !== false).length;
+                        const filasHtml = planes.map((p, idx) => {
+                            const totPlan = redondearMonto(baseSim + (baseSim * (Number(p.recargoPct) || 0)) / 100, pasoRed);
+                            const valCuota = Math.round((totPlan / Math.max(1, p.cuotas)) * 100) / 100;
+                            const tagSim = p.recargoPct <= 0
+                                ? `${p.cuotas}× ${formatearArs(valCuota)} (Sin int.)`
+                                : `${p.cuotas}× ${formatearArs(valCuota)} (${formatearArs(totPlan)})`;
+                            return `
+                                <div class="mp-cuota-row ${p.habilitado === false ? 'is-off' : ''}">
+                                    <input type="checkbox" data-mp-ct-toggle="${escaparHtml(m.id)}" data-ct-idx="${idx}" ${p.habilitado !== false ? 'checked' : ''} title="Habilitar/deshabilitar este plan en POS">
+                                    <strong>${p.cuotas} ${p.cuotas === 1 ? 'cuota' : 'cuotas'}</strong>
+                                    <div class="mp-pct-wrap" style="margin:0;">
+                                        <input type="number" class="mp-input" data-mp-ct-pct="${escaparHtml(m.id)}" data-ct-idx="${idx}" min="0" max="300" step="0.5" value="${p.recargoPct}" style="padding:0.25rem 0.35rem; font-size:0.75rem;">
+                                        <span>%</span>
+                                    </div>
+                                    <span class="mp-cuota-sim">${tagSim}</span>
+                                    ${p.cuotas > 1 ? `<button type="button" class="mp-cuota-del" data-mp-ct-del="${escaparHtml(m.id)}" data-ct-idx="${idx}" title="Eliminar plan">✕</button>` : '<span></span>'}
+                                </div>
+                            `;
+                        }).join('');
+
+                        return `
+                            <div class="mp-rule-row mode-recargo">
+                                <div class="mp-rule-top">
+                                    <span class="mp-rule-name">💳 ${escaparHtml(m.nombre)}</span>
+                                    <span class="mp-sim-pill is-rec">${cantHab} plan(es) de cuotas activos</span>
+                                </div>
+                                <div class="mp-cuotas-panel" style="margin-top:0.25rem; border-top:none; padding-top:0;">
+                                    <label class="mp-cuotas-toggle">
+                                        <input type="checkbox" data-mp-use-cuotas="${escaparHtml(m.id)}" checked>
+                                        <span>Usar tabla de planes de cuotas (desmarcar para usar un solo % fijo)</span>
+                                    </label>
+                                    <div class="mp-cuotas-table">${filasHtml}</div>
+                                    <div class="mp-cuota-add">
+                                        <input type="number" class="mp-input" id="mp-add-ct-num-${escaparHtml(m.id)}" min="2" max="60" step="1" placeholder="Cuotas (ej. 5)">
+                                        <input type="number" class="mp-input" id="mp-add-ct-pct-${escaparHtml(m.id)}" min="0" max="300" step="0.5" placeholder="% (0 = s/int)">
+                                        <button type="button" class="mp-btn mp-btn-indigo" data-mp-ct-add="${escaparHtml(m.id)}" style="padding:0.35rem 0.6rem; font-size:0.74rem;">+ Agregar plan</button>
+                                    </div>
+                                </div>
+                            </div>
+                        `;
+                    }
+
                     const signo = m.modo === 'descuento' ? -1 : (m.modo === 'recargo' ? 1 : 0);
                     const finalSim = signo === 0 ? baseSim : redondearMonto(baseSim + baseSim * (m.porcentaje / 100) * signo, pasoRed);
                     const diffSim = finalSim - baseSim;
@@ -397,6 +541,14 @@
                                     <span>%</span>
                                 </div>
                             </div>
+                            ${soportaCuotas ? `
+                                <div class="mp-cuotas-panel">
+                                    <label class="mp-cuotas-toggle">
+                                        <input type="checkbox" data-mp-use-cuotas="${escaparHtml(m.id)}">
+                                        <span>Activar tabla de planes de cuotas (1, 3, 6, 12, personalizadas...)</span>
+                                    </label>
+                                </div>
+                            ` : ''}
                         </div>
                     `;
                 }).join('');
@@ -432,6 +584,46 @@
         modal.addEventListener('click', (e) => {
             if (e.target === modal || e.target.closest('#btn-mp-cerrar') || e.target.closest('#btn-mp-cancelar')) {
                 cerrar();
+                return;
+            }
+
+            // Agregar plan de cuotas personalizado
+            const btnAddCt = e.target.closest('[data-mp-ct-add]');
+            if (btnAddCt && draftConfig) {
+                const mid = btnAddCt.getAttribute('data-mp-ct-add');
+                const m = draftConfig.medios.find(x => x.id === mid);
+                const inpNum = document.getElementById(`mp-add-ct-num-${mid}`);
+                const inpPct = document.getElementById(`mp-add-ct-pct-${mid}`);
+                const num = parseInt(inpNum?.value, 10);
+                const pct = Math.max(0, Math.min(300, parseFloat(inpPct?.value) || 0));
+                if (!m || isNaN(num) || num < 1 || num > 60) {
+                    alert('Ingresá una cantidad de cuotas válida (entre 1 y 60).');
+                    inpNum?.focus();
+                    return;
+                }
+                if (!Array.isArray(m.planesCuotas)) m.planesCuotas = [];
+                const exist = m.planesCuotas.find(p => p.cuotas === num);
+                if (exist) {
+                    exist.recargoPct = pct;
+                    exist.habilitado = true;
+                } else {
+                    m.planesCuotas.push({ cuotas: num, recargoPct: pct, habilitado: true });
+                    m.planesCuotas.sort((a, b) => a.cuotas - b.cuotas);
+                }
+                renderizarModal();
+                return;
+            }
+
+            // Eliminar plan de cuotas
+            const btnDelCt = e.target.closest('[data-mp-ct-del]');
+            if (btnDelCt && draftConfig) {
+                const mid = btnDelCt.getAttribute('data-mp-ct-del');
+                const idx = parseInt(btnDelCt.getAttribute('data-ct-idx'), 10);
+                const m = draftConfig.medios.find(x => x.id === mid);
+                if (m && Array.isArray(m.planesCuotas) && !isNaN(idx)) {
+                    m.planesCuotas.splice(idx, 1);
+                    renderizarModal();
+                }
                 return;
             }
 
@@ -483,6 +675,30 @@
         modal.addEventListener('change', (e) => {
             if (!draftConfig) return;
 
+            const useCtId = e.target.getAttribute('data-mp-use-cuotas');
+            if (useCtId) {
+                const m = draftConfig.medios.find(x => x.id === useCtId);
+                if (m) {
+                    m.cuotasHabilitadas = e.target.checked;
+                    if (m.cuotasHabilitadas && (!Array.isArray(m.planesCuotas) || m.planesCuotas.length === 0)) {
+                        m.planesCuotas = clonar(DEFAULT_CONFIG_MP.medios.find(x => x.id === 'credito').planesCuotas);
+                    }
+                    renderizarModal();
+                }
+                return;
+            }
+
+            const ctToggleId = e.target.getAttribute('data-mp-ct-toggle');
+            if (ctToggleId) {
+                const idx = parseInt(e.target.getAttribute('data-ct-idx'), 10);
+                const m = draftConfig.medios.find(x => x.id === ctToggleId);
+                if (m && m.planesCuotas?.[idx]) {
+                    m.planesCuotas[idx].habilitado = e.target.checked;
+                    renderizarModal();
+                }
+                return;
+            }
+
             const toggleId = e.target.getAttribute('data-mp-toggle');
             if (toggleId) {
                 const m = draftConfig.medios.find(x => x.id === toggleId);
@@ -515,6 +731,29 @@
 
         modal.addEventListener('input', (e) => {
             if (!draftConfig) return;
+
+            const ctPctId = e.target.getAttribute('data-mp-ct-pct');
+            if (ctPctId) {
+                const idx = parseInt(e.target.getAttribute('data-ct-idx'), 10);
+                const m = draftConfig.medios.find(x => x.id === ctPctId);
+                if (m && m.planesCuotas?.[idx]) {
+                    const pct = Math.max(0, Math.min(300, parseFloat(e.target.value) || 0));
+                    m.planesCuotas[idx].recargoPct = pct;
+                    const row = e.target.closest('.mp-cuota-row');
+                    const simEl = row?.querySelector('.mp-cuota-sim');
+                    if (simEl) {
+                        const baseSim = 10000;
+                        const pasoRed = Number(draftConfig.reglasGlobales.redondeo) || 0;
+                        const totPlan = redondearMonto(baseSim + (baseSim * pct) / 100, pasoRed);
+                        const c = m.planesCuotas[idx].cuotas;
+                        const valC = Math.round((totPlan / Math.max(1, c)) * 100) / 100;
+                        simEl.textContent = pct <= 0
+                            ? `${c}× ${formatearArs(valC)} (Sin int.)`
+                            : `${c}× ${formatearArs(valC)} (${formatearArs(totPlan)})`;
+                    }
+                }
+                return;
+            }
 
             const pctId = e.target.getAttribute('data-mp-pct');
             if (pctId) {
@@ -576,6 +815,8 @@
         guardarConfig,
         obtenerMediosHabilitados,
         buscarMedio,
+        esMedioCredito,
+        obtenerPlanesCuotas,
         redondearMonto,
         calcularAjusteMedio,
         calcularAjustesPagosMixtos,

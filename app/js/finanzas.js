@@ -10,6 +10,7 @@ const FIN_CONFIG_DEFAULT = {
     margenGlobal: 30,
     dolarHoy: 1150,
     mostrarUsd: false,
+    comisionTarjetaPct: 8,
     categoriasOpex: [
         'Alquiler y Expensas',
         'Salarios y Personal',
@@ -432,7 +433,11 @@ function calcularMetricasFinanzasPeriodo() {
             });
         }
 
-        const mediosTxt = (v.pagos || []).map(p => p.medio).join(' + ') || 'Efectivo';
+        const mediosTxt = (v.pagos || []).map(p => {
+            const c = Math.max(1, parseInt(p.cuotas, 10) || 1);
+            const extra = [c > 1 ? `${c}c` : '', p.tarjetaMarca || ''].filter(Boolean).join(' ');
+            return extra ? `${p.medio} (${extra})` : p.medio;
+        }).join(' + ') || 'Efectivo';
         const { totalVenta, montoFiado, montoCobrado } = obtenerDesgloseFiadoVentaFin(v);
         operacionesAuditadas.push({
             fecha: v.fecha,
@@ -4137,6 +4142,8 @@ function aplicarMejorasParidadAppEnFinanzas(m) {
         }).join('');
     }
 
+    renderizarTarjetaAcreditacionCreditoFin(m);
+
     const totIE = Math.max(0.01, m.ingresosEfectivos + m.egresosTotales);
     const pctIn = (m.ingresosEfectivos + m.egresosTotales) > 0 ? Math.round((m.ingresosEfectivos / totIE) * 100) : 0;
     const pctOut = (m.ingresosEfectivos + m.egresosTotales) > 0 ? Math.max(0, 100 - pctIn) : 0;
@@ -4295,6 +4302,148 @@ function aplicarMejorasParidadAppEnFinanzas(m) {
         }
 
         insCont.innerHTML = insights.map(i => `<div class="fin-insight-item ${i.cls}">${i.html}</div>`).join('');
+    }
+}
+
+function calcularResumenTarjetasCreditoFin(m) {
+    const rango = m.rango;
+    const enRango = (iso) => {
+        const ts = new Date(iso).getTime();
+        return !isNaN(ts) && ts >= rango.inicioTs && ts <= rango.finTs;
+    };
+
+    const ventas = obtenerTodasVentasUnificadasFin().filter(v => {
+        if (!v || v.estado === 'anulada') return false;
+        if (rango.modo === 'turno') {
+            return rango.turno && (ventaPerteneceATurnoFin(v, rango.turno) || (v.canal === 'web' && enRango(v.fecha)));
+        }
+        return enRango(v.fecha);
+    });
+
+    const porCuotas = new Map();
+    let totalBruto = 0;
+    let cupones = 0;
+
+    ventas.forEach(v => {
+        (v.pagos || []).forEach(pg => {
+            const med = String(pg.medio || '');
+            const esCred = /cr[eé]dito/i.test(med) && !/corriente|cliente|fiado/i.test(med);
+            const monto = Math.max(0, Number(pg.monto) || 0);
+            if (!esCred || monto <= 0) return;
+
+            const c = Math.max(1, parseInt(pg.cuotas, 10) || 1);
+            const prev = porCuotas.get(c) || { cuotas: c, ops: 0, monto: 0 };
+            prev.ops++;
+            prev.monto = Math.round((prev.monto + monto) * 100) / 100;
+            porCuotas.set(c, prev);
+
+            cupones++;
+            totalBruto = Math.round((totalBruto + monto) * 100) / 100;
+        });
+    });
+
+    return {
+        cupones,
+        totalBruto,
+        desgloseCuotas: Array.from(porCuotas.values()).sort((a, b) => a.cuotas - b.cuotas)
+    };
+}
+
+function renderizarTarjetaAcreditacionCreditoFin(m) {
+    const mediosCont = document.getElementById('fin-medios-list');
+    if (!mediosCont) return;
+
+    let box = document.getElementById('fin-tarjetas-acreditacion-box');
+    const res = calcularResumenTarjetasCreditoFin(m);
+    const credHabilitado = Boolean(
+        window.MediosPagoEngine?.obtenerMediosHabilitados?.().some(x => /cr[eé]dito/i.test(String(x.nombre || '')))
+    );
+
+    if (res.cupones === 0 && !credHabilitado) {
+        if (box) box.style.display = 'none';
+        return;
+    }
+
+    if (!box) {
+        box = document.createElement('div');
+        box.id = 'fin-tarjetas-acreditacion-box';
+        box.style.cssText = 'margin-top:0.85rem; padding:0.8rem 0.9rem; border-radius:12px; background:linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%); border:1.5px solid #bfdbfe;';
+        mediosCont.insertAdjacentElement('afterend', box);
+    }
+    box.style.display = 'block';
+
+    if (res.cupones === 0) {
+        box.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap; font-size:0.76rem; color:#1e3a8a;">
+                <strong>💳 Pendiente de Acreditación (Tarjetas de Crédito)</strong>
+                <span style="color:#64748b; font-weight:600;">Sin cupones en ${escaparHtmlFin(m.rango.etiqueta)}</span>
+            </div>
+        `;
+        return;
+    }
+
+    const cfg = obtenerConfigFinanzas();
+    const comPct = Math.max(0, Math.min(50, Number(cfg.comisionTarjetaPct) || 0));
+    const comMonto = Math.round((res.totalBruto * (comPct / 100)) * 100) / 100;
+    const netoBanco = Math.round(Math.max(0, res.totalBruto - comMonto) * 100) / 100;
+
+    const pillsCuotas = res.desgloseCuotas.map(c =>
+        `<span style="background:#ffffff; border:1px solid #bfdbfe; border-radius:999px; padding:2px 9px; font-size:0.71rem; font-weight:700; color:#1e3a8a;">
+            ${c.cuotas} ${c.cuotas === 1 ? 'cuota' : 'cuotas'} (${c.ops}): ${formatearArsFin(c.monto)}
+        </span>`
+    ).join('');
+
+    box.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.55rem;">
+            <div>
+                <strong style="font-size:0.82rem; color:#1e3a8a;">💳 Pendiente de Acreditación (Tarjetas de Crédito)</strong>
+                <small style="display:block; font-size:0.7rem; color:#475569;">Separado del efectivo en gaveta • Controlá el bruto contra el Cierre de Lote del posnet.</small>
+            </div>
+            <span style="background:#1d4ed8; color:#ffffff; padding:2px 9px; border-radius:999px; font-size:0.7rem; font-weight:800;">
+                ${res.cupones} ${res.cupones === 1 ? 'cupón' : 'cupones'}
+            </span>
+        </div>
+
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap:0.5rem; margin-bottom:0.55rem;">
+            <div style="background:#ffffff; border:1px solid #dbeafe; border-radius:9px; padding:0.5rem 0.65rem;">
+                <span style="display:block; font-size:0.66rem; font-weight:700; color:#64748b; text-transform:uppercase;">Bruto Posnet</span>
+                <strong style="font-size:0.95rem; color:#0f172a;">${formatearArsFin(res.totalBruto)}</strong>
+            </div>
+            <div style="background:#ffffff; border:1px solid #dbeafe; border-radius:9px; padding:0.5rem 0.65rem;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:4px;">
+                    <span style="font-size:0.66rem; font-weight:700; color:#64748b; text-transform:uppercase;">Comisión Est.</span>
+                    <label style="display:inline-flex; align-items:center; gap:2px; font-size:0.7rem; font-weight:700; color:#1e3a8a;">
+                        <input type="number" id="fin-inp-comision-tarj" min="0" max="50" step="0.5" value="${comPct}" style="width:46px; padding:1px 4px; border:1px solid #93c5fd; border-radius:5px; font-size:0.72rem; font-weight:700; text-align:right;">%
+                    </label>
+                </div>
+                <strong id="fin-val-comision-tarj" class="text-danger" style="font-size:0.95rem;">-${formatearArsFin(comMonto)}</strong>
+            </div>
+            <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:9px; padding:0.5rem 0.65rem;">
+                <span style="display:block; font-size:0.66rem; font-weight:700; color:#065f46; text-transform:uppercase;">Neto Est. a Banco</span>
+                <strong id="fin-val-neto-tarj" class="text-emerald" style="font-size:0.95rem;">${formatearArsFin(netoBanco)}</strong>
+            </div>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:0.38rem;">
+            ${pillsCuotas}
+        </div>
+    `;
+
+    const inpCom = box.querySelector('#fin-inp-comision-tarj');
+    if (inpCom) {
+        inpCom.addEventListener('input', (e) => {
+            const nuevoPct = Math.max(0, Math.min(50, parseFloat(e.target.value) || 0));
+            const cActual = obtenerConfigFinanzas();
+            cActual.comisionTarjetaPct = nuevoPct;
+            guardarConfigFinanzas(cActual);
+
+            const nuevaCom = Math.round((res.totalBruto * (nuevoPct / 100)) * 100) / 100;
+            const nuevoNeto = Math.round(Math.max(0, res.totalBruto - nuevaCom) * 100) / 100;
+            const elCom = document.getElementById('fin-val-comision-tarj');
+            const elNet = document.getElementById('fin-val-neto-tarj');
+            if (elCom) elCom.textContent = `-${formatearArsFin(nuevaCom)}`;
+            if (elNet) elNet.textContent = formatearArsFin(nuevoNeto);
+        });
     }
 }
 
@@ -4802,7 +4951,10 @@ function abrirModalTicketFinanzas(venta) {
     }
 
     const { montoFiado, montoCobrado, esAnulada } = obtenerDesgloseFiadoVentaFin(venta);
-    const mediosTxt = (venta.pagos || []).map(p => p.medio).join(' + ') || 'EFECTIVO';
+    const mediosTxt = (venta.pagos || []).map(p => {
+        const c = Math.max(1, parseInt(p.cuotas, 10) || 1);
+        return c > 1 ? `${p.medio} (${c} cuotas)` : p.medio;
+    }).join(' + ') || 'EFECTIVO';
     setTxt('fin-tk-medio', mediosTxt);
 
     let estadoTk = '✅ PAGADO';

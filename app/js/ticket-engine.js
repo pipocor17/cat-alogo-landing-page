@@ -307,7 +307,20 @@
         // Medios de pago
         out.push('MEDIOS DE PAGO:');
         v.pagos.forEach((p) => {
-            out.push(lineaIzqDer(` - ${sanitizarParaPdfThermal(p.medio || 'Efectivo')}`, formatearDinero(p.monto), cols));
+            const c = Math.max(1, parseInt(p.cuotas, 10) || 1);
+            const tagC = c > 1 ? ` (${c}c)` : '';
+            out.push(lineaIzqDer(` - ${sanitizarParaPdfThermal(p.medio || 'Efectivo')}${tagC}`, formatearDinero(p.monto), cols));
+            if (c > 1) {
+                const vCuota = Number(p.montoCuota) > 0 ? Number(p.montoCuota) : Math.round(((Number(p.monto) || 0) / c) * 100) / 100;
+                out.push(lineaIzqDer(`   Plan ${c} cuotas de:`, formatearDinero(vCuota), cols));
+            }
+            if (p.tarjetaMarca || p.cuponRef) {
+                const det = [
+                    p.tarjetaMarca ? sanitizarParaPdfThermal(p.tarjetaMarca) : '',
+                    p.cuponRef ? `Cup:${sanitizarParaPdfThermal(p.cuponRef)}` : ''
+                ].filter(Boolean).join(' - ');
+                if (det) out.push(`   ${det.slice(0, cols - 3)}`);
+            }
         });
         if (Number(v.vueltoTotal) > 0) {
             out.push(lineaIzqDer(' VUELTO:', formatearDinero(v.vueltoTotal), cols));
@@ -598,7 +611,13 @@
 
         lineas.push(`*TOTAL: ${formatearDinero(v.total)}*`);
 
-        const mediosStr = v.pagos.map(p => `${clean(p.medio || 'Efectivo')} (${formatearDinero(p.monto)})`).join(' + ');
+        const mediosStr = v.pagos.map(p => {
+            const c = Math.max(1, parseInt(p.cuotas, 10) || 1);
+            const vCuota = Number(p.montoCuota) > 0 ? Number(p.montoCuota) : Math.round(((Number(p.monto) || 0) / c) * 100) / 100;
+            const ctTxt = c > 1 ? ` - ${c} cuotas de ${formatearDinero(vCuota)}` : '';
+            const mkTxt = [p.tarjetaMarca ? clean(p.tarjetaMarca) : '', p.cuponRef ? `Cupon ${clean(p.cuponRef)}` : ''].filter(Boolean).join(' / ');
+            return `${clean(p.medio || 'Efectivo')} (${formatearDinero(p.monto)}${ctTxt}${mkTxt ? ` - ${mkTxt}` : ''})`;
+        }).join(' + ');
         lineas.push(`Medios: ${mediosStr}`);
 
         if (cfg.mostrarAhorro && v.descuentoMonto > 0) {
@@ -658,6 +677,34 @@
         }
 
         setTxt('fin-tk-comercio', neg.nombre.toUpperCase());
+
+        // Detalle de cuotas / marca / cupón en Modal PC (si la venta usó cuotas o tarjeta)
+        const medioRow = document.getElementById('fin-tk-medio')?.closest('.fin-tk-sum-row');
+        let cuotasRow = document.getElementById('fin-tk-cuotas-row');
+        if (medioRow && !cuotasRow) {
+            cuotasRow = document.createElement('div');
+            cuotasRow.className = 'fin-tk-sum-row';
+            cuotasRow.id = 'fin-tk-cuotas-row';
+            cuotasRow.innerHTML = '<span>Financiación / Cupón:</span><strong id="fin-tk-cuotas-val" style="color:#1d4ed8;"></strong>';
+            medioRow.insertAdjacentElement('afterend', cuotasRow);
+        }
+        if (cuotasRow) {
+            const detallesTarj = v.pagos
+                .filter(p => (Number(p.cuotas) > 1) || p.tarjetaMarca || p.cuponRef)
+                .map(p => {
+                    const c = Math.max(1, parseInt(p.cuotas, 10) || 1);
+                    const vCuota = Number(p.montoCuota) > 0 ? Number(p.montoCuota) : Math.round(((Number(p.monto) || 0) / c) * 100) / 100;
+                    const partes = [];
+                    if (c > 1) partes.push(`${c} cuotas de ${formatearDinero(vCuota)}`);
+                    if (p.tarjetaMarca) partes.push(p.tarjetaMarca);
+                    if (p.cuponRef) partes.push(`Cupón ${p.cuponRef}`);
+                    return partes.join(' • ');
+                })
+                .filter(Boolean);
+
+            cuotasRow.style.display = detallesTarj.length > 0 ? 'flex' : 'none';
+            if (detallesTarj.length > 0) setTxt('fin-tk-cuotas-val', detallesTarj.join(' | '));
+        }
 
         // Nota de venta y fallback por defecto
         const notaEl = document.getElementById('fin-tk-nota');

@@ -20,11 +20,16 @@ window.posState = {
     m1Monto: 0,
     m1PagaCon: 0,
     m1RecargoPct: 10,
+    m1Cuotas: 1,
+    m1MarcaTarjeta: '',
+    m1CuponRef: '',
     pagoDividido: false,
     m2Tipo: 'Tarjeta Débito',
     m2Monto: 0,
     m2PagaCon: 0,
     m2RecargoPct: 10,
+    m2Cuotas: 1,
+    m2MarcaTarjeta: '',
     m2Ref: '',
     ultimaVentaId: null,
     // Etapa 3: Arqueo de Caja
@@ -413,6 +418,9 @@ function calcularResumenCorteXPos(turno) {
     };
 
     const mapaProds = {};
+    const loteCreditoMap = new Map();
+    let loteCreditoCupones = 0;
+    let loteCreditoTotal = 0;
 
     ventas.forEach(v => {
         recaudacionNeta += Number(v.total) || 0;
@@ -423,8 +431,19 @@ function calcularResumenCorteXPos(turno) {
             if (!mapaMedios[k]) {
                 mapaMedios[k] = { medio: k, icono: '💰', desc: 'Otros medios', monto: 0, ops: 0 };
             }
-            mapaMedios[k].monto = Math.round((mapaMedios[k].monto + (Number(pg.monto) || 0)) * 100) / 100;
+            const mVal = Number(pg.monto) || 0;
+            mapaMedios[k].monto = Math.round((mapaMedios[k].monto + mVal) * 100) / 100;
             mapaMedios[k].ops++;
+
+            if (/cr[eé]dito/i.test(String(k)) && mVal > 0) {
+                const c = Math.max(1, parseInt(pg.cuotas, 10) || 1);
+                const prev = loteCreditoMap.get(c) || { cuotas: c, ops: 0, monto: 0 };
+                prev.ops++;
+                prev.monto = Math.round((prev.monto + mVal) * 100) / 100;
+                loteCreditoMap.set(c, prev);
+                loteCreditoCupones++;
+                loteCreditoTotal = Math.round((loteCreditoTotal + mVal) * 100) / 100;
+            }
         });
 
         (v.items || []).forEach(it => {
@@ -479,6 +498,11 @@ function calcularResumenCorteXPos(turno) {
         unidadesVendidas: Math.round(unidadesVendidas * 1000) / 1000,
         itemsPorTicket,
         desgloseMedios,
+        cierreLoteCredito: {
+            cupones: loteCreditoCupones,
+            total: loteCreditoTotal,
+            porCuotas: Array.from(loteCreditoMap.values()).sort((a, b) => a.cuotas - b.cuotas)
+        },
         topProductos
     };
 }
@@ -1301,6 +1325,20 @@ function confirmarVentaPos() {
         return;
     }
 
+    const armarMetaCuotasPos = (medioTipo, monto, cuotasVal, marca, cupon) => {
+        const planes = window.MediosPagoEngine?.obtenerPlanesCuotas?.(medioTipo, true) || [];
+        if (planes.length === 0) return {};
+        const c = Math.max(1, parseInt(cuotasVal, 10) || 1);
+        const plan = planes.find(p => p.cuotas === c) || { cuotas: c, recargoPct: 0 };
+        return {
+            cuotas: plan.cuotas,
+            montoCuota: Math.round((monto / Math.max(1, plan.cuotas)) * 100) / 100,
+            recargoCuotasPct: st.aplicarReglaAuto !== false ? (Number(plan.recargoPct) || 0) : 0,
+            ...(marca ? { tarjetaMarca: String(marca).trim() } : {}),
+            ...(cupon ? { cuponRef: String(cupon).trim() } : {})
+        };
+    };
+
     const pagos = [];
     if (m1Monto > 0) {
         pagos.push({
@@ -1308,7 +1346,8 @@ function confirmarVentaPos() {
             monto: m1Monto,
             pagaCon: st.m1Tipo === 'Efectivo' ? Math.max(m1Monto, Number(st.m1PagaCon) || m1Monto) : m1Monto,
             vuelto: st.m1Tipo === 'Efectivo' ? Math.round(Math.max(0, (Number(st.m1PagaCon) || 0) - m1Monto) * 100) / 100 : 0,
-            referencia: ''
+            referencia: st.m1CuponRef || '',
+            ...armarMetaCuotasPos(st.m1Tipo, m1Monto, st.m1Cuotas, st.m1MarcaTarjeta, st.m1CuponRef)
         });
     }
     if (st.pagoDividido && m2Monto > 0) {
@@ -1317,7 +1356,8 @@ function confirmarVentaPos() {
             monto: m2Monto,
             pagaCon: st.m2Tipo === 'Efectivo' ? Math.max(m2Monto, Number(st.m2PagaCon) || m2Monto) : m2Monto,
             vuelto: st.m2Tipo === 'Efectivo' ? Math.round(Math.max(0, (Number(st.m2PagaCon) || 0) - m2Monto) * 100) / 100 : 0,
-            referencia: st.m2Ref || ''
+            referencia: st.m2Ref || '',
+            ...armarMetaCuotasPos(st.m2Tipo, m2Monto, st.m2Cuotas, st.m2MarcaTarjeta, st.m2Ref)
         });
     }
 
@@ -1431,12 +1471,20 @@ function confirmarVentaPos() {
     st.m1Tipo = 'Efectivo';
     st.m1Monto = 0;
     st.m1PagaCon = 0;
+    st.m1Cuotas = 1;
+    st.m1MarcaTarjeta = '';
+    st.m1CuponRef = '';
     st.m2Monto = 0;
     st.m2PagaCon = 0;
+    st.m2Cuotas = 1;
+    st.m2MarcaTarjeta = '';
     st.m2Ref = '';
 
     const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
     setVal('pos-m1-tipo', 'Efectivo');
+    setVal('pos-m1-marca-tarj', '');
+    setVal('pos-m1-cupon-ref', '');
+    setVal('pos-m2-marca-tarj', '');
     setVal('pos-m2-ref', '');
     const chkSplit = document.getElementById('pos-chk-pago-dividido');
     if (chkSplit) chkSplit.checked = false;
@@ -1915,6 +1963,15 @@ function construirTextoTicketCorteX(turno, res, esCorteZ = false) {
         lines.push(padLineThermal(` - ${m.medio} (${m.ops}):`, formatearMonedaPos(m.monto), 40));
     });
 
+    if (res.cierreLoteCredito && res.cierreLoteCredito.cupones > 0) {
+        lines.push('----------------------------------------');
+        lines.push(`CIERRE LOTE CREDITO (${res.cierreLoteCredito.cupones} CUPONES):`);
+        res.cierreLoteCredito.porCuotas.forEach(c => {
+            const lbl = c.cuotas === 1 ? '1 cuota' : `${c.cuotas} cuotas`;
+            lines.push(padLineThermal(`   ${lbl} (${c.ops}):`, formatearMonedaPos(c.monto), 40));
+        });
+    }
+
     lines.push('----------------------------------------');
     lines.push(padLineThermal('RETIROS / GASTOS CAJA:', `-${formatearMonedaPos(res.totalRetiros)}`, 40));
     lines.push('========================================');
@@ -1990,6 +2047,22 @@ function renderizarContenidoCorteXPos() {
     setTxt('cx-medios-count', `${res.desgloseMedios.length} métodos`);
     const mediosCont = document.getElementById('cx-medios-list');
     if (mediosCont) {
+        const loteHtml = (res.cierreLoteCredito && res.cierreLoteCredito.cupones > 0)
+            ? `
+                <div style="margin-top:0.35rem; padding:0.65rem 0.8rem; border-radius:10px; background:#eff6ff; border:1px solid #bfdbfe; font-size:0.75rem; color:#1e3a8a;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.3rem;">
+                        <strong>💳 Cierre de Lote Posnet (Crédito • ${res.cierreLoteCredito.cupones} ${res.cierreLoteCredito.cupones === 1 ? 'cupón' : 'cupones'})</strong>
+                        <strong>${formatearMonedaPos(res.cierreLoteCredito.total)}</strong>
+                    </div>
+                    <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
+                        ${res.cierreLoteCredito.porCuotas.map(c =>
+                            `<span style="background:#ffffff; border:1px solid #bfdbfe; border-radius:999px; padding:2px 9px; font-weight:700;">${c.cuotas} ${c.cuotas === 1 ? 'cuota' : 'cuotas'} (${c.ops}): ${formatearMonedaPos(c.monto)}</span>`
+                        ).join('')}
+                    </div>
+                </div>
+            `
+            : '';
+
         mediosCont.innerHTML = res.desgloseMedios.map(m => `
             <div class="pos-cx-medio-row">
                 <div class="pos-cx-medio-left">
@@ -1998,7 +2071,7 @@ function renderizarContenidoCorteXPos() {
                 </div>
                 <strong class="pos-cx-medio-monto">${formatearMonedaPos(m.monto)}</strong>
             </div>
-        `).join('');
+        `).join('') + loteHtml;
     }
 
     setTxt('cx-concil-facturacion', formatearMonedaPos(res.recaudacionNeta));
@@ -2284,7 +2357,15 @@ function construirTextoTicketVentaThermal(venta, anchoMm = 80) {
     lines.push(sepGu);
     lines.push('MEDIOS DE PAGO:');
     (venta.pagos || []).forEach(pg => {
-        lines.push(padLineThermal(` - ${pg.medio}`, formatearMonedaPos(pg.monto), cols));
+        const tagCuotas = Number(pg.cuotas) > 1 ? ` (${pg.cuotas}c)` : '';
+        lines.push(padLineThermal(` - ${pg.medio}${tagCuotas}`, formatearMonedaPos(pg.monto), cols));
+        if (Number(pg.cuotas) > 1 && Number(pg.montoCuota) > 0) {
+            lines.push(padLineThermal(`   Plan: ${pg.cuotas} cuotas de`, formatearMonedaPos(pg.montoCuota), cols));
+        }
+        if (pg.tarjetaMarca || pg.cuponRef) {
+            const detTarj = [pg.tarjetaMarca, pg.cuponRef ? `Cup:${pg.cuponRef}` : ''].filter(Boolean).join(' • ');
+            lines.push(`   ${detTarj.slice(0, cols - 3)}`);
+        }
         if (pg.medio === 'Efectivo' && (Number(pg.vuelto) || 0) > 0) {
             lines.push(padLineThermal(`   Paga: ${formatearMonedaPos(pg.pagaCon)}`, `Vuelto: ${formatearMonedaPos(pg.vuelto)}`, cols));
         }
@@ -3383,8 +3464,12 @@ calcularTotalesTicketPos = function () {
     let total = baseNeta;
 
     if (!st.pagoDividido) {
-        const aj = window.MediosPagoEngine.calcularAjusteMedio(baseNeta, st.m1Tipo, opciones);
+        const aj = window.MediosPagoEngine.calcularAjusteMedio(baseNeta, st.m1Tipo, {
+            ...opciones,
+            cuotas: st.m1Cuotas
+        });
         motivoBloqueo = aj.motivoBloqueo || '';
+        const tagC = Number(aj.cuotas) > 1 ? ` ${aj.cuotas} cuotas` : '';
         if (aj.delta < 0) {
             descMedioMonto = Math.abs(aj.delta);
             descMedioPct = aj.porcentaje;
@@ -3392,7 +3477,7 @@ calcularTotalesTicketPos = function () {
         } else if (aj.delta > 0) {
             recargoMonto = aj.delta;
             recargoPct = aj.porcentaje;
-            recargoLabel = `Recargo ${aj.medioNombre} (+${aj.porcentaje}%)`;
+            recargoLabel = `Recargo ${aj.medioNombre}${tagC} (+${aj.porcentaje}%)`;
         }
         total = aj.totalFinal;
     } else {
@@ -3401,8 +3486,8 @@ calcularTotalesTicketPos = function () {
 
         const resMix = window.MediosPagoEngine.calcularAjustesPagosMixtos(
             [
-                { medio: st.m1Tipo, montoBase: base1 },
-                { medio: st.m2Tipo, montoBase: base2 }
+                { medio: st.m1Tipo, montoBase: base1, cuotas: st.m1Cuotas },
+                { medio: st.m2Tipo, montoBase: base2, cuotas: st.m2Cuotas }
             ],
             opciones
         );
@@ -3482,8 +3567,114 @@ actualizarCobroMixtoPos = function (autoSincronizarMonto1 = false) {
     const hintEl = document.getElementById('pos-regla-auto-hint');
     if (hintEl) hintEl.textContent = tot.motivoBloqueo ? `⚠️ ${tot.motivoBloqueo}` : '';
 
+    sincronizarPanelCuotasPos(1);
+    sincronizarPanelCuotasPos(2);
     actualizarBannerAliasPos();
 };
+
+function asegurarPanelCuotasPos(numMedio) {
+    const boxId = `pos-m${numMedio}-cuotas-box`;
+    let box = document.getElementById(boxId);
+    if (box) return box;
+
+    const selTipo = document.getElementById(`pos-m${numMedio}-tipo`);
+    if (!selTipo || !selTipo.parentElement) return null;
+
+    box = document.createElement('div');
+    box.id = boxId;
+    box.style.cssText = 'display:none; margin-top:0.45rem; padding:0.55rem 0.65rem; border-radius:10px; background:#eff6ff; border:1px solid #bfdbfe; flex-direction:column; gap:0.4rem;';
+    box.innerHTML = `
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:0.45rem; flex-wrap:wrap;">
+            <label for="pos-m${numMedio}-cuotas-sel" style="font-size:0.72rem; font-weight:800; color:#1e3a8a;">💳 Plan de Cuotas</label>
+            <span id="pos-m${numMedio}-cuota-preview" style="font-size:0.74rem; font-weight:800; color:#047857;"></span>
+        </div>
+        <select id="pos-m${numMedio}-cuotas-sel" class="pos-input-sm" style="width:100%; padding:0.38rem 0.55rem; font-size:0.77rem; font-weight:700; border:1px solid #93c5fd; border-radius:8px; background:#ffffff; color:#0f172a;"></select>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.4rem;">
+            <select id="pos-m${numMedio}-marca-tarj" class="pos-input-sm" style="padding:0.32rem 0.45rem; font-size:0.72rem; border:1px solid #cbd5e1; border-radius:7px; background:#ffffff;">
+                <option value="">Tarjeta (opc.)</option>
+                <option value="Visa">Visa</option>
+                <option value="Mastercard">Mastercard</option>
+                <option value="Naranja X">Naranja X</option>
+                <option value="Amex">American Express</option>
+                <option value="Cabal">Cabal</option>
+                <option value="Otra">Otra</option>
+            </select>
+            <input type="text" id="pos-m${numMedio}-cupon-ref" class="pos-input-sm" maxlength="24" placeholder="N° Cupón / Últ. 4 (opc.)" style="padding:0.32rem 0.5rem; font-size:0.72rem; border:1px solid #cbd5e1; border-radius:7px; background:#ffffff;">
+        </div>
+    `;
+
+    selTipo.insertAdjacentElement('afterend', box);
+
+    box.querySelector(`#pos-m${numMedio}-cuotas-sel`)?.addEventListener('change', (e) => {
+        const val = Math.max(1, parseInt(e.target.value, 10) || 1);
+        if (numMedio === 1) window.posState.m1Cuotas = val;
+        else window.posState.m2Cuotas = val;
+        actualizarCobroMixtoPos(true);
+    });
+
+    box.querySelector(`#pos-m${numMedio}-marca-tarj`)?.addEventListener('change', (e) => {
+        if (numMedio === 1) window.posState.m1MarcaTarjeta = e.target.value;
+        else window.posState.m2MarcaTarjeta = e.target.value;
+    });
+
+    box.querySelector(`#pos-m${numMedio}-cupon-ref`)?.addEventListener('input', (e) => {
+        if (numMedio === 1) window.posState.m1CuponRef = e.target.value;
+        else window.posState.m2Ref = e.target.value;
+    });
+
+    return box;
+}
+
+function sincronizarPanelCuotasPos(numMedio) {
+    const box = asegurarPanelCuotasPos(numMedio);
+    if (!box || !window.MediosPagoEngine) return;
+
+    const st = window.posState;
+    if (numMedio === 2 && !st.pagoDividido) {
+        box.style.display = 'none';
+        return;
+    }
+
+    const medioTipo = numMedio === 1 ? st.m1Tipo : st.m2Tipo;
+    const planes = window.MediosPagoEngine.obtenerPlanesCuotas(medioTipo, true);
+
+    if (!planes || planes.length === 0) {
+        box.style.display = 'none';
+        return;
+    }
+
+    box.style.display = 'flex';
+    const sel = document.getElementById(`pos-m${numMedio}-cuotas-sel`);
+    const prevEl = document.getElementById(`pos-m${numMedio}-cuota-preview`);
+    let cuotaActual = numMedio === 1 ? st.m1Cuotas : st.m2Cuotas;
+
+    if (!planes.some(p => p.cuotas === cuotaActual)) {
+        cuotaActual = planes[0].cuotas;
+        if (numMedio === 1) st.m1Cuotas = cuotaActual;
+        else st.m2Cuotas = cuotaActual;
+    }
+
+    const firmaOpts = planes.map(p => `${p.cuotas}:${p.recargoPct}`).join('|');
+    if (sel && sel.dataset.firma !== firmaOpts) {
+        sel.innerHTML = planes.map(p => {
+            const lblC = p.cuotas === 1 ? '1 cuota' : `${p.cuotas} cuotas`;
+            const lblPct = p.recargoPct <= 0 ? 'Sin interés (0%)' : `+${p.recargoPct}% recargo`;
+            return `<option value="${p.cuotas}">${lblC} — ${lblPct}</option>`;
+        }).join('');
+        sel.dataset.firma = firmaOpts;
+    }
+    if (sel) sel.value = String(cuotaActual);
+
+    if (prevEl) {
+        const montoImp = Math.max(0, Number(numMedio === 1 ? st.m1Monto : st.m2Monto) || 0);
+        if (montoImp > 0) {
+            const valCuota = Math.round((montoImp / Math.max(1, cuotaActual)) * 100) / 100;
+            prevEl.textContent = `${cuotaActual} × ${formatearMonedaPos(valCuota)}`;
+        } else {
+            prevEl.textContent = '';
+        }
+    }
+}
 
 const _construirTicketThermalBasePos = construirTextoTicketVentaThermal;
 construirTextoTicketVentaThermal = function (venta, anchoMm = 80) {
@@ -3532,7 +3723,13 @@ enviarTicketVentaWhatsAppPos = function (venta) {
     if (venta.descuentoMonto > 0) msg += `\n🏷️ Descuento aplicado: -${formatearMonedaPos(venta.descuentoMonto)}`;
     if (venta.recargoMonto > 0) msg += `\n💳 Recargo por medio: +${formatearMonedaPos(venta.recargoMonto)}`;
     msg += `\n\n*TOTAL: ${formatearMonedaPos(venta.total)} ARS*\n`;
-    msg += `Medios: ${(venta.pagos || []).map(p => `${p.medio} (${formatearMonedaPos(p.monto)})`).join(' + ')}\n`;
+    msg += `Medios: ${(venta.pagos || []).map(p => {
+        const ct = Number(p.cuotas) > 1 && Number(p.montoCuota) > 0
+            ? ` • ${p.cuotas} cuotas de ${formatearMonedaPos(p.montoCuota)}`
+            : '';
+        const mk = [p.tarjetaMarca, p.cuponRef ? `Cupón ${p.cuponRef}` : ''].filter(Boolean).join(' / ');
+        return `${p.medio} (${formatearMonedaPos(p.monto)}${ct}${mk ? ` • ${mk}` : ''})`;
+    }).join(' + ')}\n`;
     msg += `\n${textoTransf}\n`;
     msg += `\n¡Muchas gracias por tu compra!`;
 
