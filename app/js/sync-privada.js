@@ -914,7 +914,14 @@
             metodoPago: medioPrincipal,
             pagos,
             desglosePagos: pagos.length > 1
-                ? pagos.map(p => ({ metodo: normalizarMedioPagoSync(p.medio || 'Efectivo'), monto: Number(p.monto) || 0 }))
+                ? pagos.map(p => ({
+                    metodo: normalizarMedioPagoSync(p.medio || 'Efectivo'),
+                    medio: normalizarMedioPagoSync(p.medio || 'Efectivo'),
+                    monto: Number(p.monto) || 0,
+                    ...(parseInt(p.cuotas, 10) > 1 ? { cuotas: parseInt(p.cuotas, 10), montoCuota: Number(p.montoCuota) || 0 } : {}),
+                    ...(p.tarjetaMarca ? { tarjetaMarca: String(p.tarjetaMarca) } : {}),
+                    ...(p.cuponRef ? { cuponRef: String(p.cuponRef) } : {})
+                }))
                 : null,
             cajaId: v.turnoId || obtenerTurnoActivoIdParaFecha(v.fecha),
             concepto: `Ticket ${v.numeroTicket || ''} • ${v.clienteNombre || 'Consumidor Final'}`.trim(),
@@ -934,11 +941,30 @@
         const anulada = remoto.estado === 'anulada' || remoto.estadoPago === 'Anulado';
         const esWeb = remoto.canal === 'web' || remoto.origen === 'web' || !!remoto.esPedidoWeb;
 
+        const mapearPagoRemotoPc = (p) => {
+            const out = {
+                medio: normalizarMedioPagoSync(p.medio || p.metodo || 'Efectivo'),
+                monto: Number(p.monto) || 0
+            };
+            const c = parseInt(p.cuotas, 10);
+            if (c > 1) {
+                out.cuotas = c;
+                out.montoCuota = Number(p.montoCuota) > 0
+                    ? Number(p.montoCuota)
+                    : Math.round((out.monto / c) * 100) / 100;
+            }
+            if (p.recargoCuotasPct !== undefined) out.recargoCuotasPct = Number(p.recargoCuotasPct) || 0;
+            if (p.tarjetaMarca) out.tarjetaMarca = String(p.tarjetaMarca).trim();
+            if (p.cuponRef) out.cuponRef = String(p.cuponRef).trim();
+            if (p.referencia) out.referencia = String(p.referencia).trim();
+            return out;
+        };
+
         let pagos = [];
         if (Array.isArray(remoto.pagos) && remoto.pagos.length > 0) {
-            pagos = remoto.pagos.map(p => ({ medio: normalizarMedioPagoSync(p.medio || p.metodo || 'Efectivo'), monto: Number(p.monto) || 0 }));
+            pagos = remoto.pagos.map(mapearPagoRemotoPc);
         } else if (Array.isArray(remoto.desglosePagos) && remoto.desglosePagos.length > 0) {
-            pagos = remoto.desglosePagos.map(p => ({ medio: normalizarMedioPagoSync(p.metodo || p.medio || 'Efectivo'), monto: Number(p.monto) || 0 }));
+            pagos = remoto.desglosePagos.map(mapearPagoRemotoPc);
         } else if (Number(remoto.deudaGenerada) > 0) {
             const deuda = Math.min(total, Math.round(Number(remoto.deudaGenerada) * 100) / 100);
             const pagado = Math.max(0, Math.round((total - deuda) * 100) / 100);
