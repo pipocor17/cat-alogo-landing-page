@@ -2415,12 +2415,20 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
 
         const esMixto = pagosArr.length > 1;
         const medioLabel = esMixto ? 'Pago Mixto' : normalizarNombreMedioPdfFin(pagosArr[0]?.medio);
+        const fmtTagCuotaPdf = (p) => {
+            const c = Math.max(1, parseInt(p.cuotas, 10) || 1);
+            const parts = [c > 1 ? `${c}c` : '', p.tarjetaMarca || '', p.cuponRef ? `Cup:${p.cuponRef}` : ''].filter(Boolean);
+            return parts.length > 0 ? ` [${parts.join(' ')}]` : '';
+        };
         let concepto = `Ticket ${v.numeroTicket || '—'} • ${v.clienteNombre || 'Consumidor Final'}`;
         if (esMixto) {
-            const det = pagosArr.map(p => `${normalizarNombreMedioPdfFin(p.medio)}: ${formatearArsFin(p.monto)}`).join(' | ');
+            const det = pagosArr.map(p => `${normalizarNombreMedioPdfFin(p.medio)}${fmtTagCuotaPdf(p)}: ${formatearArsFin(p.monto)}`).join(' | ');
             concepto += ` (${det})`;
         } else if (montoFiado > 0) {
             concepto += ` (Total ${formatearArsFin(totalVenta)} • Fiado ${formatearArsFin(montoFiado)})`;
+        } else {
+            const tagUnico = fmtTagCuotaPdf(pagosArr[0] || {});
+            if (tagUnico) concepto += tagUnico;
         }
 
         operaciones.push({
@@ -2765,6 +2773,7 @@ function dibujarPaginaDiarioOHibridoPdf(doc, inicioTs, finTs, etiqueta, turnoObj
 
     const yA = dibujarTablaMini(14, y, 89, 'A. RESULTADO ECONÓMICO (DEVENGADO)', [
         { k: 'Ventas Brutas Totales', v: formatearArsFin(r.ventasBrutas) },
+        ...(r.recargos > 0 ? [{ k: '(+) Recargos Medios de Pago', v: `+${formatearArsFin(r.recargos)}` }] : []),
         { k: '(-) Descuentos Aplicados', v: `-${formatearArsFin(r.descuentos)}`, red: r.descuentos > 0 },
         { k: '(-) Anulaciones / Devoluciones', v: `-${formatearArsFin(r.anulaciones)}`, red: r.anulaciones > 0 },
         { k: '(=) Ventas Netas', v: formatearArsFin(r.ventasNetas), bold: true },
@@ -3314,6 +3323,7 @@ function exportarExcelContadorFin() {
         [],
         ['CONCEPTO CONTABLE', 'MONTO (ARS)', '% SOBRE VENTAS'],
         ['Ventas Brutas Totales', r.ventasBrutas, r.ventasNetas > 0 ? +(r.ventasBrutas / r.ventasNetas * 100).toFixed(2) : 0],
+        ...(r.recargos > 0 ? [['(+) Recargos por Medios de Pago', r.recargos, r.ventasNetas > 0 ? +(r.recargos / r.ventasNetas * 100).toFixed(2) : 0]] : []),
         ['(-) Descuentos Aplicados', -r.descuentos, r.ventasNetas > 0 ? +(r.descuentos / r.ventasNetas * 100).toFixed(2) : 0],
         ['(-) Anulaciones / Devoluciones', -r.anulaciones, r.ventasNetas > 0 ? +(r.anulaciones / r.ventasNetas * 100).toFixed(2) : 0],
         ['(=) VENTAS NETAS', r.ventasNetas, 100],
@@ -3915,7 +3925,11 @@ function construirOperacionesEnriquecidasFin(m) {
         else if (soloFiado) { estadoTxt = 'FIADO'; estadoClass = 'est-fiado'; }
         else if (tieneFiado) { estadoTxt = 'PARCIAL'; estadoClass = 'est-parcial'; }
 
-        const mediosTxt = (v.pagos || []).map(p => p.medio).join(' + ') || 'Efectivo';
+        const mediosTxt = (v.pagos || []).map(p => {
+            const c = Math.max(1, parseInt(p.cuotas, 10) || 1);
+            const extra = [c > 1 ? `${c}c` : '', p.tarjetaMarca || ''].filter(Boolean).join(' ');
+            return extra ? `${p.medio} (${extra})` : p.medio;
+        }).join(' + ') || 'Efectivo';
         const esWeb = v.canal === 'web';
         const esApp = !esWeb && (v.canal === 'app' || v.origen === 'app' || String(v.numeroTicket || '').startsWith('APP-'));
 
