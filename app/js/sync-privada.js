@@ -369,8 +369,16 @@
             ? Math.round(variantesDetalle.reduce((acc, v) => acc + (Number(v.stock) || 0), 0) * 1000) / 1000
             : Math.max(0, Math.round((Number(prodSinPdf.stock) || 0) * 1000) / 1000);
 
+        const claveProvProd = normalizarNombreProvClave(prodSinPdf.proveedor);
+        const provMatch = (claveProvProd && claveProvProd !== 'sin proveedor')
+            ? leerJson('cat_alogo_proveedores_v1', []).find(pr => normalizarNombreProvClave(pr?.nombre) === claveProvProd)
+            : null;
+        const proveedorIdSync = provMatch ? String(provMatch.id) : '';
+
         return sanitizarParaFirestore({
             ...prodSinPdf,
+            proveedor: provMatch ? provMatch.nombre : (prodSinPdf.proveedor || 'Sin proveedor'),
+            proveedorId: proveedorIdSync,
             precio: Number(prodSinPdf.precioNormal) || 0,
             precio_costo: Number(prodSinPdf.precioCosto) || 0,
             umbralCritico: (prodSinPdf.umbralCritico !== null && prodSinPdf.umbralCritico !== undefined && prodSinPdf.umbralCritico !== '')

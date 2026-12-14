@@ -860,12 +860,17 @@ function guardarProveedorDesdeAgenda(e) {
 
     productos.forEach(p => {
         const idStr = String(p.id);
-        const eraDeEste = (p.proveedor || '').toLowerCase() === (nombreAnterior || nombre).toLowerCase();
+        const eraDeEste = (p.proveedor || '').toLowerCase() === (nombreAnterior || nombre).toLowerCase()
+            || (editId && String(p.proveedorId || '') === String(editId));
 
         if (seleccionados.has(idStr)) {
             p.proveedor = nombre;
+            p.proveedorId = String(idGuardado);
+            p.actualizadoEn = new Date().toISOString();
         } else if (eraDeEste) {
             p.proveedor = 'Sin proveedor';
+            p.proveedorId = '';
+            p.actualizadoEn = new Date().toISOString();
         }
     });
 
