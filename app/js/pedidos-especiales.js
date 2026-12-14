@@ -1787,7 +1787,52 @@
         });
     }
 
+    function sincronizarDetalleTicketsEspeciales() {
+        const pedidos = obtenerPedidosEspeciales();
+        const ventas = leerJsonPe('cat_alogo_pos_ventas_v1', []);
+        if (!Array.isArray(pedidos) || !Array.isArray(ventas) || pedidos.length === 0 || ventas.length === 0) return;
+
+        let cambio = false;
+        pedidos.forEach(ped => {
+            const itemsPed = Array.isArray(ped.items) ? ped.items : [];
+            if (itemsPed.length === 0) return;
+
+            const resumen = itemsPed.map(it => `${it.cantidad} ${it.unidad || 'u.'} ${it.descripcion}`).join(' + ');
+            const pagoIds = new Set((ped.pagos || []).map(pg => String(pg.ventaId || '')));
+
+            ventas.forEach(v => {
+                if (!v) return;
+                const coincide = pagoIds.has(String(v.id)) ||
+                    (v.pedidoEspecialId && String(v.pedidoEspecialId) === String(ped.id)) ||
+                    String(v.numeroTicket || '').startsWith(`${ped.codigo}-`);
+                if (!coincide) return;
+
+                const nuevaNota = `Pedido Especial ${ped.codigo} • ${resumen}`;
+                if (v.nota !== nuevaNota) {
+                    v.nota = nuevaNota;
+                    cambio = true;
+                }
+                if (Array.isArray(v.items) && v.items.length === 1) {
+                    const nomAct = String(v.items[0].nombre || '');
+                    if (!nomAct.includes(resumen)) {
+                        const pref = nomAct.includes('Fiado') ? `Fiado ${ped.codigo}` : (nomAct.includes('Cobro') ? `Cobro ${ped.codigo}` : `Seña ${ped.codigo}`);
+                        v.items[0].nombre = `${pref} • ${ped.titulo} (${resumen})`;
+                        cambio = true;
+                    }
+                }
+            });
+        });
+
+        if (cambio) {
+            localStorage.setItem('cat_alogo_pos_ventas_v1', JSON.stringify(ventas));
+            if (document.getElementById('finanzas-module-root') && typeof window.renderizarTodoFinanzas === 'function') {
+                window.renderizarTodoFinanzas();
+            }
+        }
+    }
+
     function inicializarPedidosEspeciales() {
+        sincronizarDetalleTicketsEspeciales();
         inicializarEventosPe();
         renderizarTodoPedidosEspeciales();
     }
@@ -1797,10 +1842,14 @@
     window.actualizarBadgePedidosEspeciales = actualizarBadgePedidosEspeciales;
     window.CatAlogoPedidosEspeciales = {
         abrirSelectorServicioRapidoPos,
+        sincronizarDetalleTicketsEspeciales,
         obtenerConfig: obtenerConfigPe,
         obtenerPedidos: obtenerPedidosEspeciales
     };
 
-    document.addEventListener('DOMContentLoaded', actualizarBadgePedidosEspeciales);
+    document.addEventListener('DOMContentLoaded', () => {
+        sincronizarDetalleTicketsEspeciales();
+        actualizarBadgePedidosEspeciales();
+    });
 })();
 
