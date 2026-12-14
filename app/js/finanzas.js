@@ -2342,11 +2342,16 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
     const prodsMap = {};
     const catMap = {};
     const opexCatMap = {};
+    const opexTodosCatMap = {};
+    const proveedoresMap = {};
     const operaciones = [];
 
     let opexOperativo = 0;
     let impuestos = 0;
     let retirosEfvo = 0;
+    let gastosOpexEfvo = 0;
+    let pagosProveedoresEfvo = 0;
+    let pagosProveedoresTotal = 0;
     let gastosCajaEfvo = 0;
     let cobranzasEfvo = 0;
 
@@ -2478,7 +2483,11 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
             opexOperativo += monto;
             opexCatMap[cat] = Math.round(((opexCatMap[cat] || 0) + monto) * 100) / 100;
         }
-        if (medioNorm === 'Efectivo') gastosCajaEfvo += monto;
+        opexTodosCatMap[cat] = Math.round(((opexTodosCatMap[cat] || 0) + monto) * 100) / 100;
+        if (medioNorm === 'Efectivo') {
+            gastosOpexEfvo += monto;
+            gastosCajaEfvo += monto;
+        }
         operaciones.push({
             fecha: m.fecha,
             tipo: 'out',
@@ -2496,8 +2505,10 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
             const monto = Math.max(0, Number(r.monto) || 0);
             if (String(r.tipo || '').toLowerCase().includes('gasto')) {
                 opexOperativo += monto;
+                gastosOpexEfvo += monto;
                 gastosCajaEfvo += monto;
                 opexCatMap['Gastos Menores de Caja'] = Math.round(((opexCatMap['Gastos Menores de Caja'] || 0) + monto) * 100) / 100;
+                opexTodosCatMap['Gastos Menores de Caja'] = Math.round(((opexTodosCatMap['Gastos Menores de Caja'] || 0) + monto) * 100) / 100;
             } else {
                 retirosEfvo += monto;
             }
@@ -2531,18 +2542,25 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
     });
 
     todasCxp.forEach(cxp => {
+        const nomProv = String(cxp.proveedorNombre || 'Proveedor').trim();
         (cxp.pagos || []).forEach(pg => {
             const fPg = pg.fecha || cxp.fecha;
             if (!enRango(fPg)) return;
             const monto = Math.max(0, Number(pg.monto) || 0);
+            if (monto <= 0) return;
             const medioNorm = normalizarNombreMedioPdfFin(pg.medio || cxp.medioPago || 'Efectivo');
-            if (medioNorm === 'Efectivo') gastosCajaEfvo += monto;
+            pagosProveedoresTotal = Math.round((pagosProveedoresTotal + monto) * 100) / 100;
+            proveedoresMap[nomProv] = Math.round(((proveedoresMap[nomProv] || 0) + monto) * 100) / 100;
+            if (medioNorm === 'Efectivo') {
+                pagosProveedoresEfvo += monto;
+                gastosCajaEfvo += monto;
+            }
             operaciones.push({
                 fecha: fPg,
                 tipo: 'out',
                 origen: 'Pago Proveedor',
                 medio: medioNorm,
-                concepto: `${cxp.proveedorNombre} (${cxp.codigoOrden || 'OC'})${pg.nota ? ` — ${pg.nota}` : ''}`,
+                concepto: `${nomProv} (${cxp.codigoOrden || 'OC'})${pg.nota ? ` — ${pg.nota}` : ''}`,
                 monto
             });
         });
@@ -2565,12 +2583,19 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
     const pctCostoExacto = totalBaseCmv > 0 ? Math.round((montoCostoExacto / totalBaseCmv) * 100) : 100;
     const pctReglaGlobal = totalBaseCmv > 0 ? Math.max(0, 100 - pctCostoExacto) : 0;
 
+    const ventasBrutasRed = Math.round(ventasBrutas * 100) / 100;
+    const descuentosRed = Math.round(descuentos * 100) / 100;
+    const recargosRed = Math.round(recargos * 100) / 100;
+    const diffAdic = Math.round((ventasNetas - (ventasBrutasRed + recargosRed - descuentosRed)) * 100) / 100;
+    const enviosAdicionales = diffAdic > 0.01 ? diffAdic : 0;
+
     return {
         cfg,
         cantOps: validas.length,
-        ventasBrutas: Math.round(ventasBrutas * 100) / 100,
-        descuentos: Math.round(descuentos * 100) / 100,
-        recargos: Math.round(recargos * 100) / 100,
+        ventasBrutas: ventasBrutasRed,
+        descuentos: descuentosRed,
+        recargos: recargosRed,
+        enviosAdicionales,
         anulaciones: Math.round(anulaciones * 100) / 100,
         ventasNetas,
         cmv,
@@ -2586,11 +2611,16 @@ function calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj = null) {
         utilidadNetaPct,
         ventasEfvo: Math.round(ventasEfvo * 100) / 100,
         cobranzasEfvo: Math.round(cobranzasEfvo * 100) / 100,
+        gastosOpexEfvo: Math.round(gastosOpexEfvo * 100) / 100,
+        pagosProveedoresEfvo: Math.round(pagosProveedoresEfvo * 100) / 100,
+        pagosProveedoresTotal: Math.round(pagosProveedoresTotal * 100) / 100,
         gastosCajaEfvo: Math.round(gastosCajaEfvo * 100) / 100,
         retirosEfvo: Math.round(retirosEfvo * 100) / 100,
         mediosMap,
         conciliacion,
         opexCatMap,
+        opexTodosCatMap,
+        proveedoresMap,
         catMap,
         operaciones,
         cierreLoteCredito: {
@@ -2732,6 +2762,68 @@ function dibujarBloqueConciliacionContadorPdf(doc, y, conciliacion, mediosMap, t
     return y + 2;
 }
 
+function dibujarBloqueResumenEgresosPdf(doc, y, r) {
+    const opexEntries = Object.entries(r.opexTodosCatMap || {}).sort((a, b) => b[1] - a[1]);
+    const provEntries = Object.entries(r.proveedoresMap || {}).sort((a, b) => b[1] - a[1]);
+    if (opexEntries.length === 0 && provEntries.length === 0) return y;
+
+    const filasMax = Math.max(opexEntries.length || 1, provEntries.length || 1);
+    const altoEst = 14 + filasMax * 5.6 + (provEntries.length > 0 ? 7 : 0);
+    if (y + altoEst > 276) { doc.addPage(); y = 18; }
+
+    const dibujarMiniEgreso = (x, yStart, ancho, titulo, totalVal, filas, colorHead) => {
+        doc.setFillColor(colorHead[0], colorHead[1], colorHead[2]);
+        doc.rect(x, yStart, ancho, 6.2, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.1);
+        doc.setTextColor(255, 255, 255);
+        doc.text(titulo, x + 2.5, yStart + 4.3);
+        doc.text(formatearArsFin(totalVal), x + ancho - 2.5, yStart + 4.3, { align: 'right' });
+
+        let cy = yStart + 10;
+        filas.forEach((f, i) => {
+            if (i % 2 === 1) {
+                doc.setFillColor(248, 250, 252);
+                doc.rect(x, cy - 3.6, ancho, 5.5, 'F');
+            }
+            doc.setFont('helvetica', f.bold ? 'bold' : 'normal');
+            doc.setFontSize(7.3);
+            doc.setTextColor(f.muted ? 100 : 30, f.muted ? 116 : 41, f.muted ? 139 : 59);
+            const kTxt = doc.splitTextToSize(String(f.k || ''), ancho - 25)[0] || '';
+            doc.text(kTxt, x + 2.5, cy);
+            doc.setTextColor(f.muted ? 100 : 185, f.muted ? 116 : 28, f.muted ? 139 : 28);
+            doc.text(String(f.v || ''), x + ancho - 2.5, cy, { align: 'right' });
+            cy += 5.5;
+        });
+        return cy;
+    };
+
+    const filasOpex = opexEntries.length > 0
+        ? opexEntries.slice(0, 8).map(([cat, mon]) => ({ k: cat, v: `-${formatearArsFin(mon)}` }))
+        : [{ k: 'Sin gastos OPEX en el período', v: '$0', muted: true }];
+
+    const filasProv = provEntries.length > 0
+        ? provEntries.slice(0, 8).map(([prov, mon]) => ({ k: prov, v: `-${formatearArsFin(mon)}` }))
+        : [{ k: 'Sin pagos a proveedores en el período', v: '$0', muted: true }];
+
+    const yIzq = dibujarMiniEgreso(14, y, 89, 'GASTOS OPEX E IMPUESTOS', r.opexTotal || 0, filasOpex, [153, 27, 27]);
+    const yDer = dibujarMiniEgreso(107, y, 89, 'PAGOS A PROVEEDORES (COMPRA STOCK)', r.pagosProveedoresTotal || 0, filasProv, [51, 65, 85]);
+
+    let nextY = Math.max(yIzq, yDer) + 1;
+    if (provEntries.length > 0) {
+        doc.setFont('helvetica', 'italic');
+        doc.setFontSize(6.7);
+        doc.setTextColor(71, 85, 105);
+        doc.text(
+            '*Nota contable: Los pagos a proveedores son compra de mercadería (restan de Caja, pero su costo entra en CMV al vender; no restan dos veces en Ganancia Neta).',
+            14,
+            nextY
+        );
+        nextY += 4.8;
+    }
+    return nextY + 2;
+}
+
 function dibujarPaginaDiarioOHibridoPdf(doc, inicioTs, finTs, etiqueta, turnoObj = null) {
     const r = calcularResumenRangoPdfFin(inicioTs, finTs, turnoObj);
     dibujarHeaderPdfFin(
@@ -2792,6 +2884,7 @@ function dibujarPaginaDiarioOHibridoPdf(doc, inicioTs, finTs, etiqueta, turnoObj
     const yA = dibujarTablaMini(14, y, 89, 'A. RESULTADO ECONÓMICO (DEVENGADO)', [
         { k: 'Ventas Brutas Totales', v: formatearArsFin(r.ventasBrutas) },
         ...(r.recargos > 0 ? [{ k: '(+) Recargos Medios de Pago', v: `+${formatearArsFin(r.recargos)}` }] : []),
+        ...(r.enviosAdicionales > 0 ? [{ k: '(+) Envíos / Adicionales', v: `+${formatearArsFin(r.enviosAdicionales)}` }] : []),
         { k: '(-) Descuentos Aplicados', v: `-${formatearArsFin(r.descuentos)}`, red: r.descuentos > 0 },
         { k: '(-) Anulaciones / Devoluciones', v: `-${formatearArsFin(r.anulaciones)}`, red: r.anulaciones > 0 },
         { k: '(=) Ventas Netas', v: formatearArsFin(r.ventasNetas), bold: true },
@@ -2805,7 +2898,8 @@ function dibujarPaginaDiarioOHibridoPdf(doc, inicioTs, finTs, etiqueta, turnoObj
         { k: 'Fondo Inicial / Apertura', v: formatearArsFin(fondoIni) },
         { k: '(+) Cobros Efectivo POS', v: `+${formatearArsFin(r.ventasEfvo)}` },
         { k: '(+) Abonos Efectivo Clientes', v: `+${formatearArsFin(r.cobranzasEfvo)}` },
-        { k: '(-) Gastos / Pagos en Efectivo', v: `-${formatearArsFin(r.gastosCajaEfvo)}`, red: r.gastosCajaEfvo > 0 },
+        { k: '(-) Gastos OPEX en Efectivo', v: `-${formatearArsFin(r.gastosOpexEfvo)}`, red: r.gastosOpexEfvo > 0 },
+        { k: '(-) Pagos a Proveedores (Efvo)', v: `-${formatearArsFin(r.pagosProveedoresEfvo)}`, red: r.pagosProveedoresEfvo > 0 },
         { k: '(-) Retiros de Custodia', v: `-${formatearArsFin(r.retirosEfvo)}`, red: r.retirosEfvo > 0 },
         { k: '(=) Efectivo Esperado Caja', v: formatearArsFin(efvoEsp), bold: true, hl: true },
         { k: ultArq ? 'Efectivo Real (Arqueo)' : 'Arqueo Físico', v: ultArq ? formatearArsFin(ultArq.totalDeclarado) : 'Sin declarar', bold: true },
@@ -2875,6 +2969,8 @@ function dibujarPaginaDiarioOHibridoPdf(doc, inicioTs, finTs, etiqueta, turnoObj
 
         y += 6.2 + boxH + 4;
     }
+
+    y = dibujarBloqueResumenEgresosPdf(doc, y, r);
 
     const dibujarHeaderMovs = (yy) => {
         doc.setFillColor(15, 23, 42);
@@ -3038,7 +3134,8 @@ function dibujarPaginaSemanalPdf(doc) {
 
     y += 10;
     y = dibujarNotaCalidadCmvPdf(doc, y, rSemana.pctCostoExacto, rSemana.pctReglaGlobal, rSemana.cfg.margenGlobal);
-    dibujarBloqueConciliacionContadorPdf(doc, y + 2, rSemana.conciliacion, rSemana.mediosMap, 'CONCILIACIÓN SEMANAL POR MEDIO DE PAGO');
+    y = dibujarBloqueConciliacionContadorPdf(doc, y + 2, rSemana.conciliacion, rSemana.mediosMap, 'CONCILIACIÓN SEMANAL POR MEDIO DE PAGO');
+    dibujarBloqueResumenEgresosPdf(doc, y + 2, rSemana);
 
     return lunes;
 }
@@ -3389,6 +3486,7 @@ function exportarExcelContadorFin() {
         ['CONCEPTO CONTABLE', 'MONTO (ARS)', '% SOBRE VENTAS'],
         ['Ventas Brutas Totales', r.ventasBrutas, r.ventasNetas > 0 ? +(r.ventasBrutas / r.ventasNetas * 100).toFixed(2) : 0],
         ...(r.recargos > 0 ? [['(+) Recargos por Medios de Pago', r.recargos, r.ventasNetas > 0 ? +(r.recargos / r.ventasNetas * 100).toFixed(2) : 0]] : []),
+        ...(r.enviosAdicionales > 0 ? [['(+) Envíos / Adicionales', r.enviosAdicionales, r.ventasNetas > 0 ? +(r.enviosAdicionales / r.ventasNetas * 100).toFixed(2) : 0]] : []),
         ['(-) Descuentos Aplicados', -r.descuentos, r.ventasNetas > 0 ? +(r.descuentos / r.ventasNetas * 100).toFixed(2) : 0],
         ['(-) Anulaciones / Devoluciones', -r.anulaciones, r.ventasNetas > 0 ? +(r.anulaciones / r.ventasNetas * 100).toFixed(2) : 0],
         ['(=) VENTAS NETAS', r.ventasNetas, 100],
