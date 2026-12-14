@@ -276,6 +276,36 @@
 
         // Registrar entrada real en finanzas_ventas (solo por el monto cobrado HOY)
         const ventas = leerJsonPe('cat_alogo_pos_ventas_v1', []);
+        const itemsPedido = Array.isArray(pedido.items) ? pedido.items : [];
+        const resumenItemsTxt = itemsPedido
+            .map(it => `${it.cantidad} ${it.unidad || 'u.'} ${it.descripcion}`)
+            .join(' + ');
+        const esPagoUnicoTotal = (pedido.pagos || []).length === 0 && Math.abs(montoClean - totalPed) <= 0.01 && itemsPedido.length > 0;
+
+        const itemsParaTicket = esPagoUnicoTotal
+            ? itemsPedido.map(it => ({
+                prodId: it.prodId || null,
+                sinStock: it.tipo !== 'inventario',
+                nombre: it.descripcion || pedido.titulo,
+                sku: it.sku || pedido.codigo,
+                cantidad: Number(it.cantidad) || 1,
+                precioUnit: Number(it.precioUnit) || 0,
+                costoUnit: Number(it.costoUnit) || 0,
+                unidadMedida: it.unidad || 'Unidad'
+            }))
+            : [{
+                prodId: null,
+                sinStock: true,
+                nombre: resumenItemsTxt
+                    ? `${etiquetaPago} • ${pedido.titulo} (${resumenItemsTxt})`
+                    : `${etiquetaPago} • ${pedido.titulo}`,
+                sku: pedido.codigo,
+                cantidad: 1,
+                precioUnit: montoClean,
+                costoUnit: costoProporcional,
+                unidadMedida: 'Unidad'
+            }];
+
         const ticketVenta = {
             id: ventaId,
             numeroTicket: `${pedido.codigo}-${esSena ? 'S' : 'P'}${((pedido.pagos || []).length + 1)}`,
@@ -285,16 +315,7 @@
             clienteId: pedido.clienteId || null,
             clienteNombre: pedido.clienteNombre || 'Consumidor Final',
             clienteTelefono: pedido.clienteWhatsapp || '',
-            items: [{
-                prodId: null,
-                sinStock: true,
-                nombre: `${etiquetaPago} • ${pedido.titulo}`,
-                sku: pedido.codigo,
-                cantidad: 1,
-                precioUnit: montoClean,
-                costoUnit: costoProporcional,
-                unidadMedida: 'Unidad'
-            }],
+            items: itemsParaTicket,
             subtotal: montoClean,
             descuentoPct: 0,
             descuentoMonto: 0,
@@ -309,7 +330,9 @@
             origen: 'pc',
             tipoOperacion: 'pedido_especial',
             pedidoEspecialId: pedido.id,
-            nota: `Pedido Especial ${pedido.codigo}`
+            nota: resumenItemsTxt
+                ? `Pedido Especial ${pedido.codigo} • ${resumenItemsTxt}`
+                : `Pedido Especial ${pedido.codigo}`
         };
 
         ventas.unshift(ticketVenta);
@@ -1040,6 +1063,26 @@
             ped.updatedAtMs = Date.now();
             if (!Array.isArray(ped.historial)) ped.historial = [];
             ped.historial.push({ fecha: ahoraIso, accion: `Pedido editado por ${obtenerOperadorPe()}` });
+
+            // Reflejar ítems editados en los tickets de seña/pago ya emitidos en Finanzas
+            if (Array.isArray(ped.pagos) && ped.pagos.length > 0) {
+                const ventasFin = leerJsonPe('cat_alogo_pos_ventas_v1', []);
+                const resumenAct = (ped.items || [])
+                    .map(it => `${it.cantidad} ${it.unidad || 'u.'} ${it.descripcion}`)
+                    .join(' + ');
+                let cambioVtas = false;
+                ped.pagos.forEach(pg => {
+                    const vMatch = ventasFin.find(v => String(v.id) === String(pg.ventaId));
+                    if (!vMatch) return;
+                    vMatch.nota = resumenAct ? `Pedido Especial ${ped.codigo} • ${resumenAct}` : `Pedido Especial ${ped.codigo}`;
+                    if (Array.isArray(vMatch.items) && vMatch.items.length === 1 && vMatch.items[0].sinStock) {
+                        const pref = pg.tipo === 'cta_cte' ? `Fiado ${ped.codigo}` : (pg.tipo === 'sena' ? `Seña ${ped.codigo}` : `Cobro ${ped.codigo}`);
+                        vMatch.items[0].nombre = resumenAct ? `${pref} • ${ped.titulo} (${resumenAct})` : `${pref} • ${ped.titulo}`;
+                    }
+                    cambioVtas = true;
+                });
+                if (cambioVtas) localStorage.setItem('cat_alogo_pos_ventas_v1', JSON.stringify(ventasFin));
+            }
 
             guardarPedidosEspeciales(pedidos);
             cerrarModalPe('modal-pe-editor');
