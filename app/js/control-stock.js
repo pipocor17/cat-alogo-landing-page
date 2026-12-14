@@ -339,12 +339,70 @@ function inicializarControlStock() {
     renderizarTodoControlStock();
 }
 
+function refrescarModalesAbiertosStock() {
+    // 1. Refrescar "Agenda de Proveedores y Asignación de Productos" en vivo si está abierta
+    const modalAgenda = document.getElementById('modal-agenda-proveedores');
+    if (modalAgenda && modalAgenda.classList.contains('active')) {
+        const editId = window.stockState.provEditandoId;
+        if (editId) {
+            const prov = obtenerProveedoresStock().find(p => String(p.id) === String(editId));
+            if (prov) {
+                const productos = obtenerProductosStock();
+                window.stockState.provSeleccionProductos = new Set(
+                    productos
+                        .filter(p => String(p.proveedor || '').trim().toLowerCase() === String(prov.nombre || '').trim().toLowerCase())
+                        .map(p => String(p.id))
+                );
+
+                // Solo actualizar inputs si el usuario no está escribiendo en el formulario
+                const form = document.getElementById('form-proveedor-agenda');
+                const activeEl = document.activeElement;
+                const escribiendoEnForm = form && form.contains(activeEl) &&
+                    ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl?.tagName) &&
+                    !activeEl?.classList?.contains('chk-prov-assign') &&
+                    activeEl?.id !== 'prov-prod-search';
+
+                if (!escribiendoEnForm) {
+                    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+                    const heading = document.getElementById('prov-editor-heading');
+                    if (heading) heading.textContent = `Editando: ${prov.nombre}`;
+                    setVal('prov-nombre', prov.nombre || '');
+                    setVal('prov-rubro', prov.rubro || '');
+                    setVal('prov-whatsapp', prov.whatsapp || '');
+                    setVal('prov-entrega', prov.entrega || 'Programado');
+                    setVal('prov-alias', prov.alias || '');
+                    setVal('prov-notas', prov.notas || '');
+                }
+            } else {
+                const restantes = obtenerProveedoresStock();
+                if (restantes.length > 0) {
+                    seleccionarProveedorEnAgenda(restantes[0].id);
+                    return;
+                }
+                prepararNuevoProveedorEnAgenda();
+                return;
+            }
+        }
+        renderizarListaLateralProveedores();
+        renderizarChecklistAsignacionProductos();
+    }
+
+    // 2. Refrescar "Nueva Orden de Pedido a Proveedor" en vivo si está abierta
+    const modalPed = document.getElementById('modal-pedido-proveedor');
+    if (modalPed && modalPed.classList.contains('active')) {
+        renderizarBarraAutoPedidoModal();
+        renderizarListaItemsPedido();
+        actualizarResumenYMensajePedido();
+    }
+}
+
 function renderizarTodoControlStock() {
     renderizarKpisYAutoOrdenStock();
     renderizarDirectorioProveedoresStock();
     renderizarFiltrosControlStock();
     renderizarTablaControlStock();
     actualizarBadgeTransitoStock();
+    refrescarModalesAbiertosStock();
 }
 
 function actualizarBadgeTransitoStock() {
