@@ -373,7 +373,12 @@
             ...prodSinPdf,
             precio: Number(prodSinPdf.precioNormal) || 0,
             precio_costo: Number(prodSinPdf.precioCosto) || 0,
-            umbralCritico: Number(prodSinPdf.stockMinimo) || 5,
+            umbralCritico: (prodSinPdf.umbralCritico !== null && prodSinPdf.umbralCritico !== undefined && prodSinPdf.umbralCritico !== '')
+                ? Number(prodSinPdf.umbralCritico)
+                : ((prodSinPdf.stockMinimo !== null && prodSinPdf.stockMinimo !== undefined && prodSinPdf.stockMinimo !== '') ? Number(prodSinPdf.stockMinimo) : null),
+            stockMinimo: (prodSinPdf.umbralCritico !== null && prodSinPdf.umbralCritico !== undefined && prodSinPdf.umbralCritico !== '')
+                ? Number(prodSinPdf.umbralCritico)
+                : ((prodSinPdf.stockMinimo !== null && prodSinPdf.stockMinimo !== undefined && prodSinPdf.stockMinimo !== '') ? Number(prodSinPdf.stockMinimo) : null),
             descripcionCorta: prodSinPdf.descripcion || '',
             familia: familiaFinal,
             familiaMedicion: familiaFinal,
@@ -461,7 +466,12 @@
             precioOferta: precioOf,
             precioCosto: precioCost,
             stock: stockFinal,
-            stockMinimo: Number(remotoSinPdf.stockMinimo ?? remotoSinPdf.umbralCritico ?? base.stockMinimo ?? 5) || 5,
+            umbralCritico: (remotoSinPdf.umbralCritico !== undefined && remotoSinPdf.umbralCritico !== '')
+                ? (remotoSinPdf.umbralCritico === null ? null : Number(remotoSinPdf.umbralCritico))
+                : (remotoSinPdf.stockMinimo !== undefined && remotoSinPdf.stockMinimo !== '' ? Number(remotoSinPdf.stockMinimo) : (localPrev?.umbralCritico ?? null)),
+            stockMinimo: (remotoSinPdf.umbralCritico !== undefined && remotoSinPdf.umbralCritico !== '' && remotoSinPdf.umbralCritico !== null)
+                ? Number(remotoSinPdf.umbralCritico)
+                : (Number(remotoSinPdf.stockMinimo ?? base.stockMinimo ?? 5) || 5),
             unidadMedida: String(remotoSinPdf.unidadMedida || remotoSinPdf.unidadVenta || base.unidadMedida || 'Unidad').trim(),
             variantes: variantesDetalle.map(v => v.nombre),
             variantesDetalle,
@@ -622,8 +632,7 @@
         const idsDesdeInv = Array.isArray(prods)
             ? prods.filter(p => p && normalizarNombreProvClave(p.proveedor) === claveNom).map(p => String(p.id))
             : [];
-        const idsPrev = Array.isArray(prov.productosIds) ? prov.productosIds.map(String) : [];
-        const productosIds = Array.from(new Set([...idsPrev, ...idsDesdeInv]));
+        const productosIds = Array.from(new Set(idsDesdeInv));
 
         return sanitizarParaFirestore({
             ...prov,
@@ -655,13 +664,24 @@
             ? String(remoto.rubros || remoto.rubro || localPrev?.rubro || 'General').trim()
             : String(remoto.rubro || remoto.rubros || localPrev?.rubro || 'General').trim();
 
-        if (esDesdeApp && Array.isArray(remoto.productosIds) && remoto.productosIds.length > 0) {
+        const claveNomAct = normalizarNombreProvClave(nombre);
+        const claveNomPrev = normalizarNombreProvClave(localPrev?.nombre || nombre);
+
+        if (esDesdeApp && Array.isArray(remoto.productosIds)) {
             const setIds = new Set(remoto.productosIds.map(String));
             const prods = leerJson('cat_alogo_productos_v1', []);
             let cambioInv = false;
             prods.forEach(p => {
-                if (p && setIds.has(String(p.id)) && normalizarNombreProvClave(p.proveedor) !== normalizarNombreProvClave(nombre)) {
+                if (!p) return;
+                const pid = String(p.id);
+                const claveProdProv = normalizarNombreProvClave(p.proveedor);
+                const eraDeEste = claveProdProv === claveNomAct || claveProdProv === claveNomPrev;
+
+                if (setIds.has(pid) && claveProdProv !== claveNomAct) {
                     p.proveedor = nombre;
+                    cambioInv = true;
+                } else if (!setIds.has(pid) && eraDeEste) {
+                    p.proveedor = 'Sin proveedor';
                     cambioInv = true;
                 }
             });
@@ -670,10 +690,9 @@
             }
         }
 
-        const mergedIds = Array.from(new Set([
-            ...(Array.isArray(localPrev?.productosIds) ? localPrev.productosIds.map(String) : []),
-            ...(Array.isArray(remoto.productosIds) ? remoto.productosIds.map(String) : [])
-        ]));
+        const mergedIds = Array.isArray(remoto.productosIds)
+            ? Array.from(new Set(remoto.productosIds.map(String)))
+            : (Array.isArray(localPrev?.productosIds) ? Array.from(new Set(localPrev.productosIds.map(String))) : []);
 
         return {
             ...(localPrev || {}),
@@ -1470,14 +1489,27 @@
 
             const prevMap = state.snapshotsPrevios.get(key) || new Map();
             const nextMap = indexarArrayPorId(nuevoArr, meta.idField);
+            const provsConCambioInv = new Set();
 
             nextMap.forEach((item, id) => {
                 const prev = prevMap.get(id);
                 if (!prev) {
+                    if (key === 'cat_alogo_productos_v1' && item.proveedor) {
+                        provsConCambioInv.add(normalizarNombreProvClave(item.proveedor));
+                    }
                     encolarOperacion({ tipo: 'upsert', subcol: meta.subcol, docId: id, data: item });
                     return;
                 }
                 if (JSON.stringify(prev) === JSON.stringify(item)) return;
+
+                if (key === 'cat_alogo_productos_v1') {
+                    const pPrev = normalizarNombreProvClave(prev.proveedor);
+                    const pNext = normalizarNombreProvClave(item.proveedor);
+                    if (pPrev !== pNext) {
+                        if (pPrev) provsConCambioInv.add(pPrev);
+                        if (pNext) provsConCambioInv.add(pNext);
+                    }
+                }
 
                 // Si en Inventario solo cambió la visibilidad de Catálogo PDF, NO sincronizar con la nube
                 if (key === 'cat_alogo_productos_v1' && detectarCambioSoloPdfLocal(prev, item)) return;
@@ -1496,11 +1528,23 @@
                 }
             });
 
-            prevMap.forEach((_, id) => {
+            prevMap.forEach((prevItem, id) => {
                 if (!nextMap.has(id)) {
+                    if (key === 'cat_alogo_productos_v1' && prevItem?.proveedor) {
+                        provsConCambioInv.add(normalizarNombreProvClave(prevItem.proveedor));
+                    }
                     encolarOperacion({ tipo: 'delete', subcol: meta.subcol, docId: id });
                 }
             });
+
+            if (key === 'cat_alogo_productos_v1' && provsConCambioInv.size > 0) {
+                const listaProvs = leerJson('cat_alogo_proveedores_v1', []);
+                listaProvs.forEach((pr) => {
+                    if (pr?.id && provsConCambioInv.has(normalizarNombreProvClave(pr.nombre))) {
+                        encolarOperacion({ tipo: 'upsert', subcol: 'proveedores', docId: String(pr.id), data: pr });
+                    }
+                });
+            }
 
             state.snapshotsPrevios.set(key, nextMap);
             if (state.uid) programarProcesarCola(150);

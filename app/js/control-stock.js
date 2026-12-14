@@ -811,6 +811,14 @@ function guardarProveedorDesdeAgenda(e) {
         }
     });
 
+    // Mantener productosIds exacto en cada proveedor para disparar sincronización inmediata con la App
+    proveedores.forEach(pr => {
+        const nomLow = String(pr.nombre || '').trim().toLowerCase();
+        pr.productosIds = productos
+            .filter(p => String(p.proveedor || '').trim().toLowerCase() === nomLow)
+            .map(p => String(p.id));
+    });
+
     guardarProveedoresStock(proveedores);
     guardarProductosStock();
     renderizarTodoControlStock();
@@ -1252,7 +1260,23 @@ function actualizarResumenYMensajePedido() {
 
     if (elWa) elWa.textContent = (provObj && provObj.whatsapp) ? provObj.whatsapp : 'Sin número cargado';
     if (elCount) elCount.textContent = `${items.length} ${items.length === 1 ? 'ítem' : 'ítems'}`;
-    if (elTotal) elTotal.textContent = `${formatearMonedaArs(totalEstimado)} ARS`;
+    if (elTotal) {
+        if (totalEstimado <= 0 && items.length > 0) {
+            const prodsMap = new Map(obtenerProductosStock().map(p => [String(p.id), p]));
+            const estRespaldo = items.reduce((acc, it) => {
+                const pr = prodsMap.get(String(it.prodId));
+                const vRef = Number(pr?.precioOferta) > 0 && Number(pr?.precioOferta) < Number(pr?.precioNormal)
+                    ? Number(pr.precioOferta)
+                    : (Number(pr?.precioNormal) || 0);
+                return acc + (it.cantidadPedida * vRef * 0.6);
+            }, 0);
+            elTotal.textContent = estRespaldo > 0
+                ? `$0 (Sin costos • Est. ~${formatearMonedaArs(Math.round(estRespaldo))})`
+                : '$0 ARS';
+        } else {
+            elTotal.textContent = `${formatearMonedaArs(totalEstimado)} ARS`;
+        }
+    }
 
     const textarea = document.getElementById('ped-mensaje-preview');
     const notaExtra = document.getElementById('ped-nota-extra')?.value || '';
