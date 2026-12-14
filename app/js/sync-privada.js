@@ -1775,7 +1775,7 @@
             const local = arr[idx];
             const tsLocal = Number(local.updatedAtMs || Date.parse(local.actualizadoEn) || 0);
             const tsRemoto = Number(remoto.updatedAtMs || 0);
-            if (ignorarEcoPropio && tsRemoto > 0 && tsLocal > tsRemoto && remoto.updatedBy === 'web_pc') return;
+            if (tsRemoto > 0 && tsLocal > tsRemoto && (storageKey === 'cat_alogo_proveedores_v1' || (ignorarEcoPropio && remoto.updatedBy === 'web_pc'))) return;
 
             if (storageKey === 'cat_alogo_productos_v1') {
                 const imgsRemotas = (Array.isArray(normalizado.imagenes) && normalizado.imagenes.length > 0)
@@ -2079,27 +2079,35 @@
                 });
 
                 if (filtrar.length === 0) continue;
-                const batch = state.db.batch();
-                filtrar.forEach((it) => {
-                    const ref = userDoc.collection(cfg.subcol).doc(String(it.id));
-                    batch.set(ref, cfg.build(it), { merge: true });
-                    subidos++;
-                    if (cfg.subcol === 'cuentas_pagar') {
-                        construirPayloadsAdelantosCxpCompat(it).forEach((ad) => {
-                            const adRef = userDoc.collection('cuentas_pagar').doc(ad.docId);
-                            batch.set(adRef, ad.data, { merge: true });
-                            subidos++;
-                        });
+                const chunkSize = cfg.subcol === 'inventario' ? 80 : 200;
+                for (let cIdx = 0; cIdx < filtrar.length; cIdx += chunkSize) {
+                    const chunk = filtrar.slice(cIdx, cIdx + chunkSize);
+                    const batch = state.db.batch();
+                    for (const it of chunk) {
+                        const ref = userDoc.collection(cfg.subcol).doc(String(it.id));
+                        let itemEnviar = it;
+                        if (cfg.subcol === 'inventario') {
+                            itemEnviar = await subirImagenesBase64SiAplica('inventario', String(it.id), it);
+                        }
+                        batch.set(ref, cfg.build(itemEnviar), { merge: true });
+                        subidos++;
+                        if (cfg.subcol === 'cuentas_pagar') {
+                            construirPayloadsAdelantosCxpCompat(it).forEach((ad) => {
+                                const adRef = userDoc.collection('cuentas_pagar').doc(ad.docId);
+                                batch.set(adRef, ad.data, { merge: true });
+                                subidos++;
+                            });
+                        }
+                        if (cfg.subcol === 'clientes') {
+                            construirPayloadsCobrosClienteCompat(it).forEach((cob) => {
+                                const cobRef = userDoc.collection('finanzas_gastos').doc(cob.docId);
+                                batch.set(cobRef, cob.data, { merge: true });
+                                subidos++;
+                            });
+                        }
                     }
-                    if (cfg.subcol === 'clientes') {
-                        construirPayloadsCobrosClienteCompat(it).forEach((cob) => {
-                            const cobRef = userDoc.collection('finanzas_gastos').doc(cob.docId);
-                            batch.set(cobRef, cob.data, { merge: true });
-                            subidos++;
-                        });
-                    }
-                });
-                await batch.commit();
+                    await batch.commit();
+                }
             }
 
             await publicarPunteroEstadoCajaMaestra();

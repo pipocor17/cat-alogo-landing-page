@@ -3257,6 +3257,7 @@ function inicializarEventosControlStock() {
         }
 
         prod.actualizadoEn = new Date().toISOString();
+        prod.stockFijadoAtMs = Date.now();
         guardarProductosStock();
         cerrarModalAjusteStock();
         renderizarTodoControlStock();
