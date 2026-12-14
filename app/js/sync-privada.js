@@ -2050,6 +2050,7 @@
             let recibidos = 0;
 
             const keysPush = [
+                { key: 'cat_alogo_productos_v1', subcol: 'inventario', build: construirPayloadProductoCompat, siempre: false },
                 { key: 'cat_alogo_clientes_v1', subcol: 'clientes', build: construirPayloadClienteCompat, siempre: true },
                 { key: 'cat_alogo_proveedores_v1', subcol: 'proveedores', build: construirPayloadProveedorCompat, siempre: true, omitirDemo: true },
                 { key: 'cat_alogo_pedidos_v1', subcol: 'pedidos_proveedores', build: construirPayloadPedidoCompat, siempre: true },
@@ -2065,7 +2066,7 @@
                     if (!it?.id) return false;
                     if (cfg.omitirDemo && esProveedorDemoSinUso(it)) return false;
                     if (cfg.siempre) return idx < 30 || it.estado === 'abierto' || it.abierto === true || it.estado === 'en_espera';
-                    const ts = new Date(it.fecha || it.fechaApertura || it.fechaCreacion || 0).getTime() || 0;
+                    const ts = new Date(it.actualizadoEn || it.fecha || it.fechaApertura || it.fechaCreacion || 0).getTime() || 0;
                     return ts >= hace7Dias || idx < 15;
                 });
 
