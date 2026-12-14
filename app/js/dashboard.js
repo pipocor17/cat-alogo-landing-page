@@ -91,6 +91,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 inicializarDisenoPdf();
             } else if (nombreVista === 'control-stock' && typeof inicializarControlStock === 'function') {
                 inicializarControlStock();
+            } else if (nombreVista === 'pedidos-especiales' && typeof inicializarPedidosEspeciales === 'function') {
+                inicializarPedidosEspeciales();
             } else if (nombreVista === 'clientes' && typeof inicializarClientes === 'function') {
                 inicializarClientes();
             } else if (nombreVista === 'pos' && typeof inicializarPos === 'function') {

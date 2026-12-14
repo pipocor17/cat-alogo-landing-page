@@ -1141,6 +1141,37 @@ function agregarProductoAlTicketPos(prodId, cantidad = 1, varIdx = null) {
     renderizarTicketActivoPos(true);
 }
 
+window.agregarServicioRapidoAlTicketPos = function ({ nombre, cantidad = 1, precioUnit = 0, costoUnit = 0, unidad = 'u.' }) {
+    if (!obtenerTurnoActivoPos()) {
+        abrirModalAperturaTurnoPos();
+        return;
+    }
+    const cant = Math.round(Math.max(0.001, Number(cantidad) || 1) * 1000) / 1000;
+    const precio = Math.max(0, Number(precioUnit) || 0);
+    const costo = Math.max(0, Number(costoUnit) || 0);
+    const fallbackImg = window.CAT_PLACEHOLDER_PRODUCTO_SVG || '../img/producto.png';
+
+    window.posState.carrito.push({
+        key: `srv::${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        prodId: null,
+        sinStock: true,
+        varIdx: null,
+        varNombre: '',
+        varSku: '',
+        nombre: `⚡ ${String(nombre || 'Servicio').trim()}`,
+        sku: 'SERVICIO',
+        imagen: fallbackImg,
+        precioUnit: precio,
+        costoUnit: costo,
+        tieneOferta: false,
+        cantidad: cant,
+        unidadMedida: unidad || 'u.',
+        familiaMedicion: 'unidad',
+        stockDisp: 999999
+    });
+    renderizarTicketActivoPos(true);
+};
+
 function calcularTotalesTicketPos() {
     const st = window.posState;
     const subtotal = Math.round(
@@ -1523,6 +1554,7 @@ function confirmarVentaPos() {
 
     st.carrito.forEach(it => {
         costoTotalVenta += (Number(it.costoUnit) || 0) * it.cantidad;
+        if (it.sinStock || !it.prodId) return;
         const prod = productos.find(p => String(p.id) === String(it.prodId));
         if (!prod) return;
 
@@ -2668,6 +2700,7 @@ async function anularVentaYDevolverStockPos(ventaId) {
 
     const productos = obtenerProductosPos();
     (venta.items || []).forEach(it => {
+        if (it.sinStock || !it.prodId) return;
         const prod = productos.find(p => String(p.id) === String(it.prodId));
         if (!prod) return;
 
@@ -3280,6 +3313,17 @@ function inicializarEventosPos() {
     document.getElementById('btn-pos-vaciar-ticket')?.addEventListener('click', cancelarOrden);
     document.getElementById('btn-pos-cmd-cancelar')?.addEventListener('click', cancelarOrden);
 
+    document.getElementById('btn-pos-cmd-servicio')?.addEventListener('click', () => {
+        if (!obtenerTurnoActivoPos()) {
+            abrirModalAperturaTurnoPos();
+            return;
+        }
+        if (typeof window.CatAlogoPedidosEspeciales?.abrirSelectorServicioRapidoPos === 'function') {
+            window.CatAlogoPedidosEspeciales.abrirSelectorServicioRapidoPos();
+        } else {
+            alert('Configurá tus tarifas en Pedidos Especiales → Tarifas y Plantillas.');
+        }
+    });
     document.getElementById('btn-pos-cmd-desc')?.addEventListener('click', aplicarDescuentoRapidoPos);
     document.getElementById('btn-pos-cmd-pausar')?.addEventListener('click', pausarTicketActualPos);
     document.getElementById('btn-pos-tickets-espera')?.addEventListener('click', abrirModalTicketsEnEsperaPos);

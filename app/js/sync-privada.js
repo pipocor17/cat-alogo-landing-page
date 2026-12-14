@@ -26,12 +26,14 @@
         cat_alogo_pedidos_v1:         { subcol: 'pedidos_proveedores', idField: 'id', atomicField: null },
         cat_alogo_pos_turnos_v1:      { subcol: 'turnos_caja',         idField: 'id', atomicField: null },
         cat_alogo_pos_ventas_v1:      { subcol: 'finanzas_ventas',     idField: 'id', atomicField: null },
-        cat_alogo_fin_movimientos_v1: { subcol: 'finanzas_gastos',     idField: 'id', atomicField: null },
-        cat_alogo_cuentas_pagar_v1:   { subcol: 'cuentas_pagar',       idField: 'id', atomicField: null }
+        cat_alogo_fin_movimientos_v1:    { subcol: 'finanzas_gastos',     idField: 'id', atomicField: null },
+        cat_alogo_cuentas_pagar_v1:      { subcol: 'cuentas_pagar',       idField: 'id', atomicField: null },
+        cat_alogo_pedidos_especiales_v1: { subcol: 'pedidos_especiales',  idField: 'id', atomicField: null }
     };
 
     const DOCUMENTOS_CONFIG = {
         cat_alogo_categorias_v1:          { docId: 'categorias', isArray: true },
+        cat_alogo_especiales_cfg_v1:      { docId: 'pedidos_especiales' },
         cat_alogo_sistema_cfg_v1:         { docId: 'sistema' },
         cat_alogo_sistema_pro_v1:         { docId: 'sistema_pro' },
         cat_alogo_medios_pago_v1:         { docId: 'medios_pago' },
@@ -1956,6 +1958,13 @@
                 if (document.getElementById('pdf-studio-root') && typeof window.renderizarSelectorPlantillasPdf === 'function') {
                     window.renderizarSelectorPlantillasPdf();
                 }
+            } else if (storageKey === 'cat_alogo_pedidos_especiales_v1' || storageKey === 'cat_alogo_especiales_cfg_v1') {
+                if (document.getElementById('pe-module-root') && typeof window.renderizarTodoPedidosEspeciales === 'function') {
+                    window.renderizarTodoPedidosEspeciales();
+                }
+                if (typeof window.actualizarBadgePedidosEspeciales === 'function') {
+                    window.actualizarBadgePedidosEspeciales();
+                }
             } else if (storageKey === 'cat_alogo_gdrive_state_v1') {
                 window.dispatchEvent(new CustomEvent('cat-alogo:gdrive-actualizado', { detail: dataObj }));
             }
@@ -2062,7 +2071,7 @@
                 { key: 'cat_alogo_clientes_v1', subcol: 'clientes', build: construirPayloadClienteCompat, siempre: true },
                 { key: 'cat_alogo_proveedores_v1', subcol: 'proveedores', build: construirPayloadProveedorCompat, siempre: true, omitirDemo: true },
                 { key: 'cat_alogo_pedidos_v1', subcol: 'pedidos_proveedores', build: construirPayloadPedidoCompat, siempre: true },
-                { key: 'cat_alogo_pos_turnos_v1', subcol: 'turnos_caja', build: construirPayloadTurnoCompat, siempre: true },
+                { key: 'cat_alogo_pedidos_especiales_v1', subcol: 'pedidos_especiales', build: (pe) => sanitizarParaFirestore({ ...pe, _deleted: false, updatedAtMs: Date.now(), updatedBy: 'web_pc', deviceId: getPcDeviceId() }), siempre: true },
                 { key: 'cat_alogo_pos_ventas_v1', subcol: 'finanzas_ventas', build: construirPayloadVentaCompat, siempre: false },
                 { key: 'cat_alogo_fin_movimientos_v1', subcol: 'finanzas_gastos', build: construirPayloadMovFinCompat, siempre: false },
                 { key: 'cat_alogo_cuentas_pagar_v1', subcol: 'cuentas_pagar', build: construirPayloadCxpCompat, siempre: false }
@@ -2118,6 +2127,7 @@
                 'cat_alogo_proveedores_v1',
                 'cat_alogo_cuentas_pagar_v1',
                 'cat_alogo_pedidos_v1',
+                'cat_alogo_pedidos_especiales_v1',
                 'cat_alogo_pos_turnos_v1',
                 'cat_alogo_pos_ventas_v1',
                 'cat_alogo_fin_movimientos_v1'

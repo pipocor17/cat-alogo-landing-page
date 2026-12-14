@@ -1,0 +1,464 @@
+<!-- ==========================================
+     MÓDULO: PEDIDOS ESPECIALES, ENCARGOS Y SERVICIOS
+     ========================================== -->
+<div class="pe-wrap" id="pe-module-root">
+
+    <!-- CABECERA OPERATIVA -->
+    <header class="pe-header">
+        <div class="pe-header-left">
+            <div class="pe-status-line">
+                <span class="pe-sync-pill"><span class="pe-dot-emerald">●</span> Módulo Independiente del Stock • Sync Activo</span>
+                <button type="button" class="pe-perfil-pill" id="btn-pe-perfil-pill" title="Cambiar perfil de rubro y tarifas">
+                    📚 Perfil: Librería / Imprenta
+                </button>
+            </div>
+            <h2>Pedidos Especiales, Encargos y Servicios</h2>
+            <p>Gestioná trabajos a medida, cuadernillos temporales, presupuestos, señas parciales y fechas de entrega sin contaminar tu inventario.</p>
+        </div>
+
+        <div class="pe-header-actions">
+            <button type="button" class="pe-btn pe-btn-light" id="btn-pe-abrir-config">
+                📌 Tarifas y Plantillas
+            </button>
+            <button type="button" class="pe-btn pe-btn-primary" id="btn-pe-nuevo-pedido">
+                ➕ Nuevo Pedido Especial
+            </button>
+        </div>
+    </header>
+
+    <!-- 4 TARJETAS KPI DE ATENCIÓN INMEDIATA (CLICKEABLES COMO FILTRO) -->
+    <section class="pe-kpi-grid">
+        <button type="button" class="pe-kpi-card" data-pe-quick="hoy">
+            <div class="pe-kpi-top">
+                <span class="pe-kpi-lbl">ENTREGAS PARA HOY</span>
+                <span class="pe-kpi-ico ico-blue">📅</span>
+            </div>
+            <strong class="pe-kpi-val" id="pe-kpi-hoy">0</strong>
+            <small>Comprometidos para hoy</small>
+        </button>
+
+        <button type="button" class="pe-kpi-card kpi-danger" id="pe-card-atrasados" data-pe-quick="atrasados">
+            <div class="pe-kpi-top">
+                <span class="pe-kpi-lbl">ATRASADOS</span>
+                <span class="pe-kpi-ico ico-red">⚠️</span>
+            </div>
+            <strong class="pe-kpi-val text-danger" id="pe-kpi-atrasados">0</strong>
+            <small>Fecha de entrega vencida</small>
+        </button>
+
+        <button type="button" class="pe-kpi-card" data-pe-quick="listos">
+            <div class="pe-kpi-top">
+                <span class="pe-kpi-lbl">LISTOS SIN RETIRAR</span>
+                <span class="pe-kpi-ico ico-emerald">✅</span>
+            </div>
+            <strong class="pe-kpi-val text-emerald" id="pe-kpi-listos">0</strong>
+            <small>Terminados esperando cliente</small>
+        </button>
+
+        <button type="button" class="pe-kpi-card" data-pe-quick="con_saldo">
+            <div class="pe-kpi-top">
+                <span class="pe-kpi-lbl">SALDO POR COBRAR</span>
+                <span class="pe-kpi-ico ico-amber">💰</span>
+            </div>
+            <strong class="pe-kpi-val" id="pe-kpi-saldo">$0</strong>
+            <small id="pe-kpi-activos-sub">0 pedidos activos</small>
+        </button>
+    </section>
+
+    <!-- BARRA DE PESTAÑAS, BÚSQUEDA Y FILTROS -->
+    <section class="pe-card pe-toolbar">
+        <div class="pe-tabs-row" id="pe-main-tabs">
+            <button type="button" class="pe-tab active" data-petab="activos">
+                ⚙️ Activos <span class="pe-tab-cnt" id="pe-cnt-activos">0</span>
+            </button>
+            <button type="button" class="pe-tab" data-petab="agenda">
+                📅 Agenda de Entregas
+            </button>
+            <button type="button" class="pe-tab" data-petab="presupuestos">
+                📝 Presupuestos <span class="pe-tab-cnt" id="pe-cnt-presupuestos">0</span>
+            </button>
+            <button type="button" class="pe-tab" data-petab="historial">
+                📦 Entregados / Cancelados <span class="pe-tab-cnt" id="pe-cnt-historial">0</span>
+            </button>
+        </div>
+
+        <div class="pe-filters-row">
+            <div class="pe-search-box">
+                <span>🔍</span>
+                <input type="text" id="pe-search-input" placeholder="Buscar por código (PE-...), cliente, trabajo, colegio o archivo...">
+            </div>
+
+            <select id="pe-filter-op" class="pe-select" title="Filtrar por estado del trabajo">
+                <option value="todos">Estado trabajo: Todos</option>
+                <option value="pendiente">📥 Pendiente</option>
+                <option value="en_proceso">⚙️ En Proceso</option>
+                <option value="listo">✅ Listo para Retirar</option>
+                <option value="presupuesto">📝 Presupuesto</option>
+                <option value="entregado">🤝 Entregado</option>
+                <option value="cancelado">🚫 Cancelado</option>
+            </select>
+
+            <select id="pe-filter-fin" class="pe-select" title="Filtrar por estado de pago">
+                <option value="todos">Estado dinero: Todos</option>
+                <option value="sin_pago">🔴 Sin pago</option>
+                <option value="parcial">🟡 Seña / Parcial</option>
+                <option value="pagado">🟢 Pagado 100%</option>
+                <option value="cta_cte">📒 En Cta. Cte.</option>
+            </select>
+
+            <button type="button" class="pe-btn pe-btn-light pe-btn-xs" id="btn-pe-limpiar-filtros" style="display:none;">
+                ✕ Limpiar
+            </button>
+        </div>
+    </section>
+
+    <!-- LISTADO / TABLERO PRINCIPAL -->
+    <section id="pe-main-list" class="pe-list-container">
+        <!-- Renderizado dinámico -->
+    </section>
+
+</div>
+
+<!-- MODAL 1: CREAR / EDITAR PEDIDO ESPECIAL -->
+<div class="pe-modal-overlay" id="modal-pe-editor" aria-hidden="true">
+    <div class="pe-modal-box pe-modal-xl" role="dialog" aria-labelledby="pe-editor-title">
+        <header class="pe-modal-header">
+            <div>
+                <h3 id="pe-editor-title">➕ Nuevo Pedido Especial</h3>
+                <p>Armá el encargo combinando tarifas rápidas, plantillas temporales, líneas libres o productos del inventario.</p>
+            </div>
+            <button type="button" class="pe-modal-close" id="btn-cerrar-pe-editor">✕</button>
+        </header>
+
+        <form id="form-pe-editor" class="pe-modal-body" novalidate>
+            <!-- FILA 1: CLIENTE Y ORIGEN -->
+            <div class="pe-form-grid-3">
+                <div class="pe-field">
+                    <div class="pe-field-head">
+                        <label for="pe-ed-cliente-nombre">Cliente *</label>
+                        <select id="pe-ed-cliente-select" class="pe-select-mini" title="Elegir un cliente de tu agenda">
+                            <option value="">👤 Elegir de Clientes...</option>
+                        </select>
+                    </div>
+                    <input type="text" id="pe-ed-cliente-nombre" class="pe-input" placeholder="Ej: María López (o Consumidor Final)" required>
+                </div>
+
+                <div class="pe-field">
+                    <label for="pe-ed-cliente-wa">WhatsApp del Cliente</label>
+                    <input type="text" id="pe-ed-cliente-wa" class="pe-input" placeholder="Ej: 3515551234">
+                </div>
+
+                <div class="pe-field">
+                    <label for="pe-ed-origen">Canal de Recepción</label>
+                    <select id="pe-ed-origen" class="pe-input">
+                        <option value="whatsapp">💬 WhatsApp</option>
+                        <option value="mostrador">🏪 Mostrador</option>
+                        <option value="telefono">📞 Teléfono</option>
+                        <option value="web">🌐 Cat-Web</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- FILA 2: TÍTULO, FECHA ENTREGA Y ESTADO INICIAL -->
+            <div class="pe-form-grid-3">
+                <div class="pe-field">
+                    <label for="pe-ed-titulo">Título / Resumen del Trabajo *</label>
+                    <input type="text" id="pe-ed-titulo" class="pe-input" placeholder="Ej: Cuadernillo Inglés 4° + Anillado" required>
+                </div>
+
+                <div class="pe-field">
+                    <label for="pe-ed-fecha-entrega">Fecha y Hora Prometida de Entrega</label>
+                    <input type="datetime-local" id="pe-ed-fecha-entrega" class="pe-input">
+                </div>
+
+                <div class="pe-field">
+                    <label for="pe-ed-estado-ini">Estado Inicial</label>
+                    <select id="pe-ed-estado-ini" class="pe-input">
+                        <option value="pendiente">📥 Pendiente (Confirmado)</option>
+                        <option value="en_proceso">⚙️ En Proceso</option>
+                        <option value="presupuesto">📝 Presupuesto (Sin confirmar)</option>
+                        <option value="listo">✅ Listo para Retirar</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- COTIZADOR DE ÍTEMS (CON SNAPSHOT DE PRECIOS) -->
+            <div class="pe-items-builder">
+                <div class="pe-items-builder-head">
+                    <strong>🧾 Ítems y Cotización del Pedido</strong>
+                    <div class="pe-builder-btns">
+                        <button type="button" class="pe-chip-btn" id="btn-pe-add-tarifa">⚡ + Tarifa Rápida</button>
+                        <button type="button" class="pe-chip-btn" id="btn-pe-add-plantilla">📌 + Plantilla Temporal</button>
+                        <button type="button" class="pe-chip-btn" id="btn-pe-add-inventario">📦 + Producto Inventario</button>
+                        <button type="button" class="pe-chip-btn is-primary" id="btn-pe-add-libre">✍️ + Línea Libre</button>
+                    </div>
+                </div>
+
+                <!-- SELECTOR RÁPIDO DESPLEGABLE (TARIFA / PLANTILLA / INVENTARIO) -->
+                <div id="pe-quick-picker-bar" class="pe-quick-picker-bar" style="display:none;">
+                    <span id="pe-quick-picker-lbl">Elegir ítem:</span>
+                    <input type="text" id="pe-quick-picker-search" class="pe-input" placeholder="Filtrar..." style="max-width:200px;">
+                    <select id="pe-quick-picker-select" class="pe-input" style="flex:1;"></select>
+                    <input type="number" id="pe-quick-picker-qty" class="pe-input" min="0" step="any" value="1" style="width:82px;" title="Cantidad">
+                    <button type="button" class="pe-btn pe-btn-primary pe-btn-xs" id="btn-pe-quick-picker-confirm">Agregar</button>
+                    <button type="button" class="pe-btn pe-btn-light pe-btn-xs" id="btn-pe-quick-picker-close">✕</button>
+                </div>
+
+                <div class="pe-items-table-wrap">
+                    <table class="pe-items-table">
+                        <thead>
+                            <tr>
+                                <th style="width:40%;">DESCRIPCIÓN / ORIGEN</th>
+                                <th style="width:12%;">CANT.</th>
+                                <th style="width:10%;">UNID.</th>
+                                <th style="width:15%;">PRECIO U. ($)</th>
+                                <th style="width:13%;">COSTO U. ($)</th>
+                                <th style="width:10%; text-align:right;">SUBTOTAL</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody id="pe-ed-items-tbody"></tbody>
+                    </table>
+                </div>
+
+                <div class="pe-builder-totals">
+                    <span class="pe-muted-hint">📦 Los productos de inventario descuentan stock recién al marcar <strong>Entregado</strong>.</span>
+                    <div class="pe-builder-totals-right">
+                        <span>Costo est.: <strong id="pe-ed-costo-total">$0</strong></span>
+                        <span>TOTAL PEDIDO: <strong class="pe-total-big" id="pe-ed-total">$0</strong></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CARGA PROGRESIVA: ESPECIFICACIONES, ARCHIVO Y NOTA INTERNA -->
+            <details class="pe-details-box" id="pe-ed-details">
+                <summary>📎 Especificaciones técnicas, referencia de archivo y nota interna (opcional)</summary>
+                <div class="pe-details-grid">
+                    <div class="pe-field">
+                        <label for="pe-ed-especificaciones">Especificaciones del Trabajo</label>
+                        <input type="text" id="pe-ed-especificaciones" class="pe-input" placeholder="Ej: Doble faz, tapa transparente, espiral azul, 42 págs.">
+                    </div>
+                    <div class="pe-field">
+                        <label for="pe-ed-ref-archivo">Referencia de Archivo / Chat WhatsApp</label>
+                        <input type="text" id="pe-ed-ref-archivo" class="pe-input" placeholder="Ej: ingles_4to_final.pdf — WhatsApp 14/12 10:30">
+                    </div>
+                    <div class="pe-field">
+                        <label for="pe-ed-responsable">Responsable Asignado</label>
+                        <input type="text" id="pe-ed-responsable" class="pe-input" placeholder="Ej: Cajero / Producción">
+                    </div>
+                    <div class="pe-field">
+                        <label for="pe-ed-nota-interna">Observación Interna (no sale en ticket cliente)</label>
+                        <input type="text" id="pe-ed-nota-interna" class="pe-input" placeholder="Ej: Verificar página 12 antes de anillar">
+                    </div>
+                </div>
+            </details>
+
+            <!-- SEÑA INICIAL (SOLO AL CREAR) -->
+            <div class="pe-sena-box" id="pe-ed-sena-box">
+                <div class="pe-sena-head">
+                    <strong>💵 Seña / Adelanto Inicial (Opcional)</strong>
+                    <span id="pe-ed-saldo-preview">Saldo restante: $0</span>
+                </div>
+                <div class="pe-form-grid-3">
+                    <div class="pe-field">
+                        <label for="pe-ed-sena-monto">Monto entregado hoy ($)</label>
+                        <input type="number" id="pe-ed-sena-monto" class="pe-input" min="0" step="0.01" value="0">
+                    </div>
+                    <div class="pe-field">
+                        <label for="pe-ed-sena-medio">Medio de Pago</label>
+                        <select id="pe-ed-sena-medio" class="pe-input">
+                            <option value="Efectivo">💵 Efectivo</option>
+                            <option value="QR / Transferencia">📱 QR / Transferencia</option>
+                            <option value="Tarjeta Débito">💳 Tarjeta Débito</option>
+                            <option value="Tarjeta Crédito">💳 Tarjeta Crédito</option>
+                        </select>
+                    </div>
+                    <div class="pe-field" style="justify-content:flex-end;">
+                        <div style="display:flex; gap:0.35rem;">
+                            <button type="button" class="pe-btn pe-btn-light pe-btn-xs" id="btn-pe-sena-50" style="flex:1;">50% Seña</button>
+                            <button type="button" class="pe-btn pe-btn-light pe-btn-xs" id="btn-pe-sena-100" style="flex:1;">100% Pago</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <footer class="pe-modal-footer">
+                <button type="button" class="pe-btn pe-btn-light" id="btn-cancelar-pe-editor">Cancelar</button>
+                <button type="submit" class="pe-btn pe-btn-primary" id="btn-guardar-pe-editor">💾 Guardar Pedido Especial</button>
+            </footer>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL 2: FICHA DE TRABAJO INDIVIDUAL -->
+<div class="pe-modal-overlay" id="modal-pe-ficha" aria-hidden="true">
+    <div class="pe-modal-box pe-modal-lg" role="dialog" aria-labelledby="pe-ficha-title">
+        <header class="pe-modal-header">
+            <div>
+                <h3 id="pe-ficha-title">📋 Ficha de Trabajo</h3>
+                <p id="pe-ficha-sub">Detalle completo, pagos e historial de eventos.</p>
+            </div>
+            <button type="button" class="pe-modal-close" id="btn-cerrar-pe-ficha">✕</button>
+        </header>
+        <div class="pe-modal-body" id="pe-ficha-body"></div>
+    </div>
+</div>
+
+<!-- MODAL 3: REGISTRAR COBRO / ENTREGA -->
+<div class="pe-modal-overlay" id="modal-pe-cobro" aria-hidden="true">
+    <div class="pe-modal-box pe-modal-sm" role="dialog" aria-labelledby="pe-cobro-title">
+        <header class="pe-modal-header">
+            <div>
+                <h3 id="pe-cobro-title">💵 Registrar Cobro / Entrega</h3>
+                <p id="pe-cobro-sub">Pedido</p>
+            </div>
+            <button type="button" class="pe-modal-close" id="btn-cerrar-pe-cobro">✕</button>
+        </header>
+        <form id="form-pe-cobro" class="pe-modal-body">
+            <div class="pe-cobro-resumen" id="pe-cobro-resumen"></div>
+
+            <div class="pe-field">
+                <label for="pe-cobro-monto">Monto a cobrar ahora ($ ARS)</label>
+                <input type="number" id="pe-cobro-monto" class="pe-input" min="0" step="0.01" required>
+            </div>
+
+            <div class="pe-field">
+                <label for="pe-cobro-medio">Medio de Pago</label>
+                <select id="pe-cobro-medio" class="pe-input">
+                    <option value="Efectivo">💵 Efectivo</option>
+                    <option value="QR / Transferencia">📱 QR / Transferencia</option>
+                    <option value="Tarjeta Débito">💳 Tarjeta Débito</option>
+                    <option value="Tarjeta Crédito">💳 Tarjeta Crédito</option>
+                    <option value="Cuenta Corriente">📒 Cuenta Corriente (Fiado)</option>
+                </select>
+            </div>
+
+            <label class="pe-check-row">
+                <input type="checkbox" id="pe-cobro-chk-entregar">
+                <span>🤝 Marcar pedido como <strong>Entregado</strong> (descuenta stock de ítems de inventario)</span>
+            </label>
+
+            <footer class="pe-modal-footer">
+                <button type="button" class="pe-btn pe-btn-light" id="btn-cancelar-pe-cobro">Cancelar</button>
+                <button type="submit" class="pe-btn pe-btn-primary">✅ Confirmar Operación</button>
+            </footer>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL 4: TARIFAS RÁPIDAS, PLANTILLAS TEMPORALES Y PERFIL DE RUBRO -->
+<div class="pe-modal-overlay" id="modal-pe-config" aria-hidden="true">
+    <div class="pe-modal-box pe-modal-lg" role="dialog" aria-labelledby="pe-cfg-title">
+        <header class="pe-modal-header">
+            <div>
+                <h3 id="pe-cfg-title">📌 Tarifas Rápidas, Plantillas Temporales y Rubro</h3>
+                <p>Configurá tus precios unitarios (también disponibles en el POS) y tus cuadernillos o promos del mes.</p>
+            </div>
+            <button type="button" class="pe-modal-close" id="btn-cerrar-pe-config">✕</button>
+        </header>
+
+        <div class="pe-modal-body">
+            <div class="pe-tabs-row" id="pe-cfg-tabs" style="margin-bottom:0.85rem;">
+                <button type="button" class="pe-tab active" data-pecfgtab="tarifas">⚡ Tarifas Rápidas (POS + Encargos)</button>
+                <button type="button" class="pe-tab" data-pecfgtab="plantillas">📌 Plantillas Temporales</button>
+                <button type="button" class="pe-tab" data-pecfgtab="perfil">🏪 Perfil de Rubro y WhatsApp</button>
+            </div>
+
+            <!-- TAB TARIFAS -->
+            <div id="pe-cfg-pane-tarifas" class="pe-cfg-pane active">
+                <form id="form-pe-tarifa" class="pe-inline-form">
+                    <input type="text" id="pe-tar-nombre" class="pe-input" placeholder="Nombre (ej: Fotocopia B&N)" required style="flex:2;">
+                    <input type="text" id="pe-tar-unidad" class="pe-input" placeholder="Unid. (pág / u.)" value="pág." style="width:95px;">
+                    <input type="number" id="pe-tar-precio" class="pe-input" placeholder="Precio $" min="0" step="0.01" required style="width:110px;">
+                    <input type="number" id="pe-tar-costo" class="pe-input" placeholder="Costo $" min="0" step="0.01" style="width:105px;">
+                    <button type="submit" class="pe-btn pe-btn-primary pe-btn-xs">➕ Agregar</button>
+                </form>
+                <div id="pe-cfg-tarifas-list" class="pe-cfg-list"></div>
+            </div>
+
+            <!-- TAB PLANTILLAS TEMPORALES -->
+            <div id="pe-cfg-pane-plantillas" class="pe-cfg-pane" style="display:none;">
+                <form id="form-pe-plantilla" class="pe-tpl-form">
+                    <div class="pe-form-grid-3">
+                        <input type="text" id="pe-tpl-nombre" class="pe-input" placeholder="Nombre (ej: Cuadernillo Inglés 4° Esc. San Martín)" required>
+                        <input type="text" id="pe-tpl-cat" class="pe-input" placeholder="Categoría / Campaña (ej: Escolares Marzo)">
+                        <input type="date" id="pe-tpl-vigencia" class="pe-input" title="Vigencia hasta (opcional)">
+                    </div>
+                    <div class="pe-form-grid-3">
+                        <input type="number" id="pe-tpl-precio" class="pe-input" placeholder="Precio fijo ($)" min="0" step="0.01" required>
+                        <input type="number" id="pe-tpl-costo" class="pe-input" placeholder="Costo est. ($ opc.)" min="0" step="0.01">
+                        <input type="text" id="pe-tpl-demora" class="pe-input" placeholder="Demora (ej: Listo en 48 hs)">
+                    </div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                        <label class="pe-check-row" style="margin:0;">
+                            <input type="checkbox" id="pe-tpl-web">
+                            <span>🌐 Marcar para publicar en Cat-Web (Por Encargo)</span>
+                        </label>
+                        <button type="submit" class="pe-btn pe-btn-primary pe-btn-xs">➕ Guardar Plantilla</button>
+                    </div>
+                </form>
+                <div id="pe-cfg-plantillas-list" class="pe-cfg-list"></div>
+            </div>
+
+            <!-- TAB PERFIL DE RUBRO Y WHATSAPP -->
+            <div id="pe-cfg-pane-perfil" class="pe-cfg-pane" style="display:none;">
+                <div class="pe-field">
+                    <label for="pe-cfg-perfil-sel">Perfil Preconfigurado (precarga tarifas sugeridas si lo aplicás)</label>
+                    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                        <select id="pe-cfg-perfil-sel" class="pe-input" style="flex:1;">
+                            <option value="libreria">📚 Librería, Fotocopiadora e Imprenta</option>
+                            <option value="pasteleria">🎂 Pastelería y Panadería</option>
+                            <option value="indumentaria">👕 Indumentaria, Estampados y Bordados</option>
+                            <option value="servicio_tecnico">🔧 Servicio Técnico y Reparaciones</option>
+                            <option value="regaleria">🎁 Regalería y Florería</option>
+                            <option value="general">🏪 Comercio General (Personalizado)</option>
+                        </select>
+                        <button type="button" class="pe-btn pe-btn-light pe-btn-xs" id="btn-pe-aplicar-perfil">✨ Cargar Tarifas de Ejemplo</button>
+                    </div>
+                </div>
+
+                <div class="pe-field" style="margin-top:0.85rem;">
+                    <label for="pe-wa-tpl-listo">Plantilla WhatsApp: Listo para Retirar</label>
+                    <textarea id="pe-wa-tpl-listo" class="pe-input" rows="3"></textarea>
+                    <small class="pe-muted-hint">Variables: <code>{cliente}</code>, <code>{codigo}</code>, <code>{titulo}</code>, <code>{total}</code>, <code>{saldo}</code>, <code>{fecha_entrega}</code>, <code>{comercio}</code></small>
+                </div>
+
+                <div class="pe-field" style="margin-top:0.65rem;">
+                    <label for="pe-wa-tpl-presupuesto">Plantilla WhatsApp: Envío de Presupuesto</label>
+                    <textarea id="pe-wa-tpl-presupuesto" class="pe-input" rows="3"></textarea>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; margin-top:0.75rem;">
+                    <button type="button" class="pe-btn pe-btn-primary pe-btn-xs" id="btn-pe-guardar-perfil-wa">💾 Guardar Configuración</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 5: ENVIAR WHATSAPP CON PLANTILLAS -->
+<div class="pe-modal-overlay" id="modal-pe-whatsapp" aria-hidden="true">
+    <div class="pe-modal-box pe-modal-sm" role="dialog" aria-labelledby="pe-wa-title">
+        <header class="pe-modal-header">
+            <div>
+                <h3 id="pe-wa-title">💬 Avisar al Cliente por WhatsApp</h3>
+                <p id="pe-wa-sub">Elegí el motivo y editá el mensaje antes de enviar.</p>
+            </div>
+            <button type="button" class="pe-modal-close" id="btn-cerrar-pe-wa">✕</button>
+        </header>
+        <div class="pe-modal-body">
+            <div class="pe-wa-chips" id="pe-wa-tipo-chips">
+                <button type="button" class="pe-chip-btn is-primary" data-watipo="listo">✅ Listo para retirar</button>
+                <button type="button" class="pe-chip-btn" data-watipo="confirmacion">📥 Confirmado</button>
+                <button type="button" class="pe-chip-btn" data-watipo="presupuesto">📝 Presupuesto</button>
+                <button type="button" class="pe-chip-btn" data-watipo="recordatorio">⏰ Recordatorio</button>
+            </div>
+            <textarea id="pe-wa-preview" class="pe-input" rows="7" style="margin-top:0.65rem; font-family:inherit;"></textarea>
+            <footer class="pe-modal-footer">
+                <button type="button" class="pe-btn pe-btn-light" id="btn-pe-wa-copiar">📋 Copiar</button>
+                <button type="button" class="pe-btn pe-btn-whatsapp" id="btn-pe-wa-abrir">💬 Abrir WhatsApp</button>
+            </footer>
+        </div>
+    </div>
+</div>
+
