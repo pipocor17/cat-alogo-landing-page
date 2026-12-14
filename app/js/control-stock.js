@@ -1226,9 +1226,12 @@ function renderizarListaItemsPedido() {
 
 function obtenerItemsSeleccionadosPedido() {
     const todas = construirLineasCatalogoParaPedido();
+    const provSel = String(window.stockState.pedProveedorNombre || '').toLowerCase();
+    const verTodos = window.stockState.pedVerTodos || provSel === '__todos__';
     const seleccionados = [];
 
     todas.forEach(l => {
+        if (!verTodos && String(l.proveedor || '').toLowerCase() !== provSel) return;
         const st = window.stockState.pedItemsMap.get(l.key);
         if (st && st.checked && Number(st.cantidad) > 0) {
             const cant = Math.round(Number(st.cantidad) * 1000) / 1000;
@@ -2975,13 +2978,26 @@ function inicializarEventosControlStock() {
     });
 
     document.getElementById('ped-select-proveedor')?.addEventListener('change', (e) => {
-        window.stockState.pedProveedorNombre = e.target.value;
+        const nuevoProv = e.target.value;
+        window.stockState.pedProveedorNombre = nuevoProv;
         window.stockState.pedMensajeEditadoManual = false;
-        if (e.target.value === '__todos__') {
-            window.stockState.pedVerTodos = true;
-            const chk = document.getElementById('ped-chk-ver-todos');
-            if (chk) chk.checked = true;
-        }
+        window.stockState.pedVerTodos = nuevoProv === '__todos__';
+        const chk = document.getElementById('ped-chk-ver-todos');
+        if (chk) chk.checked = window.stockState.pedVerTodos;
+
+        // Marcar automáticamente solo los críticos del nuevo proveedor elegido
+        const lineas = construirLineasCatalogoParaPedido();
+        lineas.forEach(l => {
+            const pertenece = window.stockState.pedVerTodos || String(l.proveedor || '').toLowerCase() === String(nuevoProv).toLowerCase();
+            const prev = window.stockState.pedItemsMap.get(l.key);
+            window.stockState.pedItemsMap.set(l.key, {
+                checked: pertenece && l.stock <= l.umbral,
+                cantidad: prev?.cantidad || sugerirCantidadPedidoLinea(l),
+                costo: prev?.costo ?? l.costo
+            });
+        });
+
+        renderizarBarraAutoPedidoModal();
         renderizarListaItemsPedido();
         actualizarResumenYMensajePedido();
     });
