@@ -3046,8 +3046,90 @@ document.addEventListener('DOMContentLoaded', () => {
                 {
                     tipo: 'blue',
                     icono: '📡',
-                    titulo: 'Tienda Cat-Web y Pedidos Online',
-                    cuerpo: 'Tus clientes eligen productos, variantes (incluso cantidades decimales por peso) y modalidad de envío o retiro, y te envían el pedido listo por WhatsApp mientras queda registrado en tu sistema.'
+                    titulo: 'Tienda Cat-Web, Encargos y Estado Abierta / Cerrada',
+                    cuerpo: 'Tus clientes eligen productos, variantes (incluso decimales por peso) y artículos <strong>📋 Por Encargo</strong>. Desde <em>Personalizar Tienda</em> (PC) o <em>Cat-Web</em> (App) podés pausar pedidos en feriados con el switch <strong>🟢 Abierta / 🔴 Cerrada</strong>, activar horario automático y derivar cualquier pedido del Radar en 1 clic a <strong>📋 Pedidos Especiales</strong>.'
+                }
+            ]
+        },
+        {
+            id: 'especiales',
+            icono: '📋',
+            corto: 'Especiales',
+            titulo: 'Pedidos Especiales, Encargos y Servicios',
+            subtitulo: 'Gestioná trabajos a medida, señas, fechas de entrega y servicios rápidos sin ensuciar tu stock.',
+            tarjetas: [
+                {
+                    tipo: 'blue',
+                    icono: '🧩',
+                    titulo: '¿Para qué sirve y cómo funciona?',
+                    cuerpo: 'Es un módulo independiente del inventario pensado para trabajos a pedido (viandas, tortas, costura, impresiones, servicio técnico o encargos temporales). Funciona con <strong>doble estado</strong>: <strong>Operativo</strong> (<em>Presupuesto → Pendiente → En Proceso → Listo → Entregado</em>) y <strong>Financiero</strong> (<em>Sin pago / Seña / Pagado / Cta. Cte.</em>).'
+                },
+                {
+                    tipo: 'green',
+                    icono: '⚡',
+                    titulo: 'Tarifas Rápidas, Plantillas Temporales y Cat-Web',
+                    lista: [
+                        '<strong>⚡ Tarifas y Servicios:</strong> creá precios frecuentes (mano de obra, fotocopias, envíos, ruedos) desde <em>📌 Tarifas y Plantillas</em>. Quedan disponibles tanto en encargos como en el botón <strong>⚡</strong> del POS (PC y App) para cobrarlos en el acto sin tocar el stock.',
+                        '<strong>📌 Plantillas Temporales:</strong> ideales para combos o menús por fecha. Si marcás <strong>🌐 Cat-Web</strong> y cargás una fecha <em>Vigente hasta</em>, se publican solas en tu tienda online bajo <strong>📋 Por Encargo</strong> y se ocultan automáticamente al vencer.',
+                        '<strong>📦 Productos de Inventario:</strong> podés mezclar servicios con artículos de tu stock; el sistema descuenta el inventario recién al marcar <strong>🤝 Entregado</strong>.'
+                    ]
+                },
+                {
+                    tipo: 'amber',
+                    icono: '💵',
+                    titulo: 'Señas, Saldo en Cuotas, Cuenta Corriente y Finanzas',
+                    lista: [
+                        '<strong>Cobro real sin duplicar:</strong> al cobrar una seña (en efectivo, transferencia o tarjeta en cuotas con recargo), entra a <em>Finanzas</em> solo lo cobrado ese día y queda el saldo pendiente.',
+                        '<strong>📒 Pase a Cuenta Corriente:</strong> al entregar podés enviar el saldo restante a la cuenta corriente del cliente (con aviso automático si supera su cupo máximo).',
+                        '<strong>🔍 Filtro en Finanzas:</strong> en <em>Historial de Ventas &amp; Movimientos</em> usá el chip <strong>📋 Pedidos Especiales</strong> para auditar señas, pagos y devoluciones por separado.'
+                    ]
+                },
+                {
+                    tipo: 'red',
+                    icono: '🧾',
+                    titulo: 'Comprobantes 80mm, WhatsApp e Historial Limpio',
+                    cuerpo: 'Desde la <strong>📋 Ficha</strong> emitís el <strong>Ticket Cliente 80mm</strong> (con total, seña y saldo), la <strong>Orden Interna 80mm</strong> (con especificaciones para taller/cocina) y avisos de WhatsApp personalizables. En <em>Entregados / Cancelados</em> podés limpiar trabajos saldados con <strong>🧹</strong> sin borrar tus registros de Finanzas. Si tu rubro no usa encargos, podés ocultarlo desde <em>Ajustes → Negocio</em>.'
+                }
+            ]
+        },
+        {
+            id: 'equipo',
+            icono: '👥',
+            corto: 'Equipo / PIN',
+            titulo: 'Modo Equipo & Perfiles con PIN (PC ↔ App)',
+            subtitulo: 'Creá operadores con permisos a medida y controlá cada turno desde PC y Android.',
+            tarjetas: [
+                {
+                    tipo: 'blue',
+                    icono: '🛡️',
+                    titulo: '¿Para qué sirve el Modo Equipo?',
+                    cuerpo: 'Te permite que tus empleados o cajeros usen la PC y la App Android con su propio <strong>PIN de 4 dígitos</strong>, protegiendo tu información sensible (costos, márgenes, P&amp;L, ajustes y borrado de datos) y dejando registrado exactamente quién abrió/cerró cada caja y quién hizo cada venta.'
+                },
+                {
+                    tipo: 'green',
+                    icono: '⚙️',
+                    titulo: 'Cómo activarlo paso a paso',
+                    lista: [
+                        '<strong>1. Configurá tu perfil Dueño:</strong> entrá a <em>Ajustes → 👥 Equipo &amp; Roles</em>, activá el <strong>Modo Equipo</strong> y definí tu PIN de Dueño/Administrador.',
+                        '<strong>2. Creá a tus empleados:</strong> agregá cada operador con su nombre, rol (<em>Cajero, Vendedor, Encargado</em>) y su PIN propio.',
+                        '<strong>3. Sincronización automática:</strong> los perfiles, PINs y permisos se espejan en tiempo real entre tu <strong>PC</strong> y tu <strong>App Android</strong>.'
+                    ]
+                },
+                {
+                    tipo: 'amber',
+                    icono: '🔐',
+                    titulo: 'Permisos granulares y PIN de Supervisor',
+                    lista: [
+                        '<strong>Tope de descuento:</strong> definí el porcentaje máximo que puede aplicar cada empleado en el POS.',
+                        '<strong>Modo Ciego obligatorio:</strong> obligá a que el arqueo de caja se cuente sin ver el efectivo teórico esperado.',
+                        '<strong>Autorización al instante:</strong> si un cajero intenta anular un ticket, retirar efectivo o cerrar una caja ajena, el sistema le pide el <strong>PIN del Dueño / Supervisor</strong> sin cerrar su sesión.'
+                    ]
+                },
+                {
+                    tipo: 'red',
+                    icono: '🔄',
+                    titulo: 'Cambio rápido de operador en el mostrador',
+                    cuerpo: 'Hacé clic en el botón de perfil de la barra superior (<strong>👑 Modo Dueño / 👤 Operador • Cambiar</strong>) para alternar entre empleados en 2 segundos cuando cambia el turno, o bloqueá la pantalla al retirarte del mostrador.'
                 }
             ]
         },
@@ -3262,7 +3344,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             #modal-cfg-guia .cfg-guia-pro-box {
-                width: min(680px, 95vw);
+                width: min(740px, 95vw);
                 max-height: 90vh;
                 background: #ffffff;
                 border-radius: 20px;
@@ -3349,8 +3431,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             .cfg-guia-tabs {
                 display: flex;
-                gap: 0.35rem;
-                overflow-x: auto;
+                flex-wrap: wrap;
+                gap: 0.4rem;
+                overflow-x: visible;
                 padding-bottom: 2px;
             }
             .cfg-guia-tab {
@@ -3744,7 +3827,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 <div class="cfg-guia-pro-toolbar">
                     <div class="cfg-guia-search-wrap">
-                        <input type="text" id="cfg-guia-search-inp" placeholder="🔍 Buscar ayuda (ej: fiado, variantes, optimizar fotos, F9, PDF, respaldo)...">
+                        <input type="text" id="cfg-guia-search-inp" placeholder="🔍 Buscar ayuda (ej: especiales, equipo, PIN, fiado, variantes, F9, PDF)...">
                         <button type="button" class="cfg-guia-search-clear" id="btn-cfg-guia-clear-search" title="Limpiar búsqueda">✕</button>
                     </div>
                     <div class="cfg-guia-tabs" id="cfg-guia-tabs">${tabsHtml}</div>
