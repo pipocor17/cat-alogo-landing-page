@@ -83,10 +83,33 @@
     };
 
     const WA_TEMPLATES_DEFAULT = {
-        listo: 'Hola {cliente}, ¡tu pedido *{codigo}* ({titulo}) ya está LISTO para retirar en *{comercio}*!\n\nTotal: {total} | Saldo pendiente: *{saldo}*\n¡Te esperamos!',
-        confirmacion: 'Hola {cliente}, confirmamos tu pedido *{codigo}* ({titulo}) en *{comercio}*.\nFecha estimada de entrega: {fecha_entrega}.\nTotal: {total} | Saldo pendiente: {saldo}.',
-        presupuesto: 'Hola {cliente}, te paso el presupuesto de *{codigo}* ({titulo}) desde *{comercio}*:\nTotal estimado: *{total}*.\nConfirmame si avanzamos con el trabajo. ¡Gracias!',
-        recordatorio: 'Hola {cliente}, te recordamos que tu pedido *{codigo}* ({titulo}) sigue listo para retirar en *{comercio}*. Saldo pendiente: *{saldo}*.'
+        listo: '✅ *PEDIDO LISTO — {comercio}*\n\nHola *{cliente}*, tu pedido *{codigo}* ({titulo}) ya está listo para retirar.\n────────────────\nTotal: {total}\nSaldo pendiente: *{saldo}*\n────────────────\n¡Te esperamos! 🙏',
+        confirmacion: '📥 *PEDIDO CONFIRMADO — {comercio}*\n\nHola *{cliente}*, registramos tu pedido *{codigo}* ({titulo}).\n📅 Entrega estimada: *{fecha_entrega}*\n💰 Total: {total} | Saldo: *{saldo}*',
+        presupuesto: '📝 *PRESUPUESTO — {comercio}*\n\nHola *{cliente}*, te paso el presupuesto de *{codigo}* ({titulo}):\n💰 Total estimado: *{total}*\n📅 Entrega estimada: {fecha_entrega}\n\nConfirmame si avanzamos. ¡Gracias! 🙏',
+        recordatorio: '⏰ *RECORDATORIO — {comercio}*\n\nHola *{cliente}*, tu pedido *{codigo}* ({titulo}) sigue listo para retirar.\nSaldo pendiente: *{saldo}*.'
+    };
+
+    const WA_PRESETS_PE = {
+        listo: {
+            directo: 'Hola {cliente}, tu pedido *{codigo}* ({titulo}) ya está listo. Saldo: *{saldo}*. ¡Te esperamos en {comercio}!',
+            formal: 'Estimado/a *{cliente}*,\n\nLe informamos desde *{comercio}* que su pedido *{codigo}* ({titulo}) se encuentra finalizado y disponible para retirar.\n\nTotal: {total}\nSaldo pendiente: *{saldo}*\n\nMuchas gracias por su confianza.',
+            detallado: '✅ *PEDIDO LISTO — {comercio}*\n────────────────\nCliente: *{cliente}*\nCódigo: *{codigo}*\nTrabajo: {titulo}\n────────────────\nTotal: {total}\nSaldo a abonar: *{saldo}*\n────────────────\n¡Te esperamos para retirarlo! 🙏'
+        },
+        presupuesto: {
+            directo: 'Hola {cliente}, el presupuesto por *{titulo}* ({codigo}) es de *{total}*. Avisame si confirmamos.',
+            formal: 'Estimado/a *{cliente}*,\n\nDesde *{comercio}* le enviamos el presupuesto solicitado:\n• Referencia: *{codigo}* — {titulo}\n• Importe total: *{total}*\n• Entrega estimada: {fecha_entrega}\n\nQuedamos a la espera de su confirmación.',
+            detallado: '📝 *PRESUPUESTO — {comercio}*\n────────────────\nCliente: *{cliente}*\nCódigo: *{codigo}*\nDetalle: {titulo}\nEntrega est.: {fecha_entrega}\n────────────────\n💰 Total: *{total}*\n────────────────\nConfirmame por acá para iniciarlo. 🙏'
+        },
+        confirmacion: {
+            directo: 'Hola {cliente}, ¡pedido *{codigo}* ({titulo}) confirmado! Entrega: {fecha_entrega}. Saldo: *{saldo}*.',
+            formal: 'Estimado/a *{cliente}*, confirmamos la recepción de su pedido *{codigo}* ({titulo}) en *{comercio}*. Fecha estimada: {fecha_entrega}. Saldo pendiente: *{saldo}*.',
+            detallado: '📥 *PEDIDO CONFIRMADO — {comercio}*\n────────────────\nCliente: *{cliente}*\nCódigo: *{codigo}*\nTrabajo: {titulo}\n📅 Entrega: *{fecha_entrega}*\n────────────────\nTotal: {total} | Saldo: *{saldo}*'
+        },
+        recordatorio: {
+            directo: 'Hola {cliente}, te recordamos que *{codigo}* ({titulo}) ya está listo para retirar en {comercio}. Saldo: *{saldo}*.',
+            formal: 'Estimado/a *{cliente}*, le recordamos que su pedido *{codigo}* ({titulo}) se encuentra disponible para retirar en *{comercio}*. Saldo pendiente: *{saldo}*.',
+            detallado: '⏰ *RECORDATORIO DE RETIRO — {comercio}*\n────────────────\nHola *{cliente}*,\nTu pedido *{codigo}* ({titulo}) sigue esperándote.\n💰 Saldo pendiente: *{saldo}*\n────────────────\n¡Te esperamos! 🙏'
+        }
     };
 
     const ESTADOS_OP_META = {
@@ -118,7 +141,9 @@
         cobroId: null,
         waPedidoId: null,
         waTipo: 'listo',
-        cfgTab: 'tarifas'
+        cfgTab: 'tarifas',
+        waCfgTab: 'listo',
+        waDrafts: null
     };
 
     /* ==========================================================================
@@ -149,6 +174,7 @@
             const def = {
                 habilitado: true,
                 perfilRubro: 'general',
+                rubrosPersonalizados: [],
                 tarifas: PERFILES_RUBRO.general.tarifas.map(t => ({ ...t })),
                 plantillas: [],
                 plantillasWhatsapp: { ...WA_TEMPLATES_DEFAULT }
@@ -158,7 +184,8 @@
         }
         return {
             habilitado: guardado.habilitado !== false,
-            perfilRubro: guardado.perfilRubro || 'libreria',
+            perfilRubro: guardado.perfilRubro || 'general',
+            rubrosPersonalizados: Array.isArray(guardado.rubrosPersonalizados) ? guardado.rubrosPersonalizados : [],
             tarifas: Array.isArray(guardado.tarifas) ? guardado.tarifas : [],
             plantillas: Array.isArray(guardado.plantillas) ? guardado.plantillas : [],
             plantillasWhatsapp: { ...WA_TEMPLATES_DEFAULT, ...(guardado.plantillasWhatsapp || {}) }
@@ -685,7 +712,9 @@
 
         const btnPerfil = document.getElementById('btn-pe-perfil-pill');
         if (btnPerfil) {
-            btnPerfil.textContent = `Perfil: ${PERFILES_RUBRO[cfg.perfilRubro]?.label || 'General'}`;
+            const customMatch = (cfg.rubrosPersonalizados || []).find(r => String(r.id) === String(cfg.perfilRubro));
+            const labelPerfil = customMatch ? customMatch.label : (PERFILES_RUBRO[cfg.perfilRubro]?.label || '🏪 Comercio General');
+            btnPerfil.textContent = `Perfil: ${labelPerfil}`;
         }
 
         // KPIs accionables
@@ -1412,13 +1441,109 @@
                 `).join('');
         }
 
-        // Perfil y WA
+        // Perfil de Rubro (Predefinidos + Personalizados)
         const selPerf = document.getElementById('pe-cfg-perfil-sel');
-        if (selPerf) selPerf.value = cfg.perfilRubro || 'libreria';
-        const waListo = document.getElementById('pe-wa-tpl-listo');
-        const waPres = document.getElementById('pe-wa-tpl-presupuesto');
-        if (waListo) waListo.value = cfg.plantillasWhatsapp.listo || WA_TEMPLATES_DEFAULT.listo;
-        if (waPres) waPres.value = cfg.plantillasWhatsapp.presupuesto || WA_TEMPLATES_DEFAULT.presupuesto;
+        if (selPerf) {
+            const baseOpts = Object.entries(PERFILES_RUBRO)
+                .map(([id, p]) => `<option value="${escPe(id)}">${escPe(p.label)}</option>`)
+                .join('');
+            const customOpts = (cfg.rubrosPersonalizados || []).length > 0
+                ? `<optgroup label="✨ Mis Rubros Personalizados">${cfg.rubrosPersonalizados.map(r => `<option value="${escPe(r.id)}">${escPe(r.label)}</option>`).join('')}</optgroup>`
+                : '';
+            selPerf.innerHTML = baseOpts + customOpts;
+            const existe = Array.from(selPerf.options).some(o => o.value === String(cfg.perfilRubro));
+            selPerf.value = existe ? String(cfg.perfilRubro) : 'general';
+            actualizarBotonesRubroPe();
+        }
+
+        // Editor visual de Plantillas WhatsApp
+        if (!window.peState.waDrafts) {
+            window.peState.waDrafts = { ...WA_TEMPLATES_DEFAULT, ...(cfg.plantillasWhatsapp || {}) };
+        }
+        renderizarEditorWaConfigPe();
+    }
+
+    function actualizarBotonesRubroPe() {
+        const sel = document.getElementById('pe-cfg-perfil-sel');
+        if (!sel) return;
+        const val = sel.value;
+        const esCustom = !PERFILES_RUBRO[val];
+        const btnEdit = document.getElementById('btn-pe-rubro-editar');
+        const btnDel = document.getElementById('btn-pe-rubro-eliminar');
+        const btnEjem = document.getElementById('btn-pe-aplicar-perfil');
+        if (btnEdit) btnEdit.style.display = esCustom ? 'inline-flex' : 'none';
+        if (btnDel) btnDel.style.display = esCustom ? 'inline-flex' : 'none';
+        if (btnEjem) btnEjem.style.display = esCustom ? 'none' : 'inline-flex';
+    }
+
+    function formatearWhatsappHtmlPe(texto) {
+        let html = escPe(texto || '');
+        html = html.replace(/```([\s\S]*?)```/g, '<code>$1</code>');
+        html = html.replace(/\*([^*\n]+)\*/g, '<strong>$1</strong>');
+        html = html.replace(/_([^_\n]+)_/g, '<em>$1</em>');
+        html = html.replace(/~([^~\n]+)~/g, '<s>$1</s>');
+        html = html.replace(/^&gt;\s?(.*)$/gm, '<blockquote>$1</blockquote>');
+        return html;
+    }
+
+    function actualizarPreviewWaConfigPe() {
+        const ta = document.getElementById('pe-wa-editor-textarea');
+        const bubble = document.getElementById('pe-wa-live-bubble');
+        const timeEl = document.getElementById('pe-wa-live-time');
+        if (!ta || !bubble) return;
+
+        const raw = ta.value || '';
+        const ejemplo = raw
+            .replace(/\{cliente\}/gi, 'María López')
+            .replace(/\{codigo\}/gi, 'PE-0014')
+            .replace(/\{titulo\}/gi, 'Encargo personalizado')
+            .replace(/\{total\}/gi, '$18.500')
+            .replace(/\{saldo\}/gi, '$8.500')
+            .replace(/\{fecha_entrega\}/gi, '16/12 18:00')
+            .replace(/\{comercio\}/gi, obtenerComercioPe());
+
+        bubble.innerHTML = formatearWhatsappHtmlPe(ejemplo);
+        if (timeEl) {
+            timeEl.textContent = `${new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} ✓✓`;
+        }
+    }
+
+    function renderizarEditorWaConfigPe() {
+        const tipo = window.peState.waCfgTab || 'listo';
+        const ta = document.getElementById('pe-wa-editor-textarea');
+        document.querySelectorAll('#pe-wa-cfg-tabs [data-pewacfg]').forEach(b => {
+            b.classList.toggle('is-primary', b.getAttribute('data-pewacfg') === tipo);
+        });
+        if (ta && window.peState.waDrafts) {
+            ta.value = window.peState.waDrafts[tipo] ?? WA_TEMPLATES_DEFAULT[tipo] ?? '';
+        }
+        actualizarPreviewWaConfigPe();
+    }
+
+    function aplicarFormatoWaTextareaPe(antes, despues, fallback = 'texto') {
+        const ta = document.getElementById('pe-wa-editor-textarea');
+        if (!ta) return;
+        const start = ta.selectionStart ?? ta.value.length;
+        const end = ta.selectionEnd ?? ta.value.length;
+        const sel = ta.value.slice(start, end) || fallback;
+        const reemplazo = `${antes}${sel}${despues}`;
+        ta.value = ta.value.slice(0, start) + reemplazo + ta.value.slice(end);
+        ta.focus();
+        ta.setSelectionRange(start + antes.length, start + antes.length + sel.length);
+        if (window.peState.waDrafts) window.peState.waDrafts[window.peState.waCfgTab || 'listo'] = ta.value;
+        actualizarPreviewWaConfigPe();
+    }
+
+    function insertarEnCursorWaTextareaPe(texto) {
+        const ta = document.getElementById('pe-wa-editor-textarea');
+        if (!ta) return;
+        const start = ta.selectionStart ?? ta.value.length;
+        const end = ta.selectionEnd ?? ta.value.length;
+        ta.value = ta.value.slice(0, start) + texto + ta.value.slice(end);
+        ta.focus();
+        ta.setSelectionRange(start + texto.length, start + texto.length);
+        if (window.peState.waDrafts) window.peState.waDrafts[window.peState.waCfgTab || 'listo'] = ta.value;
+        actualizarPreviewWaConfigPe();
     }
 
     /* ==========================================================================
@@ -1544,8 +1669,8 @@
         root.dataset.peBound = '1';
 
         document.getElementById('btn-pe-nuevo-pedido')?.addEventListener('click', () => abrirEditorPedidoEspecial(null, false));
-        document.getElementById('btn-pe-abrir-config')?.addEventListener('click', () => { renderizarModalConfigPe(); abrirModalPe('modal-pe-config'); });
-        document.getElementById('btn-pe-perfil-pill')?.addEventListener('click', () => { window.peState.cfgTab = 'perfil'; renderizarModalConfigPe(); abrirModalPe('modal-pe-config'); });
+        document.getElementById('btn-pe-abrir-config')?.addEventListener('click', () => { window.peState.waDrafts = null; renderizarModalConfigPe(); abrirModalPe('modal-pe-config'); });
+        document.getElementById('btn-pe-perfil-pill')?.addEventListener('click', () => { window.peState.cfgTab = 'perfil'; window.peState.waDrafts = null; renderizarModalConfigPe(); abrirModalPe('modal-pe-config'); });
 
         // KPIs clickeables
         document.querySelectorAll('[data-pe-quick]').forEach(btn => {
@@ -1789,14 +1914,105 @@
             renderizarTodoPedidosEspeciales();
         });
 
+        document.getElementById('pe-cfg-perfil-sel')?.addEventListener('change', actualizarBotonesRubroPe);
+
+        document.getElementById('btn-pe-rubro-agregar')?.addEventListener('click', () => {
+            const nombre = prompt('Nombre de tu nuevo rubro / actividad (podés incluir un emoji al inicio):', '🏷️ ');
+            if (!nombre || !nombre.trim()) return;
+            const cfg = obtenerConfigPe();
+            const nuevoId = `rubro_${Date.now()}`;
+            cfg.rubrosPersonalizados.push({ id: nuevoId, label: nombre.trim() });
+            cfg.perfilRubro = nuevoId;
+            guardarConfigPe(cfg);
+            renderizarModalConfigPe();
+            renderizarTodoPedidosEspeciales();
+        });
+
+        document.getElementById('btn-pe-rubro-editar')?.addEventListener('click', () => {
+            const selId = document.getElementById('pe-cfg-perfil-sel')?.value;
+            const cfg = obtenerConfigPe();
+            const rub = cfg.rubrosPersonalizados.find(r => String(r.id) === String(selId));
+            if (!rub) return;
+            const nuevoNom = prompt('Editar nombre del rubro:', rub.label);
+            if (!nuevoNom || !nuevoNom.trim()) return;
+            rub.label = nuevoNom.trim();
+            guardarConfigPe(cfg);
+            renderizarModalConfigPe();
+            renderizarTodoPedidosEspeciales();
+        });
+
+        document.getElementById('btn-pe-rubro-eliminar')?.addEventListener('click', () => {
+            const selId = document.getElementById('pe-cfg-perfil-sel')?.value;
+            const cfg = obtenerConfigPe();
+            const rub = cfg.rubrosPersonalizados.find(r => String(r.id) === String(selId));
+            if (!rub) return;
+            if (!confirm(`¿Eliminar el rubro personalizado "${rub.label}"?`)) return;
+            cfg.rubrosPersonalizados = cfg.rubrosPersonalizados.filter(r => String(r.id) !== String(selId));
+            cfg.perfilRubro = 'general';
+            guardarConfigPe(cfg);
+            renderizarModalConfigPe();
+            renderizarTodoPedidosEspeciales();
+        });
+
+        document.getElementById('pe-wa-cfg-tabs')?.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-pewacfg]');
+            if (!btn) return;
+            window.peState.waCfgTab = btn.getAttribute('data-pewacfg');
+            renderizarEditorWaConfigPe();
+        });
+
+        document.getElementById('pe-wa-editor-textarea')?.addEventListener('input', (e) => {
+            if (!window.peState.waDrafts) window.peState.waDrafts = { ...WA_TEMPLATES_DEFAULT };
+            window.peState.waDrafts[window.peState.waCfgTab || 'listo'] = e.target.value;
+            actualizarPreviewWaConfigPe();
+        });
+
+        document.getElementById('pe-wa-toolbar')?.addEventListener('click', (e) => {
+            const btnFmt = e.target.closest('[data-wa-fmt]');
+            if (btnFmt) {
+                const f = btnFmt.getAttribute('data-wa-fmt');
+                if (f === 'bold') aplicarFormatoWaTextareaPe('*', '*');
+                else if (f === 'italic') aplicarFormatoWaTextareaPe('_', '_');
+                else if (f === 'strike') aplicarFormatoWaTextareaPe('~', '~');
+                else if (f === 'mono') aplicarFormatoWaTextareaPe('```', '```');
+                else if (f === 'quote') aplicarFormatoWaTextareaPe('\n> ', '', 'cita');
+                return;
+            }
+            const btnIns = e.target.closest('[data-wa-ins]');
+            if (btnIns) {
+                insertarEnCursorWaTextareaPe(btnIns.getAttribute('data-wa-ins'));
+                return;
+            }
+            const btnPre = e.target.closest('[data-wa-preset]');
+            if (btnPre) {
+                const tipo = window.peState.waCfgTab || 'listo';
+                const pKey = btnPre.getAttribute('data-wa-preset');
+                const txt = WA_PRESETS_PE[tipo]?.[pKey];
+                if (txt && window.peState.waDrafts) {
+                    window.peState.waDrafts[tipo] = txt;
+                    renderizarEditorWaConfigPe();
+                }
+            }
+        });
+
+        document.getElementById('btn-pe-wa-reset')?.addEventListener('click', () => {
+            const tipo = window.peState.waCfgTab || 'listo';
+            if (window.peState.waDrafts) {
+                window.peState.waDrafts[tipo] = WA_TEMPLATES_DEFAULT[tipo];
+                renderizarEditorWaConfigPe();
+            }
+        });
+
         document.getElementById('btn-pe-guardar-perfil-wa')?.addEventListener('click', () => {
             const cfg = obtenerConfigPe();
             cfg.perfilRubro = document.getElementById('pe-cfg-perfil-sel').value;
-            cfg.plantillasWhatsapp.listo = document.getElementById('pe-wa-tpl-listo').value.trim() || WA_TEMPLATES_DEFAULT.listo;
-            cfg.plantillasWhatsapp.presupuesto = document.getElementById('pe-wa-tpl-presupuesto').value.trim() || WA_TEMPLATES_DEFAULT.presupuesto;
+            const drafts = window.peState.waDrafts || {};
+            ['listo', 'presupuesto', 'confirmacion', 'recordatorio'].forEach(k => {
+                cfg.plantillasWhatsapp[k] = String(drafts[k] || '').trim() || WA_TEMPLATES_DEFAULT[k];
+            });
             guardarConfigPe(cfg);
             renderizarTodoPedidosEspeciales();
-            alert('✅ Configuración guardada y lista para sincronizar.');
+            alert('✅ Rubro y plantillas de WhatsApp guardados y listos para sincronizar.');
         });
 
         // Modal WhatsApp

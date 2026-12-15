@@ -415,35 +415,80 @@
             <!-- TAB PERFIL DE RUBRO Y WHATSAPP -->
             <div id="pe-cfg-pane-perfil" class="pe-cfg-pane" style="display:none;">
                 <div class="pe-field">
-                    <label for="pe-cfg-perfil-sel">Rubro / Actividad (opcional — podés cargar tarifas de ejemplo y adaptarlas a tu negocio)</label>
-                    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-                        <select id="pe-cfg-perfil-sel" class="pe-input" style="flex:1;">
-                            <option value="general">🏪 Comercio General / Personalizado</option>
-                            <option value="gastronomia">🍽️ Comida a Pedido, Viandas y Pastelería</option>
-                            <option value="costura">🧵 Costura, Modista y Arreglos</option>
-                            <option value="jardineria">🌿 Jardinería, Corte de Pasto y Mantenimiento</option>
-                            <option value="libreria">📚 Librería, Fotocopiadora e Imprenta</option>
-                            <option value="indumentaria">👕 Indumentaria, Estampados y Bordados</option>
-                            <option value="servicio_tecnico">🔧 Servicio Técnico y Reparaciones</option>
-                            <option value="regaleria">🎁 Regalería y Florería</option>
-                        </select>
-                        <button type="button" class="pe-btn pe-btn-light pe-btn-xs" id="btn-pe-aplicar-perfil">✨ Cargar Ejemplos del Rubro</button>
+                    <label for="pe-cfg-perfil-sel">Rubro / Actividad (elegí uno existente o creá tu propio rubro)</label>
+                    <div style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center;">
+                        <select id="pe-cfg-perfil-sel" class="pe-input" style="flex:1; min-width:210px;"></select>
+                        <button type="button" class="pe-btn pe-btn-primary pe-btn-xs" id="btn-pe-rubro-agregar" title="Crear un rubro personalizado">➕ Agregar</button>
+                        <button type="button" class="pe-btn pe-btn-light pe-btn-xs" id="btn-pe-rubro-editar" style="display:none;" title="Editar nombre del rubro personalizado">✏️ Editar</button>
+                        <button type="button" class="pe-btn pe-btn-danger pe-btn-xs" id="btn-pe-rubro-eliminar" style="display:none;" title="Eliminar rubro personalizado">🗑️</button>
+                        <button type="button" class="pe-btn pe-btn-light pe-btn-xs" id="btn-pe-aplicar-perfil" title="Cargar tarifas de ejemplo de este rubro">✨ Ejemplos</button>
                     </div>
                 </div>
 
-                <div class="pe-field" style="margin-top:0.85rem;">
-                    <label for="pe-wa-tpl-listo">Plantilla WhatsApp: Listo para Retirar</label>
-                    <textarea id="pe-wa-tpl-listo" class="pe-input" rows="3"></textarea>
-                    <small class="pe-muted-hint">Variables: <code>{cliente}</code>, <code>{codigo}</code>, <code>{titulo}</code>, <code>{total}</code>, <code>{saldo}</code>, <code>{fecha_entrega}</code>, <code>{comercio}</code></small>
-                </div>
+                <!-- EDITOR VISUAL DE PLANTILLAS WHATSAPP (ESTILO AJUSTES) -->
+                <div class="pe-wa-studio">
+                    <div class="pe-wa-studio-head">
+                        <div>
+                            <strong>💬 Plantillas de Mensajes (WhatsApp)</strong>
+                            <small>Personalizá cada aviso con formato, variables y vista previa en tiempo real.</small>
+                        </div>
+                        <div class="pe-wa-tpl-tabs" id="pe-wa-cfg-tabs">
+                            <button type="button" class="pe-chip-btn is-primary" data-pewacfg="listo">✅ Listo</button>
+                            <button type="button" class="pe-chip-btn" data-pewacfg="presupuesto">📝 Presupuesto</button>
+                            <button type="button" class="pe-chip-btn" data-pewacfg="confirmacion">📥 Confirmado</button>
+                            <button type="button" class="pe-chip-btn" data-pewacfg="recordatorio">⏰ Recordatorio</button>
+                        </div>
+                    </div>
 
-                <div class="pe-field" style="margin-top:0.65rem;">
-                    <label for="pe-wa-tpl-presupuesto">Plantilla WhatsApp: Envío de Presupuesto</label>
-                    <textarea id="pe-wa-tpl-presupuesto" class="pe-input" rows="3"></textarea>
+                    <div class="pe-wa-toolbar" id="pe-wa-toolbar">
+                        <div class="pe-wa-tb-row">
+                            <button type="button" class="pe-wa-tool-btn" data-wa-fmt="bold" title="Negrita (*texto*)"><strong>B</strong></button>
+                            <button type="button" class="pe-wa-tool-btn" data-wa-fmt="italic" title="Cursiva (_texto_)"><em>I</em></button>
+                            <button type="button" class="pe-wa-tool-btn" data-wa-fmt="strike" title="Tachado (~texto~)"><s>S</s></button>
+                            <button type="button" class="pe-wa-tool-btn" data-wa-fmt="mono" title="Monoespaciado">&lt;/&gt;</button>
+                            <button type="button" class="pe-wa-tool-btn" data-wa-fmt="quote" title="Cita">&ldquo;</button>
+                            <button type="button" class="pe-wa-tool-btn" data-wa-ins="────────────────" title="Línea separadora">—</button>
+                            <button type="button" class="pe-wa-tool-btn" data-wa-ins="✅ " title="Insertar emoji">✅</button>
+                            <button type="button" class="pe-wa-tool-btn" data-wa-ins="📋 " title="Insertar emoji">📋</button>
+                            <button type="button" class="pe-wa-tool-btn" data-wa-ins="📦 " title="Insertar emoji">📦</button>
+                            <button type="button" class="pe-wa-tool-btn" data-wa-ins="💰 " title="Insertar emoji">💰</button>
+                            <button type="button" class="pe-wa-tool-btn" data-wa-ins="📅 " title="Insertar emoji">📅</button>
+                            <button type="button" class="pe-wa-tool-btn" data-wa-ins="🙏 " title="Insertar emoji">🙏</button>
+
+                            <span class="pe-wa-tb-sep"></span>
+                            <button type="button" class="pe-wa-preset-btn" data-wa-preset="directo">Directo</button>
+                            <button type="button" class="pe-wa-preset-btn" data-wa-preset="formal">Formal</button>
+                            <button type="button" class="pe-wa-preset-btn" data-wa-preset="detallado">Detallado</button>
+                            <button type="button" class="pe-wa-reset-btn" id="btn-pe-wa-reset">↺ Restablecer</button>
+                        </div>
+
+                        <div class="pe-wa-tb-row">
+                            <span class="pe-wa-var-lbl">Insertar variable:</span>
+                            <button type="button" class="pe-wa-var-btn" data-wa-ins="{cliente}">{cliente}</button>
+                            <button type="button" class="pe-wa-var-btn" data-wa-ins="{codigo}">{codigo}</button>
+                            <button type="button" class="pe-wa-var-btn" data-wa-ins="{titulo}">{titulo}</button>
+                            <button type="button" class="pe-wa-var-btn" data-wa-ins="{total}">{total}</button>
+                            <button type="button" class="pe-wa-var-btn" data-wa-ins="{saldo}">{saldo}</button>
+                            <button type="button" class="pe-wa-var-btn" data-wa-ins="{fecha_entrega}">{fecha_entrega}</button>
+                            <button type="button" class="pe-wa-var-btn" data-wa-ins="{comercio}">{comercio}</button>
+                        </div>
+                    </div>
+
+                    <textarea id="pe-wa-editor-textarea" class="pe-input pe-wa-editor-textarea" rows="5"></textarea>
+
+                    <div class="pe-wa-preview-wrap">
+                        <span class="pe-wa-preview-lbl">💬 Vista previa en vivo (así llegará por WhatsApp)</span>
+                        <div class="pe-wa-preview-stage">
+                            <div class="pe-wa-bubble">
+                                <div id="pe-wa-live-bubble"></div>
+                                <div class="pe-wa-bubble-time" id="pe-wa-live-time">21:20 ✓✓</div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <div style="display:flex; justify-content:flex-end; margin-top:0.75rem;">
-                    <button type="button" class="pe-btn pe-btn-primary pe-btn-xs" id="btn-pe-guardar-perfil-wa">💾 Guardar Configuración</button>
+                    <button type="button" class="pe-btn pe-btn-primary" id="btn-pe-guardar-perfil-wa">💾 Guardar Plantilla y Rubro</button>
                 </div>
             </div>
         </div>
