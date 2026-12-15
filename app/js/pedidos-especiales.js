@@ -256,20 +256,54 @@
         return { vencido: dias >= 7, dias };
     }
 
+    const UNIDADES_COMPLETAS_PE = [
+        'u.', 'Unidad', 'Par', 'Pack', 'Caja', 'Docena', 'Porción',
+        'Kg', 'g', 'L', 'ml', 'm', 'cm', 'm²',
+        'trabajo', 'hr.', 'visita', 'pág.'
+    ];
+
+    function esUnidadFraccionablePe(unidad) {
+        const u = String(unidad || '').trim().toLowerCase();
+        if (['kg', 'g', 'gr', 'l', 'lt', 'ml', 'm', 'mt', 'cm', 'mm', 'm²', 'm2', 'hr', 'hr.', 'hs'].includes(u)) return true;
+        return /kilogramo|gramo|litro|mililitro|metro|cent[ií]metro|hora|m²|m2/.test(u);
+    }
+
+    function asegurarDatalistUnidadesPe() {
+        let dl = document.getElementById('pe-unidades-list');
+        if (!dl) {
+            dl = document.createElement('datalist');
+            dl.id = 'pe-unidades-list';
+            document.body.appendChild(dl);
+        }
+        if (!dl.dataset.peFullUnits) {
+            dl.innerHTML = UNIDADES_COMPLETAS_PE.map(u => `<option value="${escPe(u)}"></option>`).join('');
+            dl.dataset.peFullUnits = '1';
+        }
+    }
+
+    function fmtFechaCortaYmdPe(ymd) {
+        return String(ymd || '').replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, '$3/$2/$1');
+    }
+
     function clasificarUrgenciaEntregaPe(pedido) {
-        if (!pedido.fechaEntrega || ['entregado', 'cancelado'].includes(pedido.estadoOperativo)) {
+        if (!pedido.fechaEntrega) {
             return { atrasado: false, hoy: false, manana: false, etiqueta: 'Sin fecha' };
         }
         const d = new Date(pedido.fechaEntrega);
         if (isNaN(d.getTime())) return { atrasado: false, hoy: false, manana: false, etiqueta: 'Sin fecha' };
+
+        const horaTxt = d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+        const fechaTxt = d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' });
+
+        if (['entregado', 'cancelado'].includes(pedido.estadoOperativo)) {
+            return { atrasado: false, hoy: false, manana: false, etiqueta: `📅 ${fechaTxt} ${horaTxt}` };
+        }
 
         const ahora = new Date();
         const iniHoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate()).getTime();
         const finHoy = iniHoy + 86400000 - 1;
         const finManana = finHoy + 86400000;
         const ts = d.getTime();
-        const horaTxt = d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
-        const fechaTxt = d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' });
 
         if (ts < iniHoy || (ts < ahora.getTime() && pedido.estadoOperativo !== 'listo')) {
             return { atrasado: true, hoy: ts >= iniHoy && ts <= finHoy, manana: false, etiqueta: `⚠️ Atrasado (${fechaTxt} ${horaTxt})` };
@@ -412,6 +446,22 @@
             }
             const saldoPrev = Math.max(0, Number(cli.saldoActual ?? cli.deudaTotal ?? 0) || 0);
             const nuevoSaldo = Math.round((saldoPrev + montoClean) * 100) / 100;
+            const cupoMax = Math.max(0, Number(cli.cupoMaximo ?? cli.limiteCredito ?? cli.cupo ?? 0) || 0);
+            const bloqueadoCli = cli.habilitadoFiado === false || cli.bloqueado === true;
+
+            if (bloqueadoCli || (cupoMax > 0 && nuevoSaldo > cupoMax + 0.01)) {
+                const excedente = cupoMax > 0 ? Math.max(0, Math.round((nuevoSaldo - cupoMax) * 100) / 100) : 0;
+                const okCupo = confirm(
+                    `⚠️ ALERTA DE CUPO EN CUENTA CORRIENTE\n\n` +
+                    `Cliente: ${cli.nombre}\n` +
+                    `Deuda actual: ${fmtArsPe(saldoPrev)}\n` +
+                    `Monto a fiar: ${fmtArsPe(montoClean)}\n` +
+                    `Nuevo saldo: ${fmtArsPe(nuevoSaldo)}${cupoMax > 0 ? ` (Cupo máx.: ${fmtArsPe(cupoMax)} • Excede por ${fmtArsPe(excedente)})` : ''}\n\n` +
+                    `¿Autorizás igualmente pasar este saldo a Cuenta Corriente?`
+                );
+                if (!okCupo) return null;
+            }
+
             cli.saldoActual = nuevoSaldo;
             cli.deudaTotal = nuevoSaldo;
             cli.deuda = nuevoSaldo;
@@ -491,9 +541,11 @@
             : (Number(pedido.saldoEnCtaCte) || 0);
         const saldoDespues = Math.max(0, Math.round((pedido.total - pagadoDespues - ctaCteDespues) * 100) / 100);
         const infoCuotasNota = cuotasFinal > 1 ? ` • ${cuotasFinal}× ${fmtArsPe(ajusteMp.montoCuota)}` : '';
-        const notaFinanciera = (saldoDespues > 0.01
-            ? `Total: ${fmtArsPe(pedido.total)} • Resta abonar: ${fmtArsPe(saldoDespues)}`
-            : `Total: ${fmtArsPe(pedido.total)} • Pedido saldado`) + infoCuotasNota;
+        const notaFinanciera = (esCtaCte
+            ? `Total: ${fmtArsPe(pedido.total)} • A Cta. Cte.: ${fmtArsPe(montoClean)}${saldoDespues > 0.01 ? ` • Resta: ${fmtArsPe(saldoDespues)}` : ''}`
+            : (saldoDespues > 0.01
+                ? `Total: ${fmtArsPe(pedido.total)} • Resta abonar: ${fmtArsPe(saldoDespues)}`
+                : `Total: ${fmtArsPe(pedido.total)} • Pedido saldado`)) + infoCuotasNota;
 
         const ticketVenta = {
             id: ventaId,
@@ -1155,8 +1207,11 @@
             return;
         }
 
+        asegurarDatalistUnidadesPe();
         const tagTipo = { tarifa: '⚡', plantilla: '📌', inventario: '📦', libre: '✍️' };
-        tbody.innerHTML = items.map((it, idx) => `
+        tbody.innerHTML = items.map((it, idx) => {
+            const esFrac = esUnidadFraccionablePe(it.unidad || 'u.');
+            return `
             <tr data-pe-iidx="${idx}">
                 <td>
                     <div style="display:flex; align-items:center; gap:4px;">
@@ -1164,14 +1219,15 @@
                         <input type="text" class="pe-it-desc" value="${escPe(it.descripcion)}" placeholder="Descripción del ítem...">
                     </div>
                 </td>
-                <td><input type="number" class="pe-it-cant" min="0.001" step="any" value="${it.cantidad}"></td>
+                <td><input type="number" class="pe-it-cant" min="${esFrac ? '0' : '1'}" step="${esFrac ? 'any' : '1'}" value="${it.cantidad}"></td>
                 <td><input type="text" list="pe-unidades-list" class="pe-it-unid" value="${escPe(it.unidad || 'u.')}"></td>
                 <td><input type="number" class="pe-it-precio" min="0" step="0.01" value="${it.precioUnit}"></td>
                 <td><input type="number" class="pe-it-costo" min="0" step="0.01" value="${it.costoUnit || 0}"></td>
                 <td style="text-align:right; font-weight:800;" class="pe-it-sub">${fmtArsPe(Math.round((Number(it.cantidad) || 0) * (Number(it.precioUnit) || 0) * 100) / 100)}</td>
                 <td><button type="button" class="pe-btn pe-btn-danger pe-btn-xs pe-it-del" title="Quitar">✕</button></td>
             </tr>
-        `).join('');
+        `;
+        }).join('');
 
         recalcularTotalesEditorPe();
     }
@@ -1649,6 +1705,23 @@
                 `).join('');
         }
 
+        // Etiqueta aclaratoria en el campo fecha de Plantillas Temporales
+        const inpVigencia = document.getElementById('pe-tpl-vigencia');
+        if (inpVigencia && !inpVigencia.dataset.peLabeled) {
+            const wrap = document.createElement('div');
+            wrap.style.cssText = 'display:flex; flex-direction:column; gap:2px; width:100%;';
+            const lbl = document.createElement('label');
+            lbl.htmlFor = 'pe-tpl-vigencia';
+            lbl.textContent = '📅 Vigente hasta (opc. • límite Cat-Web)';
+            lbl.style.cssText = 'font-size:0.68rem; font-weight:700; color:#475569; line-height:1.1;';
+            inpVigencia.title = 'Fecha límite hasta la cual esta plantilla se muestra en Cat-Web (pasada esta fecha se oculta automáticamente).';
+            inpVigencia.parentNode.insertBefore(wrap, inpVigencia);
+            wrap.appendChild(lbl);
+            wrap.appendChild(inpVigencia);
+            inpVigencia.dataset.peLabeled = '1';
+        }
+        asegurarDatalistUnidadesPe();
+
         // Plantillas temporales
         const listTpl = document.getElementById('pe-cfg-plantillas-list');
         if (listTpl) {
@@ -1660,7 +1733,7 @@
                             <strong>📌 ${escPe(pl.nombre)} ${pl.publicarWeb ? '<span class="pe-badge pe-op-pendiente">🌐 Cat-Web</span>' : ''}</strong>
                             <div class="pe-muted-hint">
                                 ${escPe(pl.categoria || 'Temporal')} • <strong>${fmtArsPe(pl.precioUnit)}</strong>
-                                ${pl.vigenciaHasta ? ` • Hasta ${escPe(pl.vigenciaHasta)}` : ''}
+                                ${pl.vigenciaHasta ? ` • Vigente hasta ${escPe(fmtFechaCortaYmdPe(pl.vigenciaHasta))}` : ''}
                                 ${pl.demoraTxt ? ` • ${escPe(pl.demoraTxt)}` : ''}
                             </div>
                         </div>
@@ -1807,7 +1880,7 @@
                             <div class="pe-form-grid-3">
                                 <div class="pe-field">
                                     <label for="pos-srv-cant">Cantidad *</label>
-                                    <input type="number" id="pos-srv-cant" class="pe-input" min="0.001" step="any" value="1" required>
+                                    <input type="number" id="pos-srv-cant" class="pe-input" min="1" step="1" value="1" required>
                                 </div>
                                 <div class="pe-field">
                                     <label for="pos-srv-precio">Precio U. ($) *</label>
@@ -1853,6 +1926,12 @@
                 modal.querySelector('#pos-srv-precio').value = Number(tar.precioUnit) || 0;
                 modal.querySelector('#pos-srv-costo').value = Number(tar.costoUnit) || 0;
                 modal.dataset.srvUnidad = tar.unidad || 'u.';
+                const inpCantSrv = modal.querySelector('#pos-srv-cant');
+                if (inpCantSrv) {
+                    const esFrac = esUnidadFraccionablePe(tar.unidad);
+                    inpCantSrv.min = esFrac ? '0' : '1';
+                    inpCantSrv.step = esFrac ? 'any' : '1';
+                }
                 updSub();
                 modal.querySelector('#pos-srv-cant').focus();
                 modal.querySelector('#pos-srv-cant').select();
@@ -1990,6 +2069,14 @@
             it.descripcion = tr.querySelector('.pe-it-desc')?.value || '';
             it.cantidad = Math.max(0, parseFloat(tr.querySelector('.pe-it-cant')?.value) || 0);
             it.unidad = tr.querySelector('.pe-it-unid')?.value || 'u.';
+            if (e.target.classList.contains('pe-it-unid')) {
+                const inpCant = tr.querySelector('.pe-it-cant');
+                if (inpCant) {
+                    const esFrac = esUnidadFraccionablePe(it.unidad);
+                    inpCant.min = esFrac ? '0' : '1';
+                    inpCant.step = esFrac ? 'any' : '1';
+                }
+            }
             it.precioUnit = Math.max(0, parseFloat(tr.querySelector('.pe-it-precio')?.value) || 0);
             it.costoUnit = Math.max(0, parseFloat(tr.querySelector('.pe-it-costo')?.value) || 0);
             it.subtotal = Math.round(it.cantidad * it.precioUnit * 100) / 100;
@@ -2320,12 +2407,11 @@
                     String(v.numeroTicket || '').startsWith(`${ped.codigo}-`);
                 if (!coincide) return;
 
-                const saldoAct = Math.max(0, Number(ped.saldoPendiente) || 0);
-                const nuevaNota = saldoAct > 0.01
-                    ? `Total: ${fmtArsPe(ped.total)} • Resta abonar: ${fmtArsPe(saldoAct)}`
-                    : `Total: ${fmtArsPe(ped.total)} • Pedido saldado`;
-                if (v.nota !== nuevaNota) {
-                    v.nota = nuevaNota;
+                if (!v.nota) {
+                    const saldoAct = Math.max(0, Number(ped.saldoPendiente) || 0);
+                    v.nota = saldoAct > 0.01
+                        ? `Total: ${fmtArsPe(ped.total)} • Resta abonar: ${fmtArsPe(saldoAct)}`
+                        : `Total: ${fmtArsPe(ped.total)} • Pedido saldado`;
                     cambio = true;
                 }
                 if (Array.isArray(v.items) && v.items.length === 1) {
