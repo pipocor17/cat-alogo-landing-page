@@ -276,9 +276,99 @@
     }
 
     /* ==========================================================================
+       INTEGRACIÓN CON MEDIOS DE PAGO (RECARGOS, DESCUENTOS Y PLANES DE CUOTAS)
+       ========================================================================== */
+    function poblarSelectMediosPagoPe(selectEl, incluirCtaCte = false) {
+        if (!selectEl) return;
+        const valorPrev = selectEl.value;
+        const habilitados = window.MediosPagoEngine?.obtenerMediosHabilitados?.() || [];
+        let html = '';
+
+        if (habilitados.length > 0) {
+            html = habilitados.map(m => `<option value="${escPe(m.nombre)}">${escPe(m.nombre)}</option>`).join('');
+        } else {
+            html = `
+                <option value="Efectivo">Efectivo</option>
+                <option value="Transferencia / CBU / Alias">Transferencia / CBU / Alias</option>
+                <option value="Tarjeta de débito">Tarjeta de débito</option>
+                <option value="Tarjeta de crédito">Tarjeta de crédito</option>
+            `;
+        }
+        if (incluirCtaCte) {
+            html += `<option value="Cuenta Corriente">📒 Cuenta Corriente (Fiado)</option>`;
+        }
+        selectEl.innerHTML = html;
+        if (valorPrev && Array.from(selectEl.options).some(o => o.value === valorPrev)) {
+            selectEl.value = valorPrev;
+        }
+    }
+
+    function actualizarUiAjusteMedioPe(prefix) {
+        const isSena = prefix === 'sena';
+        const inpMonto = document.getElementById(isSena ? 'pe-ed-sena-monto' : 'pe-cobro-monto');
+        const selMedio = document.getElementById(isSena ? 'pe-ed-sena-medio' : 'pe-cobro-medio');
+        const boxExtra = document.getElementById(isSena ? 'pe-ed-sena-mp-extra' : 'pe-cobro-mp-extra');
+        const wrapCuotas = document.getElementById(isSena ? 'pe-ed-sena-cuotas-wrap' : 'pe-cobro-cuotas-wrap');
+        const selCuotas = document.getElementById(isSena ? 'pe-ed-sena-cuotas' : 'pe-cobro-cuotas');
+        const chkAuto = document.getElementById(isSena ? 'pe-ed-sena-regla-auto' : 'pe-cobro-regla-auto');
+        const lblReal = document.getElementById(isSena ? 'pe-ed-sena-cobro-real' : 'pe-cobro-real-preview');
+
+        if (!selMedio || !boxExtra) return;
+        const medio = selMedio.value || 'Efectivo';
+        const montoBase = Math.max(0, parseFloat(inpMonto?.value) || 0);
+
+        if (medio === 'Cuenta Corriente' || !window.MediosPagoEngine) {
+            boxExtra.style.display = 'none';
+            return;
+        }
+
+        const planes = window.MediosPagoEngine.obtenerPlanesCuotas(medio, true) || [];
+        const usaCuotas = planes.length > 0;
+
+        if (usaCuotas && selCuotas && wrapCuotas) {
+            const prevCt = selCuotas.value;
+            selCuotas.innerHTML = planes.map(p => {
+                const tag = p.recargoPct > 0 ? `+${p.recargoPct}%` : 'Sin interés';
+                return `<option value="${p.cuotas}">${p.cuotas} ${p.cuotas === 1 ? 'pago' : 'cuotas'} (${tag})</option>`;
+            }).join('');
+            if (prevCt && Array.from(selCuotas.options).some(o => o.value === prevCt)) {
+                selCuotas.value = prevCt;
+            }
+            wrapCuotas.style.display = 'flex';
+        } else if (wrapCuotas) {
+            wrapCuotas.style.display = 'none';
+        }
+
+        const cuotasSel = usaCuotas ? (parseInt(selCuotas?.value, 10) || 1) : 1;
+        const aplicarAuto = chkAuto ? chkAuto.checked : true;
+        const ajuste = window.MediosPagoEngine.calcularAjusteMedio(montoBase, medio, {
+            aplicarReglaAutomatica: aplicarAuto,
+            cuotas: cuotasSel
+        });
+
+        const mostrarBox = usaCuotas || ajuste.delta !== 0 || (window.MediosPagoEngine.buscarMedio(medio)?.modo !== 'sin_modificar');
+        boxExtra.style.display = mostrarBox ? 'flex' : 'none';
+
+        if (lblReal) {
+            if (montoBase <= 0) {
+                lblReal.textContent = usaCuotas ? `Plan ${cuotasSel} cuota(s) seleccionado` : '';
+            } else if (usaCuotas && cuotasSel > 1) {
+                const diffTxt = ajuste.delta > 0 ? ` (+${ajuste.porcentaje}% rec.)` : ' (Sin int.)';
+                lblReal.textContent = `Cobro real: ${fmtArsPe(ajuste.totalFinal)} • ${cuotasSel}× ${fmtArsPe(ajuste.montoCuota)}${diffTxt}`;
+            } else if (ajuste.delta > 0) {
+                lblReal.textContent = `Cobro real: ${fmtArsPe(ajuste.totalFinal)} (+${ajuste.porcentaje}% recargo: +${fmtArsPe(ajuste.delta)})`;
+            } else if (ajuste.delta < 0) {
+                lblReal.textContent = `Cobro real: ${fmtArsPe(ajuste.totalFinal)} (-${ajuste.porcentaje}% desc.: -${fmtArsPe(Math.abs(ajuste.delta))})`;
+            } else {
+                lblReal.textContent = `Cobro real: ${fmtArsPe(ajuste.totalFinal)} (sin recargo)`;
+            }
+        }
+    }
+
+    /* ==========================================================================
        INTEGRACIÓN CONTABLE (FINANZAS_VENTAS SIN DUPLICAR) + INVENTARIO AL ENTREGAR
        ========================================================================== */
-    function registrarCobroEnFinanzasYClientes(pedido, { monto, medio, esSena }) {
+    function registrarCobroEnFinanzasYClientes(pedido, { monto, medio, esSena, cuotas = 1, aplicarReglaAutomatica = true }) {
         const montoClean = Math.max(0, Math.round((Number(monto) || 0) * 100) / 100);
         if (montoClean <= 0) return null;
 
@@ -359,6 +449,28 @@
                 unidadMedida: 'Unidad'
             }];
 
+        const ajusteMp = (!esCtaCte && window.MediosPagoEngine)
+            ? window.MediosPagoEngine.calcularAjusteMedio(montoClean, medio, {
+                aplicarReglaAutomatica: aplicarReglaAutomatica !== false,
+                cuotas: Math.max(1, parseInt(cuotas, 10) || 1)
+            })
+            : { totalFinal: montoClean, delta: 0, porcentaje: 0, cuotas: 1, montoCuota: montoClean };
+
+        const montoCobradoReal = esCtaCte ? montoClean : ajusteMp.totalFinal;
+        const recargoMonto = (!esCtaCte && ajusteMp.delta > 0) ? ajusteMp.delta : 0;
+        const descuentoMonto = (!esCtaCte && ajusteMp.delta < 0) ? Math.abs(ajusteMp.delta) : 0;
+        const cuotasFinal = (!esCtaCte && ajusteMp.cuotas > 1) ? ajusteMp.cuotas : 1;
+
+        const pagoTicketObj = {
+            medio,
+            monto: montoCobradoReal,
+            ...(cuotasFinal > 1 ? {
+                cuotas: cuotasFinal,
+                montoCuota: ajusteMp.montoCuota,
+                recargoCuotasPct: ajusteMp.porcentaje
+            } : {})
+        };
+
         const pagadoDespues = esCtaCte
             ? (Number(pedido.montoPagado) || 0)
             : Math.round(((Number(pedido.montoPagado) || 0) + montoClean) * 100) / 100;
@@ -366,9 +478,10 @@
             ? Math.round(((Number(pedido.saldoEnCtaCte) || 0) + montoClean) * 100) / 100
             : (Number(pedido.saldoEnCtaCte) || 0);
         const saldoDespues = Math.max(0, Math.round((pedido.total - pagadoDespues - ctaCteDespues) * 100) / 100);
-        const notaFinanciera = saldoDespues > 0.01
+        const infoCuotasNota = cuotasFinal > 1 ? ` • ${cuotasFinal}× ${fmtArsPe(ajusteMp.montoCuota)}` : '';
+        const notaFinanciera = (saldoDespues > 0.01
             ? `Total: ${fmtArsPe(pedido.total)} • Resta abonar: ${fmtArsPe(saldoDespues)}`
-            : `Total: ${fmtArsPe(pedido.total)} • Pedido saldado`;
+            : `Total: ${fmtArsPe(pedido.total)} • Pedido saldado`) + infoCuotasNota;
 
         const ticketVenta = {
             id: ventaId,
@@ -381,13 +494,13 @@
             clienteTelefono: pedido.clienteWhatsapp || '',
             items: itemsParaTicket,
             subtotal: montoClean,
-            descuentoPct: 0,
-            descuentoMonto: 0,
-            recargoPct: 0,
-            recargoMonto: 0,
-            total: montoClean,
+            descuentoPct: descuentoMonto > 0 ? ajusteMp.porcentaje : 0,
+            descuentoMonto,
+            recargoPct: recargoMonto > 0 ? ajusteMp.porcentaje : 0,
+            recargoMonto,
+            total: montoCobradoReal,
             costoTotal: costoProporcional,
-            pagos: [{ medio, monto: montoClean }],
+            pagos: [pagoTicketObj],
             deudaGenerada: esCtaCte ? montoClean : 0,
             estado: 'completada',
             canal: 'pos',
@@ -406,6 +519,10 @@
             fecha: fechaIso,
             tipo: esCtaCte ? 'cta_cte' : (esSena ? 'sena' : 'saldo'),
             monto: montoClean,
+            montoCobrado: montoCobradoReal,
+            cuotas: cuotasFinal,
+            recargoMonto,
+            descuentoMonto,
             medio,
             turnoId: turno ? String(turno.id) : null
         };
@@ -912,8 +1029,12 @@
                 `${manana.getFullYear()}-${pad2(manana.getMonth() + 1)}-${pad2(manana.getDate())}T18:00`;
         }
 
+        poblarSelectMediosPagoPe(document.getElementById('pe-ed-sena-medio'), false);
+        const chkSenaAuto = document.getElementById('pe-ed-sena-regla-auto');
+        if (chkSenaAuto) chkSenaAuto.checked = true;
         document.getElementById('pe-quick-picker-bar').style.display = 'none';
         renderizarItemsEditorPe();
+        actualizarUiAjusteMedioPe('sena');
         abrirModalPe('modal-pe-editor');
     }
 
@@ -937,6 +1058,7 @@
         const saldo = Math.max(0, Math.round((total - sena) * 100) / 100);
         const lblSaldo = document.getElementById('pe-ed-saldo-preview');
         if (lblSaldo) lblSaldo.textContent = `Saldo restante: ${fmtArsPe(saldo)}`;
+        actualizarUiAjusteMedioPe('sena');
         return { total, costo };
     }
 
@@ -961,7 +1083,7 @@
                     </div>
                 </td>
                 <td><input type="number" class="pe-it-cant" min="0.001" step="any" value="${it.cantidad}"></td>
-                <td><input type="text" class="pe-it-unid" value="${escPe(it.unidad || 'u.')}"></td>
+                <td><input type="text" list="pe-unidades-list" class="pe-it-unid" value="${escPe(it.unidad || 'u.')}"></td>
                 <td><input type="number" class="pe-it-precio" min="0" step="0.01" value="${it.precioUnit}"></td>
                 <td><input type="number" class="pe-it-costo" min="0" step="0.01" value="${it.costoUnit || 0}"></td>
                 <td style="text-align:right; font-weight:800;" class="pe-it-sub">${fmtArsPe(Math.round((Number(it.cantidad) || 0) * (Number(it.precioUnit) || 0) * 100) / 100)}</td>
@@ -1190,8 +1312,16 @@
 
         const senaMonto = Math.min(total, Math.max(0, parseFloat(document.getElementById('pe-ed-sena-monto')?.value) || 0));
         const senaMedio = document.getElementById('pe-ed-sena-medio')?.value || 'Efectivo';
+        const senaCuotas = parseInt(document.getElementById('pe-ed-sena-cuotas')?.value, 10) || 1;
+        const senaAuto = document.getElementById('pe-ed-sena-regla-auto')?.checked !== false;
         if (senaMonto > 0) {
-            registrarCobroEnFinanzasYClientes(nuevo, { monto: senaMonto, medio: senaMedio, esSena: true });
+            registrarCobroEnFinanzasYClientes(nuevo, {
+                monto: senaMonto,
+                medio: senaMedio,
+                esSena: true,
+                cuotas: senaCuotas,
+                aplicarReglaAutomatica: senaAuto
+            });
         }
 
         pedidos.unshift(nuevo);
@@ -1316,8 +1446,15 @@
             <div style="display:flex; justify-content:space-between;"><span>Saldo pendiente:</span><strong class="text-danger">${fmtArsPe(ped.saldoPendiente || 0)}</strong></div>
         `;
         document.getElementById('pe-cobro-monto').value = Number(ped.saldoPendiente) || 0;
-        document.getElementById('pe-cobro-medio').value = 'Efectivo';
+        const selCobroMed = document.getElementById('pe-cobro-medio');
+        poblarSelectMediosPagoPe(selCobroMed, true);
+        if (selCobroMed && Array.from(selCobroMed.options).some(o => o.value === 'Efectivo')) {
+            selCobroMed.value = 'Efectivo';
+        }
+        const chkCobroAuto = document.getElementById('pe-cobro-regla-auto');
+        if (chkCobroAuto) chkCobroAuto.checked = true;
         document.getElementById('pe-cobro-chk-entregar').checked = Boolean(preMarcarEntregar || ped.estadoOperativo === 'listo');
+        actualizarUiAjusteMedioPe('cobro');
         abrirModalPe('modal-pe-cobro');
     }
 
@@ -1771,6 +1908,21 @@
         });
 
         document.getElementById('pe-ed-sena-monto')?.addEventListener('input', recalcularTotalesEditorPe);
+        document.getElementById('pe-ed-sena-medio')?.addEventListener('change', () => actualizarUiAjusteMedioPe('sena'));
+        document.getElementById('pe-ed-sena-cuotas')?.addEventListener('change', () => actualizarUiAjusteMedioPe('sena'));
+        document.getElementById('pe-ed-sena-regla-auto')?.addEventListener('change', () => actualizarUiAjusteMedioPe('sena'));
+
+        document.getElementById('pe-cobro-monto')?.addEventListener('input', () => actualizarUiAjusteMedioPe('cobro'));
+        document.getElementById('pe-cobro-medio')?.addEventListener('change', () => actualizarUiAjusteMedioPe('cobro'));
+        document.getElementById('pe-cobro-cuotas')?.addEventListener('change', () => actualizarUiAjusteMedioPe('cobro'));
+        document.getElementById('pe-cobro-regla-auto')?.addEventListener('change', () => actualizarUiAjusteMedioPe('cobro'));
+
+        window.addEventListener('cat-alogo:medios-pago-actualizados', () => {
+            poblarSelectMediosPagoPe(document.getElementById('pe-ed-sena-medio'), false);
+            poblarSelectMediosPagoPe(document.getElementById('pe-cobro-medio'), true);
+            actualizarUiAjusteMedioPe('sena');
+            actualizarUiAjusteMedioPe('cobro');
+        });
         document.getElementById('btn-pe-sena-50')?.addEventListener('click', () => {
             const { total } = recalcularTotalesEditorPe();
             document.getElementById('pe-ed-sena-monto').value = Math.round((total * 0.5) * 100) / 100;
@@ -1813,10 +1965,18 @@
 
             const monto = Math.max(0, parseFloat(document.getElementById('pe-cobro-monto').value) || 0);
             const medio = document.getElementById('pe-cobro-medio').value || 'Efectivo';
+            const cuotas = parseInt(document.getElementById('pe-cobro-cuotas')?.value, 10) || 1;
+            const aplicarAuto = document.getElementById('pe-cobro-regla-auto')?.checked !== false;
             const entregar = document.getElementById('pe-cobro-chk-entregar').checked;
 
             if (monto > 0) {
-                const res = registrarCobroEnFinanzasYClientes(ped, { monto, medio, esSena: !entregar && ped.montoPagado === 0 });
+                const res = registrarCobroEnFinanzasYClientes(ped, {
+                    monto,
+                    medio,
+                    esSena: !entregar && ped.montoPagado === 0,
+                    cuotas,
+                    aplicarReglaAutomatica: aplicarAuto
+                });
                 if (!res) return;
             }
             if (entregar) {
