@@ -68,6 +68,11 @@ function obtenerConfigCatWeb() {
         envioTipo: 'fijo', // 'gratis' | 'fijo' | 'porcentaje'
         envioValor: 0,
         ocultarSinStock: true,
+        tiendaAbierta: true,
+        mensajeCerrado: 'Estamos cerrados por el momento. ¡Volvemos pronto!',
+        horarioAutoActivo: false,
+        horaApertura: '09:00',
+        horaCierre: '20:00',
         gruposMenu: [],
         ultimaSync: null
     };
@@ -133,6 +138,267 @@ function esProductoVisibleWebCw(prod, cfg) {
     if (cfg.ocultarSinStock && (Number(prod.stock) || 0) <= 0) return false;
     return true;
 }
+
+function obtenerPlantillasWebActivasCw() {
+    try {
+        const peCfg = JSON.parse(localStorage.getItem('cat_alogo_especiales_cfg_v1') || 'null');
+        if (!peCfg || peCfg.habilitado === false || !Array.isArray(peCfg.plantillas)) return [];
+        const hoyYmd = new Date().toISOString().slice(0, 10);
+        return peCfg.plantillas
+            .filter(pl => pl && pl.publicarWeb && !pl.archivada && (!pl.vigenciaHasta || String(pl.vigenciaHasta) >= hoyYmd))
+            .map(pl => ({
+                id: `pe_tpl_${pl.id}`,
+                nombre: pl.nombre || 'Por Encargo',
+                categoria: '📋 Por Encargo',
+                precioNormal: Math.max(0, Number(pl.precioUnit) || 0),
+                precioOferta: 0,
+                stock: 999,
+                esEncargo: true,
+                demoraTxt: String(pl.demoraTxt || '').trim(),
+                campana: String(pl.categoria || '').trim(),
+                imagenes: []
+            }));
+    } catch {
+        return [];
+    }
+}
+
+function inyectarEstilosPreviewProCw() {
+    if (document.getElementById('cw-preview-pro-styles')) return;
+    const st = document.createElement('style');
+    st.id = 'cw-preview-pro-styles';
+    st.textContent = `
+        #cw-device-frame #cw-prev-banner {
+            height: 78px !important;
+            min-height: 78px !important;
+            padding: 0 !important;
+            background-size: cover !important;
+            background-position: center !important;
+            position: relative !important;
+            border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+        }
+        #cw-device-frame #cw-prev-banner::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(180deg, rgba(15, 23, 42, 0.06) 0%, rgba(15, 23, 42, 0.34) 100%);
+            pointer-events: none;
+        }
+        .cw-prev-identity-card {
+            background: #ffffff;
+            padding: 0 12px 10px;
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            border-bottom: 1px solid #f1f5f9;
+            position: relative;
+            z-index: 2;
+        }
+        .cw-prev-identity-card #cw-prev-logo {
+            margin-top: -24px !important;
+            width: 52px !important;
+            height: 52px !important;
+            min-width: 52px !important;
+            border-radius: 50% !important;
+            background: #ffffff !important;
+            border: 3px solid #ffffff !important;
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16) !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            overflow: hidden !important;
+            font-size: 1.35rem !important;
+        }
+        .cw-prev-identity-card #cw-prev-logo img {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: cover !important;
+        }
+        .cw-prev-id-texts {
+            padding-top: 6px;
+            min-width: 0;
+            flex: 1;
+        }
+        .cw-prev-id-texts #cw-prev-nombre {
+            color: #0f172a !important;
+            font-size: 0.92rem !important;
+            font-weight: 800 !important;
+            line-height: 1.2 !important;
+            margin: 0 !important;
+            text-shadow: none !important;
+        }
+        .cw-prev-id-texts #cw-prev-desc {
+            color: #475569 !important;
+            font-size: 0.68rem !important;
+            line-height: 1.32 !important;
+            margin: 3px 0 0 !important;
+            text-shadow: none !important;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+        #cw-device-frame .cw-sprod-img {
+            height: 106px !important;
+            background: #f8fafc !important;
+        }
+        #cw-device-frame .cw-sprod-img img {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: cover !important;
+        }
+        .cw-sprod-encargo-cover {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            background: linear-gradient(135deg, #eef2ff 0%, #f5f3ff 100%);
+            color: #4338ca;
+            padding: 8px;
+            text-align: center;
+        }
+        .cw-sprod-encargo-pill {
+            position: absolute;
+            top: 6px;
+            left: 6px;
+            background: #4f46e5;
+            color: #ffffff;
+            font-size: 0.6rem;
+            font-weight: 800;
+            padding: 2px 6px;
+            border-radius: 6px;
+        }
+        .cw-prev-status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 0.62rem;
+            font-weight: 800;
+            padding: 2px 7px;
+            border-radius: 999px;
+            margin-left: 6px;
+            vertical-align: middle;
+        }
+        .cw-prev-status-pill.is-open { background: #dcfce7; color: #166534; }
+        .cw-prev-status-pill.is-closed { background: #fee2e2; color: #991b1b; }
+        .cw-prev-closed-banner {
+            margin: 6px 10px 2px;
+            padding: 7px 10px;
+            border-radius: 9px;
+            background: #fef2f2;
+            border: 1px solid #fecaca;
+            color: #991b1b;
+            font-size: 0.68rem;
+            font-weight: 700;
+            line-height: 1.3;
+        }
+        #btn-cw-sincronizar {
+            position: relative;
+        }
+        #btn-cw-sincronizar.is-dirty {
+            box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.55) !important;
+        }
+        .cw-dirty-dot {
+            display: inline-block;
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: #fbbf24;
+            border: 1.5px solid #ffffff;
+            margin-right: 6px;
+            vertical-align: middle;
+            animation: cwDirtyPulse 1.5s infinite;
+        }
+        @keyframes cwDirtyPulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.35); opacity: 0.65; }
+        }
+        #modal-cw-prev-wa {
+            position: fixed;
+            inset: 0;
+            z-index: 99990;
+            background: rgba(15, 23, 42, 0.65);
+            backdrop-filter: blur(4px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+        #modal-cw-prev-wa.active { display: flex; }
+        .cw-prev-wa-card {
+            width: 100%;
+            max-width: 440px;
+            background: #ffffff;
+            color: #0f172a;
+            border-radius: 18px;
+            padding: 1.15rem;
+            box-shadow: 0 24px 55px rgba(15, 23, 42, 0.35);
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+        .cw-prev-wa-bubble {
+            background: #d9fdd3;
+            color: #111b21;
+            border-radius: 12px;
+            padding: 0.75rem 0.9rem;
+            font-size: 0.78rem;
+            line-height: 1.45;
+            white-space: pre-wrap;
+            max-height: 46vh;
+            overflow-y: auto;
+            border: 1px solid #bbf7d0;
+        }
+    `;
+    document.head.appendChild(st);
+}
+
+const STORAGE_KEY_CW_DIRTY = 'cat_alogo_web_dirty_v1';
+
+function estaTiendaAbiertaAhoraCw(cfgOpt) {
+    const cfg = cfgOpt || obtenerConfigCatWeb();
+    if (cfg.tiendaAbierta === false) {
+        return { abierta: false, motivo: 'manual' };
+    }
+    if (cfg.horarioAutoActivo && cfg.horaApertura && cfg.horaCierre) {
+        const ahora = new Date();
+        const hm = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
+        const ap = String(cfg.horaApertura);
+        const ci = String(cfg.horaCierre);
+        const dentro = ci >= ap ? (hm >= ap && hm <= ci) : (hm >= ap || hm <= ci);
+        return { abierta: dentro, motivo: dentro ? 'horario' : 'fuera_horario' };
+    }
+    return { abierta: true, motivo: 'manual' };
+}
+
+function actualizarIndicadorCambiosCw() {
+    const btn = document.getElementById('btn-cw-sincronizar');
+    if (!btn || btn.disabled) return;
+    const hayPendientes = localStorage.getItem(STORAGE_KEY_CW_DIRTY) === '1';
+    btn.classList.toggle('is-dirty', hayPendientes);
+
+    let dot = btn.querySelector('.cw-dirty-dot');
+    if (hayPendientes) {
+        if (!dot) {
+            dot = document.createElement('span');
+            dot.className = 'cw-dirty-dot';
+            btn.prepend(dot);
+        }
+        btn.title = 'Tenés cambios locales (precios, stock, plantillas o diseño) pendientes de publicar en Cat-Web.';
+    } else {
+        if (dot) dot.remove();
+        btn.title = 'Tu tienda Cat-Web está al día.';
+    }
+}
+
+window.marcarCambiosCatWebPendientes = function (pendiente = true) {
+    if (pendiente) localStorage.setItem(STORAGE_KEY_CW_DIRTY, '1');
+    else localStorage.removeItem(STORAGE_KEY_CW_DIRTY);
+    actualizarIndicadorCambiosCw();
+};
 
 function resolverIndiceVarianteCw(prod, item) {
     if (!prod || !Array.isArray(prod.variantesDetalle) || prod.variantesDetalle.length === 0) return -1;
@@ -202,13 +468,20 @@ function renderizarTodoCatWeb() {
     setTxt('cw-kpi-hoy-sub', `${formatearArsCw(montoHoy)} en ventas online hoy`);
     setTxt('cw-kpi-pendientes', `${pendientes.length} ${pendientes.length === 1 ? 'Pendiente' : 'Pendientes'}`);
     setTxt('cw-kpi-pendientes-sub', pendientes.length > 0 ? `${formatearArsCw(montoPend)} por procesar` : 'Sin pedidos pendientes de procesar');
-    setTxt('cw-kpi-visibles', `${visibles.length} Visibles`);
-    setTxt('cw-kpi-visibles-sub', `de ${productos.length} productos en Bóveda Local`);
+    const encargosWeb = obtenerPlantillasWebActivasCw();
+    setTxt('cw-kpi-visibles', `${visibles.length + encargosWeb.length} Visibles`);
+    setTxt(
+        'cw-kpi-visibles-sub',
+        encargosWeb.length > 0
+            ? `${visibles.length} de stock + ${encargosWeb.length} por encargo`
+            : `de ${productos.length} productos en Bóveda Local`
+    );
     setTxt('cw-q-vis-sub', `${visibles.length} de ${productos.length} productos online`);
 
     renderizarCategoriasToggleCw(productos);
     renderizarResumenMarcaBlancaCw(cfg);
     renderizarVistaPreviaTiendaCw(cfg, visibles);
+    actualizarIndicadorCambiosCw();
 }
 
 function renderizarCategoriasToggleCw(productos) {
@@ -282,9 +555,12 @@ function renderizarResumenMarcaBlancaCw(cfg) {
             <div style="font-size:0.7rem; color:#64748b; margin-top:3px;">WhatsApp: ${escaparHtmlCw(cfg.whatsapp || 'Sin configurar')}</div>
         </div>
         <div class="cw-brand-box">
-            <small>Logística y Stock</small>
-            <strong>${escaparHtmlCw(envioTxt)}</strong>
-            <div style="font-size:0.7rem; color:#64748b; margin-top:3px;">${cfg.ocultarSinStock ? '✅ Oculta stock 0 automáticamente' : 'Muestra productos aunque tengan stock 0'}</div>
+            <small>Logística y Disponibilidad</small>
+            <strong>${escaparHtmlCw(envioTxt)} • ${estaTiendaAbiertaAhoraCw(cfg).abierta ? '🟢 Abierta' : '🔴 Cerrada'}</strong>
+            <div style="font-size:0.7rem; color:#64748b; margin-top:3px;">
+                ${cfg.horarioAutoActivo ? `🕒 Auto ${escaparHtmlCw(cfg.horaApertura)}–${escaparHtmlCw(cfg.horaCierre)} • ` : ''}
+                ${cfg.ocultarSinStock ? 'Oculta stock 0' : 'Muestra stock 0'}
+            </div>
         </div>
         <div class="cw-brand-box" style="grid-column: 1 / -1;">
             <small>Medios de Pago Habilitados en Cat-Web (desde Bóveda Central)</small>
@@ -297,6 +573,28 @@ function renderizarResumenMarcaBlancaCw(cfg) {
    VISTA PREVIA INTERACTIVA DE LA TIENDA WEB (MÓVIL / DESKTOP)
    ========================================================================== */
 function renderizarCardPreviewProductoCw(p) {
+    if (p.esEncargo) {
+        const precioFinal = Number(p.precioNormal) || 0;
+        return `
+            <article class="cw-sprod-card" style="border-color:#c7d2fe;">
+                <div class="cw-sprod-img">
+                    <span class="cw-sprod-encargo-pill">📋 Por Encargo</span>
+                    <div class="cw-sprod-encargo-cover">
+                        <span style="font-size:1.45rem;">📌</span>
+                        <span style="font-size:0.64rem; font-weight:800;">${escaparHtmlCw(p.demoraTxt || p.campana || 'A pedido')}</span>
+                    </div>
+                </div>
+                <div class="cw-sprod-body">
+                    <span class="cw-sprod-name">${escaparHtmlCw(p.nombre)}</span>
+                    <div><span class="cw-sprod-price">${formatearArsCw(precioFinal)}</span></div>
+                    <button type="button" class="cw-sprod-add" data-prev-add="${escaparHtmlCw(p.id)}" data-prev-name="${escaparHtmlCw(p.nombre)}" data-prev-encargo="1" data-prev-price="${precioFinal}" style="background:#4f46e5;">
+                        📋 Encargar
+                    </button>
+                </div>
+            </article>
+        `;
+    }
+
     const fotoRaw = (p.imagenes && p.imagenes[0]) ? p.imagenes[0] : '';
     const foto = (fotoRaw && !fotoRaw.includes('producto.png')) ? fotoRaw : CW_PLACEHOLDER_SVG;
     const pNorm = Number(p.precioNormal) || 0;
@@ -318,7 +616,7 @@ function renderizarCardPreviewProductoCw(p) {
                     <span class="cw-sprod-price">${formatearArsCw(precioFinal)}</span>
                     ${hayOferta ? `<span class="cw-sprod-old">${formatearArsCw(pNorm)}</span>` : ''}
                 </div>
-                <button type="button" class="cw-sprod-add" data-prev-add="${escaparHtmlCw(p.id)}" data-prev-price="${precioFinal}">
+                <button type="button" class="cw-sprod-add" data-prev-add="${escaparHtmlCw(p.id)}" data-prev-name="${escaparHtmlCw(p.nombre)}" data-prev-encargo="0" data-prev-price="${precioFinal}">
                     ${cantVar > 0 ? '🧩 Ver talles' : '+ Agregar'}
                 </button>
             </div>
@@ -330,14 +628,38 @@ function renderizarVistaPreviaTiendaCw(cfg, visibles) {
     const frame = document.getElementById('cw-device-frame');
     if (!frame) return;
 
+    inyectarEstilosPreviewProCw();
     frame.style.setProperty('--cw-primary', cfg.colorPrimario || '#059669');
     frame.classList.toggle('is-mobile', window.cwState.previewDevice === 'mobile');
     frame.classList.toggle('is-desktop', window.cwState.previewDevice === 'desktop');
 
     const banner = document.getElementById('cw-prev-banner');
     if (banner) {
-        banner.style.backgroundImage = cfg.bannerImg ? `url("${cfg.bannerImg}")` : 'none';
+        banner.style.backgroundImage = cfg.bannerImg
+            ? `url("${cfg.bannerImg}")`
+            : `linear-gradient(135deg, ${cfg.colorPrimario || '#059669'} 0%, #0f172a 100%)`;
+
+        // Mover logo, nombre y horario debajo del banner para legibilidad 100% limpia
+        if (!document.getElementById('cw-prev-identity-card')) {
+            const idCard = document.createElement('div');
+            idCard.id = 'cw-prev-identity-card';
+            idCard.className = 'cw-prev-identity-card';
+            const txtBox = document.createElement('div');
+            txtBox.className = 'cw-prev-id-texts';
+
+            const elLogo = document.getElementById('cw-prev-logo');
+            const elNom = document.getElementById('cw-prev-nombre');
+            const elDesc = document.getElementById('cw-prev-desc');
+            if (elLogo) idCard.appendChild(elLogo);
+            if (elNom) txtBox.appendChild(elNom);
+            if (elDesc) txtBox.appendChild(elDesc);
+            idCard.appendChild(txtBox);
+            banner.insertAdjacentElement('afterend', idCard);
+        }
     }
+
+    const encargosWeb = obtenerPlantillasWebActivasCw();
+    visibles = [...encargosWeb, ...(Array.isArray(visibles) ? visibles : [])];
 
     const logoEl = document.getElementById('cw-prev-logo');
     if (logoEl) {
@@ -346,8 +668,25 @@ function renderizarVistaPreviaTiendaCw(cfg, visibles) {
             : escaparHtmlCw(cfg.iconoRapido || '🏪');
     }
 
-    document.getElementById('cw-prev-nombre').textContent = cfg.nombre || 'Mi Tienda';
+    const estTienda = estaTiendaAbiertaAhoraCw(cfg);
+    const elNomPrev = document.getElementById('cw-prev-nombre');
+    if (elNomPrev) {
+        elNomPrev.innerHTML = `${escaparHtmlCw(cfg.nombre || 'Mi Tienda')}<span class="cw-prev-status-pill ${estTienda.abierta ? 'is-open' : 'is-closed'}">${estTienda.abierta ? '● Abierta' : '● Cerrada'}</span>`;
+    }
     document.getElementById('cw-prev-desc').textContent = cfg.descripcion || '';
+
+    document.getElementById('cw-prev-closed-banner')?.remove();
+    if (!estTienda.abierta) {
+        const idCard = document.getElementById('cw-prev-identity-card') || banner;
+        if (idCard) {
+            const aviso = document.createElement('div');
+            aviso.id = 'cw-prev-closed-banner';
+            aviso.className = 'cw-prev-closed-banner';
+            const extraHor = estTienda.motivo === 'fuera_horario' ? ` (Horario: ${cfg.horaApertura} a ${cfg.horaCierre} hs)` : '';
+            aviso.textContent = `🔴 ${cfg.mensajeCerrado || 'Tienda cerrada temporalmente.'}${extraHor}`;
+            idCard.insertAdjacentElement('afterend', aviso);
+        }
+    }
 
     const badgesEl = document.getElementById('cw-prev-badges');
     if (badgesEl) {
@@ -402,6 +741,95 @@ function renderizarVistaPreviaTiendaCw(cfg, visibles) {
     actualizarBarraCarritoPreviewCw();
 }
 
+function construirTextoPedidoPreviewCw(modalidad = 'retiro') {
+    const cfg = obtenerConfigCatWeb();
+    const cart = window.cwState.previewCart || [];
+    const subtotal = Math.round(cart.reduce((a, i) => a + i.precio * i.cant, 0) * 100) / 100;
+    let envio = 0;
+    if (modalidad === 'envio') {
+        if (cfg.envioTipo === 'fijo') envio = Number(cfg.envioValor) || 0;
+        else if (cfg.envioTipo === 'porcentaje') envio = Math.round(subtotal * ((Number(cfg.envioValor) || 0) / 100));
+    }
+    const total = Math.round((subtotal + envio) * 100) / 100;
+    const lineas = cart.map(i => `• ${i.cant}× ${i.esEncargo ? '📋 ' : ''}${i.nombre || 'Producto'} — *${formatearArsCw(i.precio * i.cant)}*`);
+
+    return [
+        `🛍️ *NUEVO PEDIDO — ${cfg.nombre || 'Mi Tienda'}*`,
+        `────────────────`,
+        ...lineas,
+        `────────────────`,
+        `Subtotal: ${formatearArsCw(subtotal)}`,
+        modalidad === 'envio'
+            ? `🛵 Envío a domicilio: ${envio > 0 ? formatearArsCw(envio) : 'Gratis'}`
+            : `🏪 Retiro en local: Gratis`,
+        `💰 *TOTAL: ${formatearArsCw(total)}*`,
+        `────────────────`,
+        `_(Vista previa de prueba desde Cat-Alogo PC)_`
+    ].join('\n');
+}
+
+function abrirModalPruebaWhatsappPreviewCw() {
+    let modal = document.getElementById('modal-cw-prev-wa');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'modal-cw-prev-wa';
+        modal.innerHTML = `
+            <div class="cw-prev-wa-card" role="dialog">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong style="font-size:0.95rem;">💬 Simulador de Pedido WhatsApp</strong>
+                    <button type="button" id="btn-cw-pwa-close" style="border:none; background:#f1f5f9; width:28px; height:28px; border-radius:50%; cursor:pointer; font-weight:800;">✕</button>
+                </div>
+                <div style="display:flex; gap:6px;">
+                    <button type="button" class="cw-btn cw-btn-primary cw-btn-sm" id="btn-cw-pwa-retiro" style="flex:1;">🏪 Retiro en Local</button>
+                    <button type="button" class="cw-btn cw-btn-light cw-btn-sm" id="btn-cw-pwa-envio" style="flex:1;">🛵 Envío a Domicilio</button>
+                </div>
+                <div class="cw-prev-wa-bubble" id="cw-pwa-bubble"></div>
+                <div style="display:flex; gap:8px;">
+                    <button type="button" class="cw-btn cw-btn-light" id="btn-cw-pwa-copiar" style="flex:1;">📋 Copiar mensaje</button>
+                    <button type="button" class="cw-btn cw-btn-primary" id="btn-cw-pwa-abrir" style="flex:1;">💬 Probar en WhatsApp</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+
+        let modo = 'retiro';
+        const refrescar = () => {
+            const txt = construirTextoPedidoPreviewCw(modo);
+            const bub = modal.querySelector('#cw-pwa-bubble');
+            if (bub) bub.innerHTML = escaparHtmlCw(txt).replace(/\*([^*\n]+)\*/g, '<strong>$1</strong>').replace(/_([^_\n]+)_/g, '<em>$1</em>');
+            modal.querySelector('#btn-cw-pwa-retiro').className = `cw-btn cw-btn-sm ${modo === 'retiro' ? 'cw-btn-primary' : 'cw-btn-light'}`;
+            modal.querySelector('#btn-cw-pwa-envio').className = `cw-btn cw-btn-sm ${modo === 'envio' ? 'cw-btn-primary' : 'cw-btn-light'}`;
+            modal.dataset.textoActual = txt;
+        };
+
+        modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('active'); });
+        modal.querySelector('#btn-cw-pwa-close').addEventListener('click', () => modal.classList.remove('active'));
+        modal.querySelector('#btn-cw-pwa-retiro').addEventListener('click', () => { modo = 'retiro'; refrescar(); });
+        modal.querySelector('#btn-cw-pwa-envio').addEventListener('click', () => { modo = 'envio'; refrescar(); });
+        modal.querySelector('#btn-cw-pwa-copiar').addEventListener('click', async (e) => {
+            const txt = modal.dataset.textoActual || '';
+            try {
+                await navigator.clipboard.writeText(txt);
+                e.target.textContent = '✅ Copiado';
+                setTimeout(() => { e.target.textContent = '📋 Copiar mensaje'; }, 1400);
+            } catch {
+                prompt('Copiá el mensaje:', txt);
+            }
+        });
+        modal.querySelector('#btn-cw-pwa-abrir').addEventListener('click', () => {
+            const cfg = obtenerConfigCatWeb();
+            const tel = String(cfg.whatsapp || '').replace(/[^\d]/g, '');
+            const txt = modal.dataset.textoActual || '';
+            const url = tel ? `https://wa.me/${tel}?text=${encodeURIComponent(txt)}` : `https://wa.me/?text=${encodeURIComponent(txt)}`;
+            window.open(url, '_blank', 'noopener');
+        });
+        modal._refrescar = refrescar;
+    }
+
+    modal._refrescar?.();
+    modal.classList.add('active');
+}
+
 function actualizarBarraCarritoPreviewCw() {
     const bar = document.getElementById('cw-prev-cart-bar');
     const info = document.getElementById('cw-prev-cart-info');
@@ -415,6 +843,19 @@ function actualizarBarraCarritoPreviewCw() {
     const cant = cart.reduce((a, i) => a + i.cant, 0);
     const total = cart.reduce((a, i) => a + i.precio * i.cant, 0);
     info.textContent = `🛒 ${cant} ${cant === 1 ? 'ítem' : 'ítems'} • ${formatearArsCw(total)}`;
+
+    if (!document.getElementById('btn-cw-prev-test-wa')) {
+        const btnWa = document.createElement('button');
+        btnWa.type = 'button';
+        btnWa.id = 'btn-cw-prev-test-wa';
+        btnWa.textContent = '💬 Probar';
+        btnWa.style.cssText = 'border:none; background:#ffffff; color:#065f46; font-weight:800; font-size:0.68rem; padding:4px 8px; border-radius:7px; cursor:pointer; margin-left:auto; margin-right:6px;';
+        btnWa.addEventListener('click', abrirModalPruebaWhatsappPreviewCw);
+        const btnClear = document.getElementById('btn-cw-prev-clear-cart');
+        if (btnClear && btnClear.parentNode === bar) bar.insertBefore(btnWa, btnClear);
+        else bar.appendChild(btnWa);
+    }
+
     bar.style.display = 'flex';
 }
 
@@ -441,7 +882,56 @@ function abrirModalPersonalizarCw() {
     setVal('cw-inp-envio-val', cfg.envioValor);
 
     const chkStock = document.getElementById('cw-chk-ocultar-sin-stock');
-    if (chkStock) chkStock.checked = !!cfg.ocultarSinStock;
+    if (chkStock) {
+        chkStock.checked = !!cfg.ocultarSinStock;
+
+        // Inyectar bloque Abierto/Cerrado + Horario Automático una sola vez
+        if (!document.getElementById('cw-estado-tienda-box')) {
+            const box = document.createElement('div');
+            box.id = 'cw-estado-tienda-box';
+            box.style.cssText = 'margin-top:0.75rem; padding:0.75rem; border-radius:12px; background:#f8fafc; border:1px solid #cbd5e1; display:flex; flex-direction:column; gap:0.55rem;';
+            box.innerHTML = `
+                <label style="display:flex; align-items:center; gap:0.5rem; font-size:0.8rem; font-weight:700; cursor:pointer;">
+                    <input type="checkbox" id="cw-chk-tienda-abierta">
+                    <span>🟢 Tienda Abierta (desmarcá para pausar pedidos online en feriados o vacaciones)</span>
+                </label>
+                <label style="display:flex; align-items:center; gap:0.5rem; font-size:0.76rem; font-weight:600; cursor:pointer; color:#334155;">
+                    <input type="checkbox" id="cw-chk-horario-auto">
+                    <span>🕒 Activar horario automático diario</span>
+                </label>
+                <div id="cw-horario-auto-fields" style="display:none; grid-template-columns:1fr 1fr; gap:0.5rem;">
+                    <div>
+                        <label style="display:block; font-size:0.7rem; font-weight:700; color:#64748b; margin-bottom:2px;">Hora de apertura</label>
+                        <input type="time" id="cw-inp-hora-ap" class="cw-input" style="width:100%;">
+                    </div>
+                    <div>
+                        <label style="display:block; font-size:0.7rem; font-weight:700; color:#64748b; margin-bottom:2px;">Hora de cierre</label>
+                        <input type="time" id="cw-inp-hora-ci" class="cw-input" style="width:100%;">
+                    </div>
+                </div>
+                <div>
+                    <label style="display:block; font-size:0.72rem; font-weight:700; color:#475569; margin-bottom:2px;">Mensaje cuando esté cerrada</label>
+                    <input type="text" id="cw-inp-msg-cerrado" class="cw-input" style="width:100%;" placeholder="Ej: Volvemos el lunes a las 9 hs">
+                </div>
+            `;
+            const contChk = chkStock.closest('label') || chkStock.parentElement;
+            contChk?.insertAdjacentElement('afterend', box);
+            box.querySelector('#cw-chk-horario-auto')?.addEventListener('change', (ev) => {
+                const wrapH = document.getElementById('cw-horario-auto-fields');
+                if (wrapH) wrapH.style.display = ev.target.checked ? 'grid' : 'none';
+            });
+        }
+
+        const chkAb = document.getElementById('cw-chk-tienda-abierta');
+        const chkHor = document.getElementById('cw-chk-horario-auto');
+        const wrapHor = document.getElementById('cw-horario-auto-fields');
+        if (chkAb) chkAb.checked = cfg.tiendaAbierta !== false;
+        if (chkHor) chkHor.checked = !!cfg.horarioAutoActivo;
+        if (wrapHor) wrapHor.style.display = cfg.horarioAutoActivo ? 'grid' : 'none';
+        setVal('cw-inp-hora-ap', cfg.horaApertura || '09:00');
+        setVal('cw-inp-hora-ci', cfg.horaCierre || '20:00');
+        setVal('cw-inp-msg-cerrado', cfg.mensajeCerrado || 'Estamos cerrados por el momento. ¡Volvemos pronto!');
+    }
 
     document.querySelectorAll('#cw-color-swatches .cw-swatch').forEach(btn => {
         btn.classList.toggle('active', btn.getAttribute('data-color').toLowerCase() === String(cfg.colorPrimario).toLowerCase());
@@ -512,7 +1002,12 @@ async function guardarPersonalizacionCw(e) {
         descripcion: (document.getElementById('cw-inp-desc')?.value || '').trim(),
         envioTipo: window.cwState.draftEnvioTipo,
         envioValor: window.cwState.draftEnvioTipo === 'gratis' ? 0 : Math.max(0, parseFloat(document.getElementById('cw-inp-envio-val')?.value) || 0),
-        ocultarSinStock: !!document.getElementById('cw-chk-ocultar-sin-stock')?.checked
+        ocultarSinStock: !!document.getElementById('cw-chk-ocultar-sin-stock')?.checked,
+        tiendaAbierta: document.getElementById('cw-chk-tienda-abierta') ? !!document.getElementById('cw-chk-tienda-abierta').checked : (actual.tiendaAbierta !== false),
+        horarioAutoActivo: !!document.getElementById('cw-chk-horario-auto')?.checked,
+        horaApertura: document.getElementById('cw-inp-hora-ap')?.value || '09:00',
+        horaCierre: document.getElementById('cw-inp-hora-ci')?.value || '20:00',
+        mensajeCerrado: (document.getElementById('cw-inp-msg-cerrado')?.value || '').trim() || 'Estamos cerrados por el momento. ¡Volvemos pronto!'
     };
 
     const btnSubmit = document.querySelector('#form-cw-personalizar button[type="submit"]');
@@ -650,10 +1145,12 @@ function enlazarEventosCatWeb() {
         const btnAdd = e.target.closest('.cw-sprod-add');
         if (!btnAdd) return;
         const id = btnAdd.getAttribute('data-prev-add');
+        const nombre = btnAdd.getAttribute('data-prev-name') || 'Producto';
+        const esEncargo = btnAdd.getAttribute('data-prev-encargo') === '1';
         const precio = parseFloat(btnAdd.getAttribute('data-prev-price')) || 0;
         const ex = window.cwState.previewCart.find(i => i.id === id);
         if (ex) ex.cant++;
-        else window.cwState.previewCart.push({ id, precio, cant: 1 });
+        else window.cwState.previewCart.push({ id, nombre, esEncargo, precio, cant: 1 });
         actualizarBarraCarritoPreviewCw();
     });
 
@@ -1066,6 +1563,7 @@ function abrirModalTicketWebCw(pedidoId) {
         ${!yaFact && !canc ? `<button type="button" class="cw-btn cw-btn-danger-soft" data-tk-act="cancelar">✕ Cancelar</button>` : ''}
         <button type="button" class="cw-btn cw-btn-light" data-tk-act="wa-smart">${yaFact ? '💬 Avisar Envío / Listo' : '💬 Avisar Preparando'}</button>
         ${pedido.estado === 'nuevo' ? `<button type="button" class="cw-btn cw-btn-light" data-tk-act="preparar">👍 Preparar</button>` : ''}
+        ${!yaFact && !canc && !pedido.pedidoEspecialCodigo ? `<button type="button" class="cw-btn cw-btn-indigo" data-tk-act="a-especiales">📋 A Especiales</button>` : ''}
         ${!yaFact && !canc ? `<button type="button" class="cw-btn cw-btn-primary" data-tk-act="facturar">🏪 Facturar en POS</button>` : ''}
         ${pedido.estado === 'facturado' ? `<button type="button" class="cw-btn cw-btn-indigo" data-tk-act="despachar">📦 Despachado</button>` : ''}
     `;
@@ -1162,7 +1660,8 @@ async function facturarPedidoWebEnPosCw(pedidoId) {
 
     (pedido.items || []).forEach(it => {
         const cant = Math.max(0, Number(it.cantidad) || 1);
-        const prod = it.prodId ? productos.find(p => String(p.id) === String(it.prodId)) : null;
+        const esEncargoIt = Boolean(it.esEncargo || it.sinStock || String(it.prodId || '').startsWith('pe_tpl_'));
+        const prod = (!esEncargoIt && it.prodId) ? productos.find(p => String(p.id) === String(it.prodId)) : null;
 
         let costoUnit = Number(it.costoUnit) || 0;
         if (prod) {
@@ -1238,6 +1737,144 @@ async function facturarPedidoWebEnPosCw(pedidoId) {
     alert(`✅ Pedido ${pedido.codigo} facturado como Ticket ${numTicket}.\nStock descontado y registrado en POS y Finanzas (🌐 Ventas Cat-Web).`);
 }
 
+function enviarPedidoWebAPedidosEspecialesCw(pedidoId) {
+    const pedidosWeb = obtenerPedidosCatWeb();
+    const ped = pedidosWeb.find(p => String(p.id) === String(pedidoId));
+    if (!ped) return;
+
+    if (ped.pedidoEspecialCodigo) {
+        alert(`ℹ️ Este pedido ya fue enviado a Pedidos Especiales como ${ped.pedidoEspecialCodigo}.`);
+        return;
+    }
+
+    const ok = confirm(
+        `📋 ¿Enviar el pedido web ${ped.codigo} (${ped.clienteNombre}) a Pedidos Especiales?\n\n` +
+        `• Se creará en estado "Pendiente" con cliente, WhatsApp, dirección e ítems.\n` +
+        `• Se sincronizará automáticamente con tu App Android para gestionar seña y fecha de entrega.`
+    );
+    if (!ok) return;
+
+    let listaPe = [];
+    try {
+        listaPe = JSON.parse(localStorage.getItem('cat_alogo_pedidos_especiales_v1') || '[]');
+        if (!Array.isArray(listaPe)) listaPe = [];
+    } catch {
+        listaPe = [];
+    }
+
+    const peCfg = (() => {
+        try { return JSON.parse(localStorage.getItem('cat_alogo_especiales_cfg_v1') || 'null') || {}; }
+        catch { return {}; }
+    })();
+    const plantillasPe = Array.isArray(peCfg.plantillas) ? peCfg.plantillas : [];
+    const prodsLocal = obtenerProductosCatWeb();
+
+    const itemsPe = (ped.items || []).map(it => {
+        const esEnc = Boolean(it.esEncargo || it.sinStock || String(it.prodId || '').startsWith('pe_tpl_'));
+        const cant = Math.max(0.001, Number(it.cantidad) || 1);
+        const precio = Math.max(0, Number(it.precioUnit) || 0);
+        let costo = Math.max(0, Number(it.costoUnit) || 0);
+
+        if (esEnc) {
+            const tplId = String(it.prodId || '').replace(/^pe_tpl_/, '');
+            const tpl = plantillasPe.find(t => String(t.id) === tplId);
+            if (tpl && costo <= 0) costo = Number(tpl.costoUnit) || 0;
+        } else if (it.prodId && costo <= 0) {
+            const pr = prodsLocal.find(x => String(x.id) === String(it.prodId));
+            if (pr) costo = Number(pr.precioCosto) || 0;
+        }
+
+        return {
+            tipo: esEnc ? 'plantilla' : (it.prodId ? 'inventario' : 'libre'),
+            prodId: esEnc ? null : (it.prodId || null),
+            varIdx: it.varIdx !== undefined ? it.varIdx : null,
+            sku: it.sku || '',
+            descripcion: it.nombre || 'Ítem Cat-Web',
+            cantidad: cant,
+            unidad: it.unidadMedida || 'u.',
+            precioUnit: precio,
+            costoUnit: costo,
+            subtotal: Math.round(cant * precio * 100) / 100
+        };
+    });
+
+    if (Number(ped.costoEnvio) > 0) {
+        itemsPe.push({
+            tipo: 'libre',
+            prodId: null,
+            descripcion: 'Envío a domicilio (Cat-Web)',
+            cantidad: 1,
+            unidad: 'u.',
+            precioUnit: Number(ped.costoEnvio),
+            costoUnit: 0,
+            subtotal: Number(ped.costoEnvio)
+        });
+    }
+
+    const totalPe = Math.round(itemsPe.reduce((a, i) => a + i.subtotal, 0) * 100) / 100;
+    const costoPe = Math.round(itemsPe.reduce((a, i) => a + (i.cantidad * i.costoUnit), 0) * 100) / 100;
+    const maxNumPe = listaPe.reduce((max, item) => {
+        const m = String(item?.codigo || '').match(/PE-(\d+)/i);
+        return m ? Math.max(max, parseInt(m[1], 10) || 0) : max;
+    }, 0);
+    const codigoPe = `PE-${String(maxNumPe + 1).padStart(4, '0')}`;
+    const ahoraIso = new Date().toISOString();
+
+    const detallesEnvio = ped.modalidad === 'envio'
+        ? `🛵 Envío: ${[ped.direccion, ped.tipoVivienda, ped.referencia].filter(Boolean).join(' • ')}`
+        : '🏪 Retiro en local';
+    const notasItems = (ped.items || [])
+        .filter(i => String(i.notaItem || '').trim())
+        .map(i => `${i.nombre}: ${i.notaItem}`)
+        .join(' | ');
+    const espec = [detallesEnvio, ped.notas ? `Nota: ${ped.notas}` : '', notasItems].filter(Boolean).join(' • ');
+
+    const nuevoPe = {
+        id: `pe-${Date.now()}`,
+        codigo: codigoPe,
+        fechaCreacion: ahoraIso,
+        fechaEntrega: null,
+        estadoOperativo: 'pendiente',
+        estadoFinanciero: 'sin_pago',
+        clienteId: null,
+        clienteNombre: ped.clienteNombre || 'Cliente Web',
+        clienteWhatsapp: ped.clienteTelefono || '',
+        origen: 'web',
+        responsable: 'Cat-Web',
+        titulo: itemsPe[0]?.descripcion ? `${itemsPe[0].descripcion}${itemsPe.length > 1 ? ` (+${itemsPe.length - 1})` : ''}` : `Pedido Web ${ped.codigo}`,
+        especificaciones: espec,
+        refArchivo: `Cat-Web ${ped.codigo} • Pago: ${ped.medioPago || 'A coordinar'}`,
+        notaInterna: '',
+        items: itemsPe,
+        stockDescontado: false,
+        total: totalPe,
+        costoEstimado: costoPe,
+        montoPagado: 0,
+        saldoPendiente: totalPe,
+        saldoEnCtaCte: 0,
+        pagos: [],
+        historial: [{ fecha: ahoraIso, accion: `Derivado desde Cat-Web (${ped.codigo})` }],
+        archivado: false,
+        updatedAtMs: Date.now()
+    };
+
+    listaPe.unshift(nuevoPe);
+    localStorage.setItem('cat_alogo_pedidos_especiales_v1', JSON.stringify(listaPe));
+    window.actualizarBadgePedidosEspeciales?.();
+
+    ped.pedidoEspecialCodigo = codigoPe;
+    if (ped.estado === 'nuevo') ped.estado = 'preparando';
+    guardarPedidosCatWeb(pedidosWeb);
+    window.sincronizarEstadoPedidoEnNubeCw?.(ped);
+
+    document.getElementById('modal-cw-ticket')?.classList.remove('active');
+    renderizarTodoCatWeb();
+
+    if (confirm(`✅ Pedido creado como ${codigoPe} en Pedidos Especiales.\n\n¿Querés ir a Pedidos Especiales ahora para poner fecha de entrega o cobrar seña?`)) {
+        document.querySelector('.nav-link[data-vista="pedidos-especiales"]')?.click();
+    }
+}
+
 function imprimirComandaDepositoCw(pedido) {
     if (!pedido) return;
     const cfg = obtenerConfigCatWeb();
@@ -1286,6 +1923,7 @@ renderizarVistaPreviaTiendaCw = function (cfg, visibles) {
 
     const grupos = Array.isArray(cfg.gruposMenu) ? cfg.gruposMenu.filter(g => (g.categorias || []).length > 0) : [];
     if (grupos.length === 0) return;
+    visibles = [...obtenerPlantillasWebActivasCw(), ...(Array.isArray(visibles) ? visibles : [])];
 
     const catsEl = document.getElementById('cw-prev-cats');
     if (catsEl) {
@@ -1364,7 +2002,8 @@ function enlazarEventosCatWebEtapa2() {
             guardarPedidosCatWeb(pedidos);
             window.sincronizarEstadoPedidoEnNubeCw?.(ped);
             renderizarTodoCatWeb();
-        } else if (act === 'facturar') facturarPedidoWebEnPosCw(oid);
+        } else if (act === 'a-especiales') enviarPedidoWebAPedidosEspecialesCw(oid);
+        else if (act === 'facturar') facturarPedidoWebEnPosCw(oid);
         else if (act === 'despachar') despacharPedidoWebCw(oid, false);
         else if (act === 'cancelar') {
             if (!confirm(`¿Cancelar el pedido ${ped.codigo}?`)) return;
@@ -1491,7 +2130,8 @@ function enlazarEventosCatWebEtapa2() {
         const ped = pedidos.find(p => p.id === window.cwState.ticketActivoId);
         if (!ped) return;
 
-        if (act === 'facturar') facturarPedidoWebEnPosCw(ped.id);
+        if (act === 'a-especiales') enviarPedidoWebAPedidosEspecialesCw(ped.id);
+        else if (act === 'facturar') facturarPedidoWebEnPosCw(ped.id);
         else if (act === 'preparar') {
             ped.estado = 'preparando';
             guardarPedidosCatWeb(pedidos);
@@ -1659,6 +2299,11 @@ async function publicarPersonalizacionEnVendorsCw(cfgInput) {
         tipoEnvio,
         valorEnvio,
         ocultarSinStock: !!cfg.ocultarSinStock,
+        tiendaAbierta: cfg.tiendaAbierta !== false,
+        mensajeCerrado: cfg.mensajeCerrado || 'Estamos cerrados por el momento. ¡Volvemos pronto!',
+        horarioAutoActivo: !!cfg.horarioAutoActivo,
+        horaApertura: cfg.horaApertura || '09:00',
+        horaCierre: cfg.horaCierre || '20:00',
         slug: cfg.slug || (cfg.nombre || uid).toLowerCase().replace(/[^a-z0-9]/g, ''),
         updatedAt: new Date().toISOString(),
         updatedAtMs: Date.now(),
@@ -2333,6 +2978,8 @@ function renderizarRadarPedidosCw() {
                         <strong>${escaparHtmlCw(p.codigo)}</strong>
                         <span class="cw-st-pill st-${escaparHtmlCw(p.estado)}">${etiquetasEstado[p.estado]}</span>
                         ${p.ticketPosNumero ? `<span class="cw-soft-pill">🧾 ${escaparHtmlCw(p.ticketPosNumero)}</span>` : ''}
+                        ${p.pedidoEspecialCodigo ? `<span class="cw-soft-pill" style="background:#eef2ff;color:#4338ca;border-color:#c7d2fe;">📋 ${escaparHtmlCw(p.pedidoEspecialCodigo)}</span>` : ''}
+                        ${(p.items || []).some(i => i.esEncargo || String(i.prodId || '').startsWith('pe_tpl_')) ? `<span class="cw-soft-pill" style="background:#faf5ff;color:#7e22ce;border-color:#e9d5ff;">📌 Incluye Encargo</span>` : ''}
                         <span class="cw-compact-meta"><strong>${escaparHtmlCw(p.clienteNombre)}</strong> • ${horaTxt} • ${(p.items || []).length} ítem(s)</span>
                     </div>
                     <div class="cw-compact-right">
@@ -2365,6 +3012,8 @@ function renderizarRadarPedidosCw() {
                         <strong>${escaparHtmlCw(p.codigo)}</strong>
                         <span class="cw-st-pill st-${escaparHtmlCw(p.estado)}">${etiquetasEstado[p.estado] || p.estado}</span>
                         ${p.ticketPosNumero ? `<span class="cw-soft-pill">🧾 ${escaparHtmlCw(p.ticketPosNumero)}</span>` : ''}
+                        ${p.pedidoEspecialCodigo ? `<span class="cw-soft-pill" style="background:#eef2ff;color:#4338ca;border-color:#c7d2fe;">📋 ${escaparHtmlCw(p.pedidoEspecialCodigo)}</span>` : ''}
+                        ${(p.items || []).some(i => i.esEncargo || String(i.prodId || '').startsWith('pe_tpl_')) ? `<span class="cw-soft-pill" style="background:#faf5ff;color:#7e22ce;border-color:#e9d5ff;">📌 Incluye Encargo</span>` : ''}
                         <span style="font-size:0.71rem; color:#64748b;">🕒 ${horaTxt}</span>
                     </div>
                     <div class="cw-order-total-box">
@@ -2399,6 +3048,7 @@ function renderizarRadarPedidosCw() {
                         ${!yaFacturado ? `
                             <button type="button" class="cw-btn cw-btn-danger-soft cw-btn-sm" data-oact="cancelar">✕ Cancelar</button>
                             ${p.estado === 'nuevo' ? `<button type="button" class="cw-btn cw-btn-light cw-btn-sm" data-oact="preparar">👍 Preparar</button>` : ''}
+                            ${!p.pedidoEspecialCodigo ? `<button type="button" class="cw-btn cw-btn-indigo cw-btn-sm" data-oact="a-especiales" title="Gestionar con seña y fecha de entrega en Pedidos Especiales">📋 A Especiales</button>` : ''}
                             <button type="button" class="cw-btn cw-btn-primary cw-btn-sm" data-oact="facturar">🏪 Confirmar y Facturar en POS</button>
                         ` : `
                             <button type="button" class="cw-btn cw-btn-indigo cw-btn-sm" data-oact="despachar">📦 Marcar Despachado</button>
@@ -2520,6 +3170,28 @@ if (!window._cwAuthVendorListener) {
         if (document.getElementById('catweb-module-root')) renderizarRadarPedidosCw();
     });
     document.addEventListener('DOMContentLoaded', conectarPuenteFirebaseCw);
+
+    // Detector automático de cambios sin publicar en Cat-Web
+    if (!window._cwDirtyObserverBound) {
+        const CLAVES_PUBLICAS_CW = new Set([
+            'cat_alogo_productos_v1',
+            'cat_alogo_especiales_cfg_v1',
+            'cat_alogo_medios_pago_v1'
+        ]);
+        const _origSetItemDirty = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+            const r = _origSetItemDirty.call(this, key, value);
+            if (this === window.localStorage && CLAVES_PUBLICAS_CW.has(key)) {
+                _origSetItemDirty.call(this, STORAGE_KEY_CW_DIRTY, '1');
+                if (document.getElementById('btn-cw-sincronizar')) {
+                    actualizarIndicadorCambiosCw();
+                }
+            }
+            return r;
+        };
+        window._cwDirtyObserverBound = true;
+    }
+
     window._cwAuthVendorListener = true;
 }
 

@@ -279,6 +279,11 @@
                 valorEnvio: String(envioValor),
                 envioValor,
                 ocultarSinStock: webCfg.ocultarSinStock !== false,
+                tiendaAbierta: webCfg.tiendaAbierta !== false,
+                mensajeCerrado: webCfg.mensajeCerrado || 'Estamos cerrados por el momento. ¡Volvemos pronto!',
+                horarioAutoActivo: !!webCfg.horarioAutoActivo,
+                horaApertura: webCfg.horaApertura || '09:00',
+                horaCierre: webCfg.horaCierre || '20:00',
                 agrupacionesWeb,
                 gruposMenu,
                 updatedAtMs: Date.now(),
@@ -344,6 +349,66 @@
                 operaciones.push({ tipo: 'set', ref: productsCol.doc(prodId), data: docPublico });
             }
 
+            // Publicar Plantillas Temporales de Pedidos Especiales marcadas para Cat-Web
+            let encargosPublicados = 0;
+            try {
+                const peCfg = leerJson('cat_alogo_especiales_cfg_v1', null);
+                const hoyYmd = new Date().toISOString().slice(0, 10);
+                if (peCfg && peCfg.habilitado !== false && Array.isArray(peCfg.plantillas)) {
+                    peCfg.plantillas.forEach((pl) => {
+                        if (!pl || !pl.publicarWeb || pl.archivada) return;
+                        if (pl.vigenciaHasta && String(pl.vigenciaHasta) < hoyYmd) return;
+
+                        const docId = `pe_tpl_${String(pl.id)}`;
+                        const partesDesc = ['📋 Por Encargo'];
+                        if (pl.categoria) partesDesc.push(String(pl.categoria).trim());
+                        if (pl.demoraTxt) partesDesc.push(`⏱️ ${String(pl.demoraTxt).trim()}`);
+                        if (pl.vigenciaHasta) partesDesc.push(`Vigente hasta ${pl.vigenciaHasta}`);
+                        const descTxt = partesDesc.join(' • ');
+
+                        const docEncargo = {
+                            id: docId,
+                            sku: 'ENCARGO',
+                            nombre: String(pl.nombre || 'Pedido por Encargo').trim(),
+                            categoria: '📋 Por Encargo',
+                            descripcion: descTxt,
+                            descripcionCorta: descTxt,
+                            precio: Math.max(0, Number(pl.precioUnit) || 0),
+                            precioOferta: 0,
+                            stock: 999,
+                            controlarStock: false,
+                            esEncargo: true,
+                            sinStock: true,
+                            plantillaId: String(pl.id),
+                            demoraTxt: String(pl.demoraTxt || '').trim(),
+                            vigenciaHasta: String(pl.vigenciaHasta || '').trim(),
+                            familia: 'unidad',
+                            familiaMedicion: 'unidad',
+                            unidadVenta: 'U',
+                            unidadMedida: 'U',
+                            aceptaDecimales: false,
+                            imagenes: [],
+                            imagen_url: '',
+                            imagen: '',
+                            variantes: [],
+                            variantesDetalle: [],
+                            publicado: true,
+                            publicarWeb: true,
+                            enCatalogo: true,
+                            visible: true,
+                            updatedAtMs: Date.now(),
+                            updatedBy: 'web_pc'
+                        };
+
+                        idsPublicados.add(docId);
+                        operaciones.push({ tipo: 'set', ref: productsCol.doc(docId), data: docEncargo });
+                        encargosPublicados++;
+                    });
+                }
+            } catch (ePe) {
+                console.warn('No se pudieron leer plantillas temporales para Cat-Web:', ePe);
+            }
+
             const snapRemotos = await productsCol.get();
             let eliminadosNube = 0;
             snapRemotos.forEach((docSnap) => {
@@ -374,12 +439,13 @@
                 ultimaSync: new Date().toISOString()
             };
             localStorage.setItem(STORAGE_KEY_WEB_CFG, JSON.stringify(nuevaCfgWeb));
+            window.marcarCambiosCatWebPendientes?.(false);
             refrescarUiCatWebSiAbierta();
 
             alert(
                 `✅ ¡Cat-Web sincronizado en vivo!\n\n` +
                 `• Enlace: ${(nuevaCfgWeb.baseUrl || BASE_URL_DEFAULT).replace(/\/+$/, '')}/${slug}\n` +
-                `• Productos visibles online: ${idsPublicados.size}\n` +
+                `• Productos visibles online: ${idsPublicados.size - encargosPublicados}${encargosPublicados > 0 ? ` (+ ${encargosPublicados} por encargo)` : ''}\n` +
                 `• Productos fantasma / ocultos limpiados de la nube: ${eliminadosNube}\n` +
                 `• Costo de envío: ${envioTipo === 'gratis' ? 'Gratis' : (envioTipo === 'porcentaje' ? envioValor + '%' : fmtArs(envioValor))}`
             );
@@ -436,6 +502,11 @@
             envioTipo,
             envioValor,
             ocultarSinStock: d.ocultarSinStock !== undefined ? !!d.ocultarSinStock : (actual.ocultarSinStock !== false),
+            tiendaAbierta: d.tiendaAbierta !== undefined ? !!d.tiendaAbierta : (actual.tiendaAbierta !== false),
+            mensajeCerrado: d.mensajeCerrado || actual.mensajeCerrado || 'Estamos cerrados por el momento. ¡Volvemos pronto!',
+            horarioAutoActivo: d.horarioAutoActivo !== undefined ? !!d.horarioAutoActivo : !!actual.horarioAutoActivo,
+            horaApertura: d.horaApertura || actual.horaApertura || '09:00',
+            horaCierre: d.horaCierre || actual.horaCierre || '20:00',
             gruposMenu,
             ultimaSync: new Date().toISOString()
         };
@@ -484,6 +555,8 @@
             cantidad: Number(it.cantidad) || 1,
             precioUnit: Number(it.precioUnit ?? it.precioFinal ?? it.precio) || 0,
             unidadMedida: it.unidadMedida || it.unidadVenta || 'Unidad',
+            esEncargo: Boolean(it.esEncargo || String(it.prodId || it.id || '').startsWith('pe_tpl_')),
+            sinStock: Boolean(it.sinStock || it.esEncargo || String(it.prodId || it.id || '').startsWith('pe_tpl_')),
             notaItem: String(it.notaItem || it.nota || it.aclaracion || '').trim()
         }));
 
@@ -675,6 +748,7 @@
                 .set({
                     estado: pedido.estado,
                     ticketPosNumero: pedido.ticketPosNumero || '',
+                    pedidoEspecialCodigo: pedido.pedidoEspecialCodigo || '',
                     updatedAtMs: Date.now(),
                     updatedBy: 'web_pc'
                 }, { merge: true });
@@ -706,7 +780,7 @@
         for (const it of items) {
             const prodId = String(it.prodId || it.id || '');
             const cant = Number(it.cantidad) || 0;
-            if (!prodId || cant <= 0) continue;
+            if (!prodId || cant <= 0 || it.esEncargo || it.sinStock || prodId.startsWith('pe_tpl_')) continue;
 
             const prodLocal = productosLocales.find(p => String(p.id) === prodId);
             const tieneVariantes = Array.isArray(prodLocal?.variantesDetalle) && prodLocal.variantesDetalle.length > 0;
