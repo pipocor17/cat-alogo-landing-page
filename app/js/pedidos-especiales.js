@@ -306,6 +306,17 @@
                 unidadMedida: 'Unidad'
             }];
 
+        const pagadoDespues = esCtaCte
+            ? (Number(pedido.montoPagado) || 0)
+            : Math.round(((Number(pedido.montoPagado) || 0) + montoClean) * 100) / 100;
+        const ctaCteDespues = esCtaCte
+            ? Math.round(((Number(pedido.saldoEnCtaCte) || 0) + montoClean) * 100) / 100
+            : (Number(pedido.saldoEnCtaCte) || 0);
+        const saldoDespues = Math.max(0, Math.round((pedido.total - pagadoDespues - ctaCteDespues) * 100) / 100);
+        const notaFinanciera = saldoDespues > 0.01
+            ? `Total: ${fmtArsPe(pedido.total)} • Resta abonar: ${fmtArsPe(saldoDespues)}`
+            : `Total: ${fmtArsPe(pedido.total)} • Pedido saldado`;
+
         const ticketVenta = {
             id: ventaId,
             numeroTicket: `${pedido.codigo}-${esSena ? 'S' : 'P'}${((pedido.pagos || []).length + 1)}`,
@@ -330,9 +341,7 @@
             origen: 'pc',
             tipoOperacion: 'pedido_especial',
             pedidoEspecialId: pedido.id,
-            nota: resumenItemsTxt
-                ? `Pedido Especial ${pedido.codigo} • ${resumenItemsTxt}`
-                : `Pedido Especial ${pedido.codigo}`
+            nota: notaFinanciera
         };
 
         ventas.unshift(ticketVenta);
@@ -1074,7 +1083,9 @@
                 ped.pagos.forEach(pg => {
                     const vMatch = ventasFin.find(v => String(v.id) === String(pg.ventaId));
                     if (!vMatch) return;
-                    vMatch.nota = resumenAct ? `Pedido Especial ${ped.codigo} • ${resumenAct}` : `Pedido Especial ${ped.codigo}`;
+                    vMatch.nota = ped.saldoPendiente > 0.01
+                        ? `Total: ${fmtArsPe(ped.total)} • Resta abonar: ${fmtArsPe(ped.saldoPendiente)}`
+                        : `Total: ${fmtArsPe(ped.total)} • Pedido saldado`;
                     if (Array.isArray(vMatch.items) && vMatch.items.length === 1 && vMatch.items[0].sinStock) {
                         const pref = pg.tipo === 'cta_cte' ? `Fiado ${ped.codigo}` : (pg.tipo === 'sena' ? `Seña ${ped.codigo}` : `Cobro ${ped.codigo}`);
                         vMatch.items[0].nombre = resumenAct ? `${pref} • ${ped.titulo} (${resumenAct})` : `${pref} • ${ped.titulo}`;
@@ -1807,7 +1818,10 @@
                     String(v.numeroTicket || '').startsWith(`${ped.codigo}-`);
                 if (!coincide) return;
 
-                const nuevaNota = `Pedido Especial ${ped.codigo} • ${resumen}`;
+                const saldoAct = Math.max(0, Number(ped.saldoPendiente) || 0);
+                const nuevaNota = saldoAct > 0.01
+                    ? `Total: ${fmtArsPe(ped.total)} • Resta abonar: ${fmtArsPe(saldoAct)}`
+                    : `Total: ${fmtArsPe(ped.total)} • Pedido saldado`;
                 if (v.nota !== nuevaNota) {
                     v.nota = nuevaNota;
                     cambio = true;
