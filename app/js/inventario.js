@@ -60,6 +60,18 @@ function inicializarInventario() {
         });
     }
 
+    // Botón "🔖 Etiquetas" (lote de códigos de barras A4 / térmico)
+    const btnEtiquetasLote = document.getElementById('btn-inv-etiquetas-lote');
+    if (btnEtiquetasLote) {
+        btnEtiquetasLote.addEventListener('click', () => {
+            if (window.CatAlogoEtiquetas?.abrirModal) {
+                window.CatAlogoEtiquetas.abrirModal();
+            } else {
+                alert('No se cargó etiquetas-pdf.js. Recargá la página con Ctrl + F5.');
+            }
+        });
+    }
+
     // Botón "🖨️ Exportar / Imprimir"
     const btnExportarImp = document.getElementById('btn-inv-exportar-imprimir');
     const modalExportar = document.getElementById('modal-inv-exportar');
@@ -1946,6 +1958,16 @@ if (!window._invToggleStudioDelegado) {
                 btnDup.title = 'Clonar este producto para cargar una variante o sabor similar';
                 targetBtns.appendChild(btnDup);
             }
+
+            if (!card.querySelector('.btn-etiqueta-prod')) {
+                const btnEtq = document.createElement('button');
+                btnEtq.type = 'button';
+                btnEtq.className = 'mini-btn btn-etiqueta-prod';
+                btnEtq.setAttribute('data-etq-id', pid);
+                btnEtq.textContent = '🔖 Etiqueta';
+                btnEtq.title = 'Imprimir etiquetas con código de barras de este producto y sus variantes';
+                targetBtns.appendChild(btnEtq);
+            }
         });
     }
 
@@ -2081,6 +2103,7 @@ if (!window._invToggleStudioDelegado) {
                     </td>
                     <td>
                         <div class="inv-ft-actions">
+                            <button type="button" class="inv-ft-ico-btn btn-etiqueta-prod" data-etq-id="${escHtmlInv(pid)}" title="Imprimir etiquetas con código de barras">🔖</button>
                             <button type="button" class="inv-ft-ico-btn btn-duplicar-prod" data-dup-id="${escHtmlInv(pid)}" title="Duplicar producto">📋</button>
                             <button type="button" class="inv-ft-ico-btn btn-story-trigger" data-id="${escHtmlInv(pid)}" data-title="${escHtmlInv(p.nombre)}" data-price="${escHtmlInv(precioStr)}" data-old="${escHtmlInv(oldStr)}" title="Enviar a Estudio IA">✨</button>
                             <button type="button" class="inv-ft-ico-btn btn-editar-prod" data-id="${escHtmlInv(pid)}" title="Editar ficha completa">✏️</button>
@@ -2187,6 +2210,7 @@ if (!window._invToggleStudioDelegado) {
                             <button type="button" class="inv-ft-ico-btn btn-toggle-pdf ${enPdf ? 'is-on-pdf' : 'is-off'}" data-id="${escHtmlInv(pid)}" title="${enPdf ? 'Visible en PDF' : 'Oculto en PDF'}">📄</button>
                         </div>
                         <div class="inv-gc-actions">
+                            <button type="button" class="inv-ft-ico-btn btn-etiqueta-prod" data-etq-id="${escHtmlInv(pid)}" title="Imprimir etiquetas con código de barras">🔖</button>
                             <button type="button" class="inv-ft-ico-btn btn-duplicar-prod" data-dup-id="${escHtmlInv(pid)}" title="Duplicar">📋</button>
                             <button type="button" class="inv-ft-ico-btn btn-story-trigger" data-id="${escHtmlInv(pid)}" data-title="${escHtmlInv(p.nombre)}" data-price="${escHtmlInv(precioLabel)}" data-old="${escHtmlInv(oldLabel)}" title="Estudio IA">✨</button>
                             <button type="button" class="inv-ft-ico-btn btn-editar-prod" data-id="${escHtmlInv(pid)}" title="Editar ficha">✏️</button>
@@ -2567,6 +2591,12 @@ if (!window._invToggleStudioDelegado) {
                 if (dupBtn) {
                     e.stopPropagation();
                     duplicarProductoInv(dupBtn.getAttribute('data-dup-id'));
+                    return;
+                }
+                const etqBtn = e.target.closest('.btn-etiqueta-prod');
+                if (etqBtn) {
+                    e.stopPropagation();
+                    window.CatAlogoEtiquetas?.abrirModal?.(etqBtn.getAttribute('data-etq-id'));
                     return;
                 }
                 const expVarBtn = e.target.closest('.inv-ft-expand-var');
