@@ -4068,6 +4068,21 @@ function calcularSaldoNetoMediosPeriodoFin(m) {
         .sort((a, b) => Math.abs(b.neto) - Math.abs(a.neto));
 }
 
+function esVentaPedidoEspecialFin(v) {
+    if (!v) return false;
+    return v.tipoOperacion === 'pedido_especial' ||
+        Boolean(v.pedidoEspecialId) ||
+        /^PE-\d+/i.test(String(v.numeroTicket || '').trim()) ||
+        String(v.id || '').startsWith('vta-pe-');
+}
+
+function esMovPedidoEspecialFin(mov) {
+    if (!mov) return false;
+    return String(mov.id || '').startsWith('finmov-devpe-') ||
+        /devoluci[oó]n de se[ñn]a/i.test(String(mov.categoria || '')) ||
+        /\bPE-\d+/i.test(String(mov.concepto || ''));
+}
+
 function construirOperacionesEnriquecidasFin(m) {
     const rango = m.rango;
     const enRango = (iso) => {
@@ -4098,14 +4113,16 @@ function construirOperacionesEnriquecidasFin(m) {
             const extra = [c > 1 ? `${c}c` : '', p.tarjetaMarca || ''].filter(Boolean).join(' ');
             return extra ? `${p.medio} (${extra})` : p.medio;
         }).join(' + ') || 'Efectivo';
-        const esWeb = v.canal === 'web';
-        const esApp = !esWeb && (v.canal === 'app' || v.origen === 'app' || String(v.numeroTicket || '').startsWith('APP-'));
+        const esEspecial = esVentaPedidoEspecialFin(v);
+        const esWeb = !esEspecial && v.canal === 'web';
+        const esApp = !esEspecial && !esWeb && (v.canal === 'app' || v.origen === 'app' || String(v.numeroTicket || '').startsWith('APP-'));
 
         lista.push({
             fecha: v.fecha,
             tipo: 'in',
-            canal: esWeb ? 'web' : (esApp ? 'app' : 'pos'),
-            origen: esWeb ? '🌐 Cat-Web' : (esApp ? '📱 Venta App' : '🏪 Venta POS'),
+            canal: esEspecial ? 'especiales' : (esWeb ? 'web' : (esApp ? 'app' : 'pos')),
+            esEspecial,
+            origen: esEspecial ? '📋 Especial' : (esWeb ? '🌐 Cat-Web' : (esApp ? '📱 Venta App' : '🏪 Venta POS')),
             estadoTxt,
             estadoClass,
             concepto: `${v.numeroTicket} • ${v.clienteNombre || 'Consumidor Final'}`,
@@ -4138,11 +4155,13 @@ function construirOperacionesEnriquecidasFin(m) {
     obtenerMovimientosFinanzas().forEach(mov => {
         if (!enRango(mov.fecha)) return;
         const esIng = mov.tipo === 'ingreso';
+        const esEspMov = esMovPedidoEspecialFin(mov);
         lista.push({
             fecha: mov.fecha,
             tipo: esIng ? 'in' : 'out',
             canal: esIng ? 'ingreso' : 'egreso',
-            origen: esIng ? 'Ingreso Manual' : 'Gasto OPEX',
+            esEspecial: esEspMov,
+            origen: esEspMov ? '📋 Dev. Seña' : (esIng ? 'Ingreso Manual' : 'Gasto OPEX'),
             estadoTxt: 'PAGADO',
             estadoClass: 'est-pagado',
             concepto: `${mov.categoria || ''} • ${mov.concepto || ''}`,
@@ -4343,6 +4362,7 @@ function aplicarMejorasParidadAppEnFinanzas(m) {
     const opsVisibles = todasOps.filter(op => {
         if (filtro === 'pos') return op.canal === 'pos' || op.canal === 'app';
         if (filtro === 'web') return op.canal === 'web';
+        if (filtro === 'especiales') return Boolean(op.esEspecial || op.canal === 'especiales');
         if (filtro === 'egresos') return op.tipo === 'out';
         return true;
     });
@@ -5101,9 +5121,10 @@ function abrirModalTicketFinanzas(venta) {
 
     setTxt('fin-tk-comercio', obtenerNombreComercioFin().toUpperCase());
     setTxt('fin-tk-numero', `TICKET #${String(venta.numeroTicket || '').replace(/^T-/, '')}`);
-    const esWebTk = venta.canal === 'web';
-    const esAppTk = !esWebTk && (venta.canal === 'app' || venta.origen === 'app' || String(venta.numeroTicket || '').startsWith('APP-'));
-    setTxt('fin-tk-canal', esWebTk ? '🌐 Cat-Web' : (esAppTk ? '📱 Venta App' : '🏪 POS Mostrador'));
+    const esEspTk = esVentaPedidoEspecialFin(venta);
+    const esWebTk = !esEspTk && venta.canal === 'web';
+    const esAppTk = !esEspTk && !esWebTk && (venta.canal === 'app' || venta.origen === 'app' || String(venta.numeroTicket || '').startsWith('APP-'));
+    setTxt('fin-tk-canal', esEspTk ? '📋 Pedido Especial' : (esWebTk ? '🌐 Cat-Web' : (esAppTk ? '📱 Venta App' : '🏪 POS Mostrador')));
     setTxt('fin-tk-fecha', `📅 ${fechaValida ? fObj.toLocaleDateString('es-AR') : '—'}`);
     setTxt('fin-tk-hora', `🕒 ${fechaValida ? fObj.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '—'} hs`);
     setTxt('fin-tk-cliente', `👤 ${venta.clienteNombre || 'Consumidor Final'}`);
