@@ -873,8 +873,47 @@ function abrirModalPersonalizarCw() {
     window.cwState.draftEnvioTipo = cfg.envioTipo || 'fijo';
 
     const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
-    setVal('cw-inp-base-url', cfg.baseUrl);
+    const DEFAULT_BASE_URL_CW = 'https://catalogo-web-chi.vercel.app';
+    setVal('cw-inp-base-url', (cfg.baseUrl || '').trim() || DEFAULT_BASE_URL_CW);
     setVal('cw-inp-slug', cfg.slug);
+
+    const inpBaseUrl = document.getElementById('cw-inp-base-url');
+    if (inpBaseUrl && !document.getElementById('btn-cw-reset-base-url')) {
+        const rowWrap = document.createElement('div');
+        rowWrap.style.cssText = 'display:flex; align-items:center; gap:0.4rem; width:100%;';
+        inpBaseUrl.parentNode.insertBefore(rowWrap, inpBaseUrl);
+        inpBaseUrl.style.flex = '1';
+        inpBaseUrl.style.minWidth = '0';
+        rowWrap.appendChild(inpBaseUrl);
+
+        const btnResetUrl = document.createElement('button');
+        btnResetUrl.type = 'button';
+        btnResetUrl.id = 'btn-cw-reset-base-url';
+        btnResetUrl.className = 'cw-btn cw-btn-light cw-btn-sm';
+        btnResetUrl.style.cssText = 'white-space:nowrap; flex-shrink:0;';
+        btnResetUrl.textContent = '↺ Restablecer';
+        btnResetUrl.title = `Volver al dominio oficial (${DEFAULT_BASE_URL_CW})`;
+
+        const actualizarEstadoBtnReset = () => {
+            const actual = (inpBaseUrl.value || '').trim().replace(/\/+$/, '');
+            const distinto = actual !== DEFAULT_BASE_URL_CW;
+            btnResetUrl.style.borderColor = distinto ? '#f59e0b' : '';
+            btnResetUrl.style.background = distinto ? '#fffbeb' : '';
+            btnResetUrl.style.color = distinto ? '#b45309' : '';
+        };
+
+        btnResetUrl.addEventListener('click', () => {
+            inpBaseUrl.value = DEFAULT_BASE_URL_CW;
+            actualizarEstadoBtnReset();
+            btnResetUrl.textContent = '✅ Restaurado';
+            setTimeout(() => { btnResetUrl.textContent = '↺ Restablecer'; }, 1300);
+        });
+
+        inpBaseUrl.addEventListener('input', actualizarEstadoBtnReset);
+        rowWrap.appendChild(btnResetUrl);
+        inpBaseUrl._actualizarEstadoBtnReset = actualizarEstadoBtnReset;
+    }
+    inpBaseUrl?._actualizarEstadoBtnReset?.();
     setVal('cw-inp-color', cfg.colorPrimario);
     setVal('cw-inp-nombre', cfg.nombre);
     setVal('cw-inp-whatsapp', cfg.whatsapp);
@@ -991,7 +1030,7 @@ async function guardarPersonalizacionCw(e) {
 
     const nuevo = {
         ...actual,
-        baseUrl: (document.getElementById('cw-inp-base-url')?.value || 'https://catalogo-web-chi.vercel.app').trim(),
+        baseUrl: (document.getElementById('cw-inp-base-url')?.value || '').trim().replace(/\/+$/, '') || 'https://catalogo-web-chi.vercel.app',
         slug: slugFinal,
         colorPrimario: document.getElementById('cw-inp-color')?.value || '#059669',
         bannerImg: window.cwState.draftBanner,
