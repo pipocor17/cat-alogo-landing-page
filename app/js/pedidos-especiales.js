@@ -7,6 +7,40 @@
     const STORAGE_KEY_PE_CFG = 'cat_alogo_especiales_cfg_v1';
 
     const PERFILES_RUBRO = {
+        general: {
+            label: '🏪 Comercio General',
+            tarifas: [
+                { id: 'tar-srv', nombre: 'Servicio / Trabajo a Medida', unidad: 'trabajo', precioUnit: 5000, costoUnit: 1500, activa: true },
+                { id: 'tar-hr', nombre: 'Mano de Obra por Hora', unidad: 'hr.', precioUnit: 8000, costoUnit: 0, activa: true }
+            ]
+        },
+        gastronomia: {
+            label: '🍽️ Comida a Pedido / Pastelería',
+            tarifas: [
+                { id: 'tar-vianda', nombre: 'Vianda / Menú del Día', unidad: 'porción', precioUnit: 6500, costoUnit: 2800, activa: true },
+                { id: 'tar-emp', nombre: 'Empanadas / Tartas a Pedido', unidad: 'doc.', precioUnit: 12000, costoUnit: 4800, activa: true },
+                { id: 'tar-torta', nombre: 'Torta Temática (por kg)', unidad: 'kg', precioUnit: 18000, costoUnit: 7500, activa: true },
+                { id: 'tar-env-g', nombre: 'Envío a Domicilio', unidad: 'u.', precioUnit: 2000, costoUnit: 800, activa: true }
+            ]
+        },
+        costura: {
+            label: '🧵 Costura / Modista',
+            tarifas: [
+                { id: 'tar-ruedo', nombre: 'Ruedo de Pantalón / Pollera', unidad: 'u.', precioUnit: 4500, costoUnit: 400, activa: true },
+                { id: 'tar-cierre', nombre: 'Cambio de Cierre', unidad: 'u.', precioUnit: 5500, costoUnit: 1200, activa: true },
+                { id: 'tar-entalle', nombre: 'Entalle / Ajuste de Prenda', unidad: 'u.', precioUnit: 6500, costoUnit: 500, activa: true },
+                { id: 'tar-conf', nombre: 'Confección a Medida', unidad: 'trabajo', precioUnit: 18000, costoUnit: 4000, activa: true }
+            ]
+        },
+        jardineria: {
+            label: '🌿 Jardinería / Mantenimiento',
+            tarifas: [
+                { id: 'tar-pasto', nombre: 'Corte de Césped y Bordeado', unidad: 'visita', precioUnit: 15000, costoUnit: 2000, activa: true },
+                { id: 'tar-poda', nombre: 'Poda de Arbustos / Cercos', unidad: 'hr.', precioUnit: 10000, costoUnit: 1000, activa: true },
+                { id: 'tar-desm', nombre: 'Desmalezado por Superficie', unidad: 'm²', precioUnit: 350, costoUnit: 60, activa: true },
+                { id: 'tar-ret-r', nombre: 'Retiro de Ramas y Residuos', unidad: 'trabajo', precioUnit: 8000, costoUnit: 2500, activa: true }
+            ]
+        },
         libreria: {
             label: '📚 Librería / Imprenta',
             tarifas: [
@@ -14,14 +48,6 @@
                 { id: 'tar-col', nombre: 'Impresión Color', unidad: 'pág.', precioUnit: 250, costoUnit: 75, activa: true },
                 { id: 'tar-ani', nombre: 'Anillado con Tapas', unidad: 'u.', precioUnit: 1500, costoUnit: 450, activa: true },
                 { id: 'tar-pla', nombre: 'Plastificado A4', unidad: 'u.', precioUnit: 900, costoUnit: 250, activa: true }
-            ]
-        },
-        pasteleria: {
-            label: '🎂 Pastelería / Panadería',
-            tarifas: [
-                { id: 'tar-torta', nombre: 'Torta Temática (por kg)', unidad: 'kg', precioUnit: 18000, costoUnit: 7500, activa: true },
-                { id: 'tar-cup', nombre: 'Cupcakes Personalizados', unidad: 'doc.', precioUnit: 14000, costoUnit: 5000, activa: true },
-                { id: 'tar-caja', nombre: 'Caja / Presentación Especial', unidad: 'u.', precioUnit: 2500, costoUnit: 900, activa: true }
             ]
         },
         indumentaria: {
@@ -122,8 +148,8 @@
         if (!guardado || typeof guardado !== 'object') {
             const def = {
                 habilitado: true,
-                perfilRubro: 'libreria',
-                tarifas: PERFILES_RUBRO.libreria.tarifas.map(t => ({ ...t })),
+                perfilRubro: 'general',
+                tarifas: PERFILES_RUBRO.general.tarifas.map(t => ({ ...t })),
                 plantillas: [],
                 plantillasWhatsapp: { ...WA_TEMPLATES_DEFAULT }
             };
@@ -1367,7 +1393,7 @@
         const listTpl = document.getElementById('pe-cfg-plantillas-list');
         if (listTpl) {
             listTpl.innerHTML = cfg.plantillas.length === 0
-                ? `<div class="pe-muted-hint" style="text-align:center; padding:1rem;">Sin plantillas temporales aún (ej: Cuadernillos del mes).</div>`
+                ? `<div class="pe-muted-hint" style="text-align:center; padding:1rem;">Sin plantillas temporales aún (ej: combos, menús, trabajos de temporada o encargos repetitivos).</div>`
                 : cfg.plantillas.map(pl => `
                     <div class="pe-cfg-item ${pl.archivada ? 'is-archived' : ''}">
                         <div>
@@ -1409,18 +1435,18 @@
                         <header class="pe-modal-header">
                             <div>
                                 <h3>⚡ Cobrar Servicio / Tarifa Rápida</h3>
-                                <p>Suma fotocopias, impresiones o trabajos en el acto directo al ticket del POS (sin descontar stock).</p>
+                                <p>Suma servicios, mano de obra o trabajos en el acto directo al ticket del POS (sin descontar stock).</p>
                             </div>
                             <button type="button" class="pe-modal-close" id="btn-cerrar-pos-srv">✕</button>
                         </header>
                         <form id="form-pos-srv-rapido" class="pe-modal-body">
                             <div class="pe-field">
-                                <label for="pos-srv-tarifa-sel">Elegir Tarifa Preconfigurada</label>
+                                <label for="pos-srv-tarifa-sel">Elegir Tarifa / Servicio Preconfigurado</label>
                                 <select id="pos-srv-tarifa-sel" class="pe-input"></select>
                             </div>
                             <div class="pe-field">
                                 <label for="pos-srv-nombre">Descripción en el Ticket *</label>
-                                <input type="text" id="pos-srv-nombre" class="pe-input" placeholder="Ej: Fotocopia B&N" required>
+                                <input type="text" id="pos-srv-nombre" class="pe-input" placeholder="Ej: Servicio realizado, mano de obra o encargo" required>
                             </div>
                             <div class="pe-form-grid-3">
                                 <div class="pe-field">
@@ -1701,7 +1727,7 @@
             });
             guardarConfigPe(cfg);
             e.target.reset();
-            document.getElementById('pe-tar-unidad').value = 'pág.';
+            document.getElementById('pe-tar-unidad').value = 'u.';
             renderizarModalConfigPe();
         });
 
