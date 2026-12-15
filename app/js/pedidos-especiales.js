@@ -654,6 +654,51 @@
         renderizarTodoPedidosEspeciales();
     }
 
+    function eliminarPedidoEspecialPc(pedidoId) {
+        const pedidos = obtenerPedidosEspeciales();
+        const ped = pedidos.find(p => String(p.id) === String(pedidoId));
+        if (!ped) return;
+
+        const saldo = Math.max(0, Number(ped.saldoPendiente) || 0);
+        const avisoSaldo = (ped.estadoOperativo === 'entregado' && saldo > 0.01)
+            ? `\n\n⚠️ ATENCIÓN: Este pedido todavía tiene un SALDO PENDIENTE de ${fmtArsPe(saldo)}.`
+            : '';
+
+        const ok = confirm(
+            `¿Eliminar definitivamente ${ped.codigo} (${ped.titulo}) del historial?${avisoSaldo}\n\n` +
+            `Los pagos ya cobrados se conservan intactos en Finanzas.`
+        );
+        if (!ok) return;
+
+        const restantes = pedidos.filter(p => String(p.id) !== String(pedidoId));
+        guardarPedidosEspeciales(restantes);
+        window.CatAlogoSync?.procesarColaPendiente?.();
+        cerrarModalPe('modal-pe-ficha');
+        renderizarTodoPedidosEspeciales();
+    }
+
+    function vaciarHistorialEspecialesPc() {
+        const pedidos = obtenerPedidosEspeciales();
+        const elegibles = pedidos.filter(p =>
+            p.estadoOperativo === 'cancelado' ||
+            (p.estadoOperativo === 'entregado' && (Number(p.saldoPendiente) || 0) <= 0.01)
+        );
+        if (elegibles.length === 0) {
+            alert('No hay pedidos cancelados o entregados con saldo $0 para limpiar.');
+            return;
+        }
+        const ok = confirm(
+            `¿Eliminar ${elegibles.length} pedido(s) cancelados o entregados y saldados ($0) del historial?\n\n` +
+            `Los pedidos entregados con saldo pendiente NO se borran y tus registros de Finanzas quedan intactos.`
+        );
+        if (!ok) return;
+
+        const idsBorrar = new Set(elegibles.map(p => String(p.id)));
+        guardarPedidosEspeciales(pedidos.filter(p => !idsBorrar.has(String(p.id))));
+        window.CatAlogoSync?.procesarColaPendiente?.();
+        renderizarTodoPedidosEspeciales();
+    }
+
     /* ==========================================================================
        2 COMPROBANTES TÉRMICOS 80MM (TICKET CLIENTE + ORDEN INTERNA DE TRABAJO)
        ========================================================================== */
@@ -775,6 +820,9 @@
         const btnCobrar = (ped.saldoPendiente > 0.01 && ped.estadoOperativo !== 'cancelado')
             ? `<button type="button" class="pe-btn pe-btn-blue pe-btn-xs" data-pe-act="cobrar" data-pe-id="${escPe(ped.id)}">💵 Cobrar</button>`
             : '';
+        const btnEliminar = ['entregado', 'cancelado'].includes(ped.estadoOperativo)
+            ? `<button type="button" class="pe-btn pe-btn-danger pe-btn-xs" data-pe-act="eliminar" data-pe-id="${escPe(ped.id)}" title="Eliminar del historial">🗑️</button>`
+            : '';
 
         return `
             <article class="pe-order-card ${clsCard}">
@@ -814,6 +862,7 @@
                     <button type="button" class="pe-btn pe-btn-whatsapp pe-btn-xs" data-pe-act="wa" data-pe-id="${escPe(ped.id)}" title="Avisar por WhatsApp">💬</button>
                     <button type="button" class="pe-btn pe-btn-light pe-btn-xs" data-pe-act="ticket" data-pe-id="${escPe(ped.id)}" title="Comprobante 80mm Cliente">🧾</button>
                     <button type="button" class="pe-btn pe-btn-light pe-btn-xs" data-pe-act="duplicar" data-pe-id="${escPe(ped.id)}" title="Duplicar pedido">🔁</button>
+                    ${btnEliminar}
                 </div>
             </article>
         `;
@@ -952,7 +1001,14 @@
                 sec('🗓️ Próximos Días', grupos.proximos) +
                 sec('📌 Sin Fecha Definida', grupos.sinFecha);
         } else {
-            listCont.innerHTML = `<div class="pe-cards-grid">${filtrados.map(construirTarjetaPedidoHtml).join('')}</div>`;
+            const barraLimpiar = (st.tabActiva === 'historial' && !st.quickFilter)
+                ? `<div style="display:flex; justify-content:flex-end;">
+                    <button type="button" class="pe-btn pe-btn-danger pe-btn-xs" data-pe-act="vaciar-historial">
+                        🧹 Limpiar saldados y cancelados
+                    </button>
+                </div>`
+                : '';
+            listCont.innerHTML = `${barraLimpiar}<div class="pe-cards-grid">${filtrados.map(construirTarjetaPedidoHtml).join('')}</div>`;
         }
 
         actualizarBadgePedidosEspeciales();
@@ -1429,7 +1485,7 @@
                 <div>
                     ${ped.estadoOperativo !== 'cancelado' && ped.estadoOperativo !== 'entregado'
                         ? `<button type="button" class="pe-btn pe-btn-danger pe-btn-xs" data-ficha-act="cancelar">🚫 Cancelar Pedido</button>`
-                        : ''}
+                        : `<button type="button" class="pe-btn pe-btn-danger pe-btn-xs" data-ficha-act="eliminar">🗑️ Eliminar del Historial</button>`}
                 </div>
                 <div style="display:flex; gap:0.45rem;">
                     ${(ped.saldoPendiente || 0) > 0.01 && ped.estadoOperativo !== 'cancelado'
@@ -1859,6 +1915,10 @@
             const btn = e.target.closest('[data-pe-act]');
             if (!btn) return;
             const act = btn.getAttribute('data-pe-act');
+            if (act === 'vaciar-historial') {
+                vaciarHistorialEspecialesPc();
+                return;
+            }
             const id = btn.getAttribute('data-pe-id');
             const ped = obtenerPedidosEspeciales().find(p => String(p.id) === String(id));
             if (!ped) return;
@@ -1869,6 +1929,7 @@
             else if (act === 'wa') abrirModalWhatsappPe(id, ped.estadoOperativo === 'presupuesto' ? 'presupuesto' : 'listo');
             else if (act === 'ticket') descargarTicketClientePe80mm(ped);
             else if (act === 'duplicar') abrirEditorPedidoEspecial(ped, true);
+            else if (act === 'eliminar') eliminarPedidoEspecialPc(id);
         });
 
         // Modal Editor
@@ -1965,6 +2026,7 @@
             else if (act === 'cobrar') { cerrarModalPe('modal-pe-ficha'); abrirModalCobroPe(ped.id, false); }
             else if (act === 'avanzar') { cerrarModalPe('modal-pe-ficha'); avanzarEstadoPedidoPe(ped.id); }
             else if (act === 'cancelar') cancelarPedidoConDevolucion(ped.id);
+            else if (act === 'eliminar') eliminarPedidoEspecialPc(ped.id);
         });
 
         // Modal Cobro / Entrega
