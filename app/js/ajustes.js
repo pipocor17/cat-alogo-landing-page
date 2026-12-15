@@ -20,7 +20,9 @@ const CFG_ETIQUETAS_CLAVES = {
     cat_alogo_web_config_v1: '🌐 Configuración Cat-Web',
     cat_alogo_web_pedidos_v1: '📡 Radar de Pedidos Cat-Web',
     cat_alogo_firebase_cfg_v1: '☁️ Puente Firebase',
-    cat_alogo_ticket_cfg_v1: '🧾 Diseño de Tickets & Comprobantes'
+    cat_alogo_ticket_cfg_v1: '🧾 Diseño de Tickets & Comprobantes',
+    cat_alogo_pedidos_especiales_v1: '📋 Pedidos Especiales y Encargos',
+    cat_alogo_especiales_cfg_v1: '📌 Tarifas y Plantillas Especiales'
 };
 
 const CFG_MONEDAS_PAISES = [
@@ -787,7 +789,7 @@ async function reiniciarBovedaLocalCfg() {
                 const subcolecciones = [
                     'inventario', 'productos', 'categorias', 'clientes', 'proveedores',
                     'pedidos', 'pedidos_stock', 'turnos', 'cajas', 'ventas',
-                    'transacciones', 'movimientos', 'gastos', 'cuentas_pagar'
+                    'transacciones', 'movimientos', 'gastos', 'cuentas_pagar', 'pedidos_especiales'
                 ];
                 if (borrarConfigs) subcolecciones.push('config');
 
@@ -1253,6 +1255,20 @@ function renderizarEtapa2NegocioCfg() {
                         </div>
                         <label class="cfg-toggle-pill">
                             <input type="checkbox" id="cfg-chk-dark-mode" ${cfg.modoOscuro ? 'checked' : ''}>
+                            <span class="cfg-toggle-slider"></span>
+                        </label>
+                    </div>
+                </article>
+
+                <!-- MÓDULOS OPCIONALES (PEDIDOS ESPECIALES) -->
+                <article class="cfg-card">
+                    <div class="cfg-theme-card">
+                        <div>
+                            <strong>📋 Módulo Pedidos Especiales, Encargos y Servicios</strong>
+                            <small style="display:block; font-size:0.72rem; color:#64748b;">Activalo si tomás encargos a medida, señas o servicios rápidos en POS. Si lo apagás, se oculta del menú sin borrar tus datos.</small>
+                        </div>
+                        <label class="cfg-toggle-pill">
+                            <input type="checkbox" id="cfg-chk-mod-especiales" ${(() => { try { const r = JSON.parse(localStorage.getItem('cat_alogo_especiales_cfg_v1') || 'null'); return r && typeof r.habilitado === 'boolean' ? r.habilitado : true; } catch { return true; } })() ? 'checked' : ''}>
                             <span class="cfg-toggle-slider"></span>
                         </label>
                     </div>
@@ -2442,6 +2458,14 @@ function enlazarEventosConfiguracionEtapa2() {
         const cfg = obtenerConfigSistemaCfg();
         cfg.modoOscuro = e.target.checked;
         guardarConfigSistemaCfg(cfg);
+    });
+
+    document.getElementById('cfg-chk-mod-especiales')?.addEventListener('change', (e) => {
+        const activo = e.target.checked;
+        let peCfg = window.CatAlogoPedidosEspeciales?.obtenerConfig?.() || {};
+        peCfg.habilitado = activo;
+        localStorage.setItem('cat_alogo_especiales_cfg_v1', JSON.stringify(peCfg));
+        window.dispatchEvent(new CustomEvent('cat-alogo:especiales-cfg-actualizado', { detail: peCfg }));
     });
     
 }

@@ -751,16 +751,7 @@
        RENDERIZADO PRINCIPAL (KPIs, BADGE SIDEBAR, TARJETAS Y AGENDA)
        ========================================================================== */
     function actualizarBadgePedidosEspeciales() {
-        const badge = document.getElementById('pe-sidebar-badge');
-        if (!badge) return;
-        const pedidos = obtenerPedidosEspeciales();
-        const urgentes = pedidos.filter(p => {
-            if (['entregado', 'cancelado', 'presupuesto'].includes(p.estadoOperativo)) return false;
-            const u = clasificarUrgenciaEntregaPe(p);
-            return u.atrasado || u.hoy || p.estadoOperativo === 'listo';
-        }).length;
-        badge.textContent = String(urgentes);
-        badge.style.display = urgentes > 0 ? 'inline-block' : 'none';
+        window.CatAlogoAlertasSidebar?.actualizar?.();
     }
 
     function construirTarjetaPedidoHtml(ped) {

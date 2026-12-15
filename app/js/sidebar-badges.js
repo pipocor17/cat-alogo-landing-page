@@ -13,7 +13,8 @@
         'cat_alogo_web_pedidos_v1',
         'cat_alogo_clientes_v1',
         'cat_alogo_productos_v1',
-        'cat_alogo_pedidos_v1'
+        'cat_alogo_pedidos_v1',
+        'cat_alogo_pedidos_especiales_v1'
     ]);
 
     const TITULO_BASE = document.title || 'Cat-Alogo | Panel de Control';
@@ -445,11 +446,68 @@
         }
     }
 
+    function actualizarAlertaPedidosEspeciales() {
+        const pedidos = leerArrayLocal('cat_alogo_pedidos_especiales_v1');
+        const ahora = new Date();
+        const iniHoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate()).getTime();
+        const finHoy = iniHoy + 86400000 - 1;
+        const ahoraMs = ahora.getTime();
+
+        let atrasados = 0;
+        let paraHoy = 0;
+        let listos = 0;
+        let totalUrgentes = 0;
+
+        pedidos.forEach(p => {
+            if (!p || p._deleted) return;
+            const op = p.estadoOperativo;
+            if (!['pendiente', 'en_proceso', 'listo'].includes(op)) return;
+
+            let esAtrasado = false;
+            let esHoy = false;
+            const esListo = op === 'listo';
+
+            if (p.fechaEntrega) {
+                const ts = new Date(p.fechaEntrega).getTime();
+                if (!isNaN(ts)) {
+                    if (ts < iniHoy || (ts < ahoraMs && !esListo)) esAtrasado = true;
+                    else if (ts >= iniHoy && ts <= finHoy) esHoy = true;
+                }
+            }
+
+            if (esAtrasado) atrasados++;
+            if (esHoy) paraHoy++;
+            if (esListo) listos++;
+            if (esAtrasado || esHoy || esListo) totalUrgentes++;
+        });
+
+        const { link, badge } = obtenerOBuscarBadge('pedidos-especiales');
+        if (!badge || !link) return;
+
+        if (totalUrgentes > 0) {
+            badge.className = `cat-sb-badge ${atrasados > 0 ? 'is-red-static' : 'is-amber'}`;
+            badge.textContent = totalUrgentes > 99 ? '99+' : String(totalUrgentes);
+
+            const partes = [];
+            if (atrasados > 0) partes.push(`${atrasados} ${atrasados === 1 ? 'atrasado' : 'atrasados'}`);
+            if (paraHoy > 0) partes.push(`${paraHoy} para hoy`);
+            if (listos > 0) partes.push(`${listos} ${listos === 1 ? 'listo sin retirar' : 'listos sin retirar'}`);
+            const tip = partes.join(' • ');
+            badge.title = tip;
+            link.title = tip;
+        } else {
+            badge.className = 'cat-sb-badge is-hidden';
+            badge.textContent = '';
+            link.removeAttribute('title');
+        }
+    }
+
     function actualizarTodosLosBadges(evaluarNuevosWeb = false) {
         inyectarEstilosAlertas();
         actualizarAlertaCatWeb(evaluarNuevosWeb);
         actualizarAlertaClientes();
         actualizarAlertaControlStock();
+        actualizarAlertaPedidosEspeciales();
     }
 
     function programarActualizacion(evaluarNuevosWeb = false) {

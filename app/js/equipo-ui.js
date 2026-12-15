@@ -727,6 +727,7 @@
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-acc-inv" ${perms.accederInventario ? 'checked' : ''}> Acceder a Inventario</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-inv" ${perms.editarInventario ? 'checked' : ''}> Crear / editar productos en Inventario</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-acc-stock" ${perms.accederControlStock ? 'checked' : ''}> Acceder a Control de Stock</label>
+                            <label class="eq-perm-item"><input type="checkbox" id="eq-p-acc-pe" ${perms.accederPedidosEspeciales !== false ? 'checked' : ''}> Acceder a Pedidos Especiales</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-acc-clientes" ${perms.accederClientes ? 'checked' : ''}> Acceder a Clientes (Fiados)</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-acc-pdf" ${perms.accederDisenoPdf ? 'checked' : ''}> Acceder a Catálogo PDF</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-catweb" ${perms.operarCatWeb ? 'checked' : ''}> Acceder y operar Cat-Web</label>
@@ -792,6 +793,7 @@
                 const modulosOcultos = [];
                 if (!op.permisos?.accederInventario) modulosOcultos.push('Inventario');
                 if (!op.permisos?.accederControlStock) modulosOcultos.push('Stock');
+                if (op.permisos?.accederPedidosEspeciales === false) modulosOcultos.push('Pedidos Esp.');
                 if (!op.permisos?.accederClientes) modulosOcultos.push('Clientes');
                 if (!op.permisos?.accederDisenoPdf) modulosOcultos.push('PDF');
                 if (!op.permisos?.operarCatWeb) modulosOcultos.push('Cat-Web');
@@ -990,6 +992,7 @@
             setChk('eq-p-acc-inv', p.accederInventario);
             setChk('eq-p-inv', p.editarInventario);
             setChk('eq-p-acc-stock', p.accederControlStock);
+            setChk('eq-p-acc-pe', p.accederPedidosEspeciales);
             setChk('eq-p-acc-clientes', p.accederClientes);
             setChk('eq-p-acc-pdf', p.accederDisenoPdf);
             setChk('eq-p-catweb', p.operarCatWeb);
@@ -1071,6 +1074,7 @@
             accederInventario: getChk('eq-p-acc-inv'),
             editarInventario: getChk('eq-p-inv'),
             accederControlStock: getChk('eq-p-acc-stock'),
+            accederPedidosEspeciales: getChk('eq-p-acc-pe'),
             accederClientes: getChk('eq-p-acc-clientes'),
             accederDisenoPdf: getChk('eq-p-acc-pdf'),
             operarCatWeb: getChk('eq-p-catweb'),

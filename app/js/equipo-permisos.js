@@ -57,11 +57,21 @@
         return activeLink?.getAttribute('data-vista') || 'inicio';
     }
 
+    function estaModuloPedidosEspecialesHabilitado() {
+        try {
+            const raw = JSON.parse(localStorage.getItem('cat_alogo_especiales_cfg_v1') || 'null');
+            if (raw && typeof raw.habilitado === 'boolean') return raw.habilitado;
+        } catch { /* default */ }
+        return true;
+    }
+
     function vistaPermitidaParaOperador(vista) {
+        if (vista === 'pedidos-especiales' && !estaModuloPedidosEspecialesHabilitado()) return false;
         if (!window.CatAlogoEquipo?.estaActivo()) return true;
         const eq = window.CatAlogoEquipo;
         if (vista === 'inventario') return eq.tienePermiso('accederInventario');
         if (vista === 'control-stock') return eq.tienePermiso('accederControlStock');
+        if (vista === 'pedidos-especiales') return eq.tienePermiso('accederPedidosEspeciales');
         if (vista === 'clientes') return eq.tienePermiso('accederClientes');
         if (vista === 'diseno-pdf') return eq.tienePermiso('accederDisenoPdf');
         if (vista === 'finanzas') return eq.tienePermiso('verFinanzas');
@@ -188,9 +198,11 @@
             document.body.classList.toggle('eq-hide-costos', activo && !eq.tienePermiso('verCostos'));
             document.body.classList.toggle('eq-no-edit-inv', activo && !eq.tienePermiso('editarInventario'));
 
+            const peHabilitado = estaModuloPedidosEspecialesHabilitado();
             const mapaVistas = [
                 { vista: 'inventario', perm: 'accederInventario' },
                 { vista: 'control-stock', perm: 'accederControlStock' },
+                { vista: 'pedidos-especiales', perm: 'accederPedidosEspeciales', moduloActivo: peHabilitado },
                 { vista: 'clientes', perm: 'accederClientes' },
                 { vista: 'diseno-pdf', perm: 'accederDisenoPdf' },
                 { vista: 'finanzas', perm: 'verFinanzas' },
@@ -198,16 +210,23 @@
                 { vista: 'ajustes', perm: 'accederAjustes' }
             ];
 
-            mapaVistas.forEach(({ vista, perm }) => {
+            mapaVistas.forEach(({ vista, perm, moduloActivo }) => {
                 const link = document.querySelector(`.sidebar-nav .nav-link[data-vista="${vista}"]`);
                 const li = link?.closest('.nav-item') || link;
                 if (!li) return;
-                const permitido = !activo || eq.tienePermiso(perm);
+                const permitido = (moduloActivo !== false) && (!activo || eq.tienePermiso(perm));
                 li.style.display = permitido ? '' : 'none';
             });
 
+            // Mostrar/ocultar botón rápido "⚡ Servicio / Tarifa" en POS según el mismo criterio
+            const btnSrvPos = document.getElementById('btn-pos-cmd-servicio');
+            if (btnSrvPos) {
+                const puedeSrv = peHabilitado && (!activo || eq.tienePermiso('accederPedidosEspeciales'));
+                btnSrvPos.style.display = puedeSrv ? '' : 'none';
+            }
+
             const vistaActual = obtenerVistaActual();
-            if (activo && !vistaPermitidaParaOperador(vistaActual)) {
+            if (!vistaPermitidaParaOperador(vistaActual)) {
                 const destino = document.querySelector('.sidebar-nav .nav-link[data-vista="pos"]')
                     || document.querySelector('.sidebar-nav .nav-link[data-vista="inicio"]');
                 if (destino) destino.click();
@@ -389,6 +408,7 @@
 
     window.addEventListener('cat-alogo:operador-cambiado', aplicarPermisosEnInterfaz);
     window.addEventListener('cat-alogo:equipo-actualizado', aplicarPermisosEnInterfaz);
+    window.addEventListener('cat-alogo:especiales-cfg-actualizado', aplicarPermisosEnInterfaz);
     document.addEventListener('DOMContentLoaded', () => {
         asegurarEstilosPermisos();
         observarViewportPermisos();
