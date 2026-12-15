@@ -261,6 +261,11 @@
                 `vendors/${state.uid}/portadaNegocio.webp`,
                 1280
             );
+            const qrMpUrl = await subirImagenPublicaStorage(
+                webCfg.pagoQrMpImg || '',
+                `vendors/${state.uid}/pagoQrMp.webp`,
+                512
+            );
 
             const vendorRef = state.db.collection('vendors').doc(state.uid);
             const vendorPayload = {
@@ -284,6 +289,10 @@
                 horarioAutoActivo: !!webCfg.horarioAutoActivo,
                 horaApertura: webCfg.horaApertura || '09:00',
                 horaCierre: webCfg.horaCierre || '20:00',
+                pagoAliasCbu: String(webCfg.pagoAliasCbu || '').trim(),
+                pagoTitular: String(webCfg.pagoTitular || '').trim(),
+                pagoLinkMp: String(webCfg.pagoLinkMp || '').trim(),
+                pagoQrMpImg: qrMpUrl || '',
                 agrupacionesWeb,
                 gruposMenu,
                 updatedAtMs: Date.now(),
@@ -507,6 +516,10 @@
             horarioAutoActivo: d.horarioAutoActivo !== undefined ? !!d.horarioAutoActivo : !!actual.horarioAutoActivo,
             horaApertura: d.horaApertura || actual.horaApertura || '09:00',
             horaCierre: d.horaCierre || actual.horaCierre || '20:00',
+            pagoAliasCbu: d.pagoAliasCbu ?? d.general?.pagoAliasCbu ?? actual.pagoAliasCbu ?? '',
+            pagoTitular: d.pagoTitular ?? d.general?.pagoTitular ?? actual.pagoTitular ?? '',
+            pagoLinkMp: d.pagoLinkMp ?? d.general?.pagoLinkMp ?? actual.pagoLinkMp ?? '',
+            pagoQrMpImg: d.pagoQrMpImg ?? d.general?.pagoQrMpImg ?? actual.pagoQrMpImg ?? '',
             gruposMenu,
             ultimaSync: new Date().toISOString()
         };

@@ -28,7 +28,8 @@ window.cwState = {
     draftBanner: '',
     draftLogo: '',
     draftIcono: '🏪',
-    draftEnvioTipo: 'fijo'
+    draftEnvioTipo: 'fijo',
+    draftQrMp: ''
 };
 
 function obtenerPcDeviceIdCw() {
@@ -73,13 +74,34 @@ function obtenerConfigCatWeb() {
         horarioAutoActivo: false,
         horaApertura: '09:00',
         horaCierre: '20:00',
+        pagoAliasCbu: '',
+        pagoTitular: '',
+        pagoLinkMp: '',
+        pagoQrMpImg: '',
         gruposMenu: [],
         ultimaSync: null
     };
 
     try {
+        const mpRaw = JSON.parse(localStorage.getItem('cat_alogo_medios_pago_v1') || 'null');
+        const dc = mpRaw?.datosCobro || mpRaw?.datosTransferencia || mpRaw || {};
+        const aliasMp = String(dc.alias || '').trim();
+        const cbuMp = String(dc.cbu || dc.cvu || '').trim();
+        const titMp = String(dc.titular || '').trim();
+        const bancoMp = String(dc.banco || dc.billetera || '').trim();
+        defaults.pagoAliasCbu = aliasMp || cbuMp || '';
+        defaults.pagoTitular = [titMp, bancoMp].filter(Boolean).join(' • ');
+    } catch { /* sin datos previos */ }
+
+    try {
         const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_CW_CONFIG) || 'null');
-        return raw ? { ...defaults, ...raw } : defaults;
+        if (!raw) return defaults;
+        return {
+            ...defaults,
+            ...raw,
+            pagoAliasCbu: raw.pagoAliasCbu !== undefined ? raw.pagoAliasCbu : defaults.pagoAliasCbu,
+            pagoTitular: raw.pagoTitular !== undefined ? raw.pagoTitular : defaults.pagoTitular
+        };
     } catch {
         return defaults;
     }
@@ -871,6 +893,7 @@ function abrirModalPersonalizarCw() {
     window.cwState.draftLogo = cfg.logoImg || '';
     window.cwState.draftIcono = cfg.iconoRapido || '🏪';
     window.cwState.draftEnvioTipo = cfg.envioTipo || 'fijo';
+    window.cwState.draftQrMp = cfg.pagoQrMpImg || '';
 
     const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
     const DEFAULT_BASE_URL_CW = 'https://catalogo-web-chi.vercel.app';
@@ -970,6 +993,60 @@ function abrirModalPersonalizarCw() {
         setVal('cw-inp-hora-ap', cfg.horaApertura || '09:00');
         setVal('cw-inp-hora-ci', cfg.horaCierre || '20:00');
         setVal('cw-inp-msg-cerrado', cfg.mensajeCerrado || 'Estamos cerrados por el momento. ¡Volvemos pronto!');
+
+        // Inyectar bloque de Datos de Cobro Online (Alias/CBU + Link/QR MP) una sola vez
+        if (!document.getElementById('cw-cobro-online-box')) {
+            const boxCobro = document.createElement('div');
+            boxCobro.id = 'cw-cobro-online-box';
+            boxCobro.style.cssText = 'margin-top:0.75rem; padding:0.75rem; border-radius:12px; background:#f8fafc; border:1px solid #cbd5e1; display:flex; flex-direction:column; gap:0.55rem;';
+            boxCobro.innerHTML = `
+                <div style="font-size:0.78rem; font-weight:800; color:#0f172a;">💳 Datos de Cobro Online (Cat-Web)</div>
+                <div style="font-size:0.7rem; color:#64748b; margin-top:-4px;">Se muestran en el checkout cuando el cliente elige Transferencia o Pago Online.</div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
+                    <div>
+                        <label style="display:block; font-size:0.7rem; font-weight:700; color:#475569; margin-bottom:2px;">Alias o CBU / CVU</label>
+                        <input type="text" id="cw-inp-pago-alias" class="cw-input" style="width:100%;" placeholder="Ej: mitienda.mp">
+                    </div>
+                    <div>
+                        <label style="display:block; font-size:0.7rem; font-weight:700; color:#475569; margin-bottom:2px;">Titular / Banco</label>
+                        <input type="text" id="cw-inp-pago-titular" class="cw-input" style="width:100%;" placeholder="Ej: Juan Pérez • Galicia">
+                    </div>
+                </div>
+                <div>
+                    <label style="display:block; font-size:0.7rem; font-weight:700; color:#475569; margin-bottom:2px;">Link fijo de Mercado Pago / Pago Online (opcional)</label>
+                    <input type="url" id="cw-inp-pago-linkmp" class="cw-input" style="width:100%;" placeholder="https://link.mercadopago.com.ar/...">
+                </div>
+                <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap; padding-top:2px;">
+                    <div id="cw-pers-qr-mp-prev" style="width:52px; height:52px; border-radius:10px; border:1px solid #cbd5e1; background:#ffffff; display:flex; align-items:center; justify-content:center; overflow:hidden; font-size:0.68rem; color:#94a3b8; font-weight:700;">Sin QR</div>
+                    <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                        <label for="cw-file-qr-mp" class="cw-btn cw-btn-light cw-btn-sm" style="cursor:pointer;">📱 Subir QR de Cobro</label>
+                        <input type="file" id="cw-file-qr-mp" accept="image/*" hidden>
+                        <button type="button" id="btn-cw-quitar-qr-mp" class="cw-btn cw-btn-light cw-btn-sm">Quitar QR</button>
+                    </div>
+                </div>
+            `;
+            document.getElementById('cw-estado-tienda-box')?.insertAdjacentElement('afterend', boxCobro);
+
+            boxCobro.querySelector('#cw-file-qr-mp')?.addEventListener('change', (ev) => {
+                const file = ev.target.files?.[0];
+                ev.target.value = '';
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (eLoad) => {
+                    window.cwState.draftQrMp = eLoad.target.result;
+                    actualizarPreviewImagenesModalCw();
+                };
+                reader.readAsDataURL(file);
+            });
+            boxCobro.querySelector('#btn-cw-quitar-qr-mp')?.addEventListener('click', () => {
+                window.cwState.draftQrMp = '';
+                actualizarPreviewImagenesModalCw();
+            });
+        }
+
+        setVal('cw-inp-pago-alias', cfg.pagoAliasCbu || '');
+        setVal('cw-inp-pago-titular', cfg.pagoTitular || '');
+        setVal('cw-inp-pago-linkmp', cfg.pagoLinkMp || '');
     }
 
     document.querySelectorAll('#cw-color-swatches .cw-swatch').forEach(btn => {
@@ -1005,6 +1082,13 @@ function actualizarPreviewImagenesModalCw() {
         lPrev.innerHTML = window.cwState.draftLogo
             ? `<img src="${window.cwState.draftLogo}" alt="Logo">`
             : escaparHtmlCw(window.cwState.draftIcono || '🏪');
+    }
+
+    const qrPrev = document.getElementById('cw-pers-qr-mp-prev');
+    if (qrPrev) {
+        qrPrev.innerHTML = window.cwState.draftQrMp
+            ? `<img src="${window.cwState.draftQrMp}" alt="QR Cobro" style="width:100%;height:100%;object-fit:contain;">`
+            : 'Sin QR';
     }
 }
 
@@ -1046,7 +1130,11 @@ async function guardarPersonalizacionCw(e) {
         horarioAutoActivo: !!document.getElementById('cw-chk-horario-auto')?.checked,
         horaApertura: document.getElementById('cw-inp-hora-ap')?.value || '09:00',
         horaCierre: document.getElementById('cw-inp-hora-ci')?.value || '20:00',
-        mensajeCerrado: (document.getElementById('cw-inp-msg-cerrado')?.value || '').trim() || 'Estamos cerrados por el momento. ¡Volvemos pronto!'
+        mensajeCerrado: (document.getElementById('cw-inp-msg-cerrado')?.value || '').trim() || 'Estamos cerrados por el momento. ¡Volvemos pronto!',
+        pagoAliasCbu: (document.getElementById('cw-inp-pago-alias')?.value || '').trim(),
+        pagoTitular: (document.getElementById('cw-inp-pago-titular')?.value || '').trim(),
+        pagoLinkMp: (document.getElementById('cw-inp-pago-linkmp')?.value || '').trim(),
+        pagoQrMpImg: window.cwState.draftQrMp || ''
     };
 
     const btnSubmit = document.querySelector('#form-cw-personalizar button[type="submit"]');
@@ -2311,6 +2399,9 @@ async function publicarPersonalizacionEnVendorsCw(cfgInput) {
     if (cfg.logoImg && cfg.logoImg.startsWith('data:image/')) {
         cfg.logoImg = await subirDataUrlAStorageVendorCw(storage, uid, 'logoNegocio.webp', cfg.logoImg, 400, 60);
     }
+    if (cfg.pagoQrMpImg && cfg.pagoQrMpImg.startsWith('data:image/')) {
+        cfg.pagoQrMpImg = await subirDataUrlAStorageVendorCw(storage, uid, 'pagoQrMp.webp', cfg.pagoQrMpImg, 512, 80);
+    }
     guardarConfigCatWeb(cfg);
 
     const logoFinal = cfg.logoImg
@@ -2343,6 +2434,10 @@ async function publicarPersonalizacionEnVendorsCw(cfgInput) {
         horarioAutoActivo: !!cfg.horarioAutoActivo,
         horaApertura: cfg.horaApertura || '09:00',
         horaCierre: cfg.horaCierre || '20:00',
+        pagoAliasCbu: cfg.pagoAliasCbu || '',
+        pagoTitular: cfg.pagoTitular || '',
+        pagoLinkMp: cfg.pagoLinkMp || '',
+        pagoQrMpImg: cfg.pagoQrMpImg || '',
         slug: cfg.slug || (cfg.nombre || uid).toLowerCase().replace(/[^a-z0-9]/g, ''),
         updatedAt: new Date().toISOString(),
         updatedAtMs: Date.now(),
@@ -2360,6 +2455,10 @@ async function publicarPersonalizacionEnVendorsCw(cfgInput) {
             tipoEnvio,
             valorEnvio,
             ocultarSinStock: !!cfg.ocultarSinStock,
+            pagoAliasCbu: cfg.pagoAliasCbu || '',
+            pagoTitular: cfg.pagoTitular || '',
+            pagoLinkMp: cfg.pagoLinkMp || '',
+            pagoQrMpImg: cfg.pagoQrMpImg || '',
             agrupacionesWeb
         }
     };
@@ -2425,6 +2524,10 @@ function iniciarEscuchaVendorCatWebCw() {
             envioTipo: tipoEnvio || 'gratis',
             envioValor: valorEnvio,
             ocultarSinStock: (gen.ocultarSinStock !== undefined ? !!gen.ocultarSinStock : (d.ocultarSinStock !== undefined ? !!d.ocultarSinStock : actual.ocultarSinStock)),
+            pagoAliasCbu: (d.pagoAliasCbu ?? gen.pagoAliasCbu ?? actual.pagoAliasCbu ?? ''),
+            pagoTitular: (d.pagoTitular ?? gen.pagoTitular ?? actual.pagoTitular ?? ''),
+            pagoLinkMp: (d.pagoLinkMp ?? gen.pagoLinkMp ?? actual.pagoLinkMp ?? ''),
+            pagoQrMpImg: (d.pagoQrMpImg ?? gen.pagoQrMpImg ?? actual.pagoQrMpImg ?? ''),
             gruposMenu,
             ultimaSync: d.updatedAt || actual.ultimaSync
         };
