@@ -372,8 +372,12 @@
         const montoClean = Math.max(0, Math.round((Number(monto) || 0) * 100) / 100);
         if (montoClean <= 0) return null;
 
-        const fechaIso = new Date().toISOString();
         const turno = obtenerTurnoAbiertoPe();
+        if (!turno) {
+            alert('🔒 La caja está cerrada.\n\nAbrí un turno de caja en el POS (o desde el Dashboard) para poder cobrar señas, adelantos o pagos.');
+            return null;
+        }
+        const fechaIso = new Date().toISOString();
         const pagoId = `pepg-${Date.now()}`;
         const ventaId = `vta-pe-${Date.now()}`;
 
@@ -612,11 +616,15 @@
                 `¿Querés registrar la DEVOLUCIÓN de ${fmtArsPe(pagado)} como egreso de caja en Finanzas?`
             );
             if (devolvio) {
+                const turno = obtenerTurnoAbiertoPe();
+                if (!turno) {
+                    alert('🔒 La caja está cerrada.\n\nAbrí un turno de caja para poder registrar la devolución de la seña como egreso.');
+                    return;
+                }
                 const inpMed = prompt('Medio de devolución (Efectivo / QR / Transferencia):', 'Efectivo');
                 if (inpMed && inpMed.trim()) medioDev = inpMed.trim();
 
                 const movs = leerJsonPe('cat_alogo_fin_movimientos_v1', []);
-                const turno = obtenerTurnoAbiertoPe();
                 movs.unshift({
                     id: `finmov-devpe-${Date.now()}`,
                     tipo: 'gasto',
@@ -1048,7 +1056,12 @@
         const sena = Math.min(total, Math.max(0, parseFloat(document.getElementById('pe-ed-sena-monto')?.value) || 0));
         const saldo = Math.max(0, Math.round((total - sena) * 100) / 100);
         const lblSaldo = document.getElementById('pe-ed-saldo-preview');
-        if (lblSaldo) lblSaldo.textContent = `Saldo restante: ${fmtArsPe(saldo)}`;
+        if (lblSaldo) {
+            const cajaAbierta = Boolean(obtenerTurnoAbiertoPe());
+            lblSaldo.textContent = cajaAbierta
+                ? `Saldo restante: ${fmtArsPe(saldo)}`
+                : `🔒 Caja cerrada (dejá seña en $0 o abrí turno)`;
+        }
         actualizarUiAjusteMedioPe('sena');
         return { total, costo };
     }
@@ -1269,6 +1282,13 @@
             return;
         }
 
+        // Validar caja abierta antes de crear el pedido si intentan cobrar seña/adelanto
+        const senaCheck = Math.min(total, Math.max(0, parseFloat(document.getElementById('pe-ed-sena-monto')?.value) || 0));
+        if (senaCheck > 0 && !obtenerTurnoAbiertoPe()) {
+            alert('🔒 La caja está cerrada.\n\nNo se puede cobrar una seña o adelanto sin un turno abierto. Abrí la caja primero o dejá el monto en $0 para guardar solo el pedido.');
+            return;
+        }
+
         // Nuevo pedido
         const num = pedidos.length + 1;
         const codigo = `PE-${String(num).padStart(4, '0')}`;
@@ -1431,7 +1451,9 @@
         window.peState.cobroId = ped.id;
 
         document.getElementById('pe-cobro-sub').textContent = `${ped.codigo} • ${ped.clienteNombre}`;
+        const cajaAbiertaCobro = Boolean(obtenerTurnoAbiertoPe());
         document.getElementById('pe-cobro-resumen').innerHTML = `
+            ${!cajaAbiertaCobro ? `<div style="padding:6px 8px; margin-bottom:6px; border-radius:8px; background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; font-weight:700; font-size:0.74rem;">🔒 Caja cerrada: abrí un turno en POS para cobrar. Si solo querés entregar sin cobrar hoy, poné $0.</div>` : ''}
             <div style="display:flex; justify-content:space-between;"><span>Total del pedido:</span><strong>${fmtArsPe(ped.total)}</strong></div>
             <div style="display:flex; justify-content:space-between;"><span>Ya pagado:</span><strong class="text-emerald">${fmtArsPe(ped.montoPagado || 0)}</strong></div>
             <div style="display:flex; justify-content:space-between;"><span>Saldo pendiente:</span><strong class="text-danger">${fmtArsPe(ped.saldoPendiente || 0)}</strong></div>
