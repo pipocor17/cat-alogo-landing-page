@@ -29,7 +29,8 @@ window.cwState = {
     draftLogo: '',
     draftIcono: '🏪',
     draftEnvioTipo: 'fijo',
-    draftQrMp: ''
+    draftQrMp: '',
+    draftCuponesWeb: []
 };
 
 function obtenerPcDeviceIdCw() {
@@ -78,6 +79,8 @@ function obtenerConfigCatWeb() {
         pagoTitular: '',
         pagoLinkMp: '',
         pagoQrMpImg: '',
+        cuponesWeb: [],
+        metaPixelId: '',
         gruposMenu: [],
         ultimaSync: null
     };
@@ -894,6 +897,9 @@ function abrirModalPersonalizarCw() {
     window.cwState.draftIcono = cfg.iconoRapido || '🏪';
     window.cwState.draftEnvioTipo = cfg.envioTipo || 'fijo';
     window.cwState.draftQrMp = cfg.pagoQrMpImg || '';
+    window.cwState.draftCuponesWeb = Array.isArray(cfg.cuponesWeb)
+        ? cfg.cuponesWeb.map(c => ({ ...c }))
+        : [];
 
     const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
     const DEFAULT_BASE_URL_CW = 'https://catalogo-web-chi.vercel.app';
@@ -1047,6 +1053,110 @@ function abrirModalPersonalizarCw() {
         setVal('cw-inp-pago-alias', cfg.pagoAliasCbu || '');
         setVal('cw-inp-pago-titular', cfg.pagoTitular || '');
         setVal('cw-inp-pago-linkmp', cfg.pagoLinkMp || '');
+
+        // Inyectar bloque Cupones de Descuento + Píxel de Meta una sola vez
+        if (!document.getElementById('cw-marketing-box')) {
+            const boxMkt = document.createElement('div');
+            boxMkt.id = 'cw-marketing-box';
+            boxMkt.style.cssText = 'margin-top:0.75rem; padding:0.75rem; border-radius:12px; background:#f8fafc; border:1px solid #cbd5e1; display:flex; flex-direction:column; gap:0.55rem;';
+            boxMkt.innerHTML = `
+                <div style="font-size:0.78rem; font-weight:800; color:#0f172a;">🏷️ Cupones de Descuento y Píxel de Meta</div>
+                <div style="display:grid; grid-template-columns:1.2fr 0.8fr 0.8fr 0.9fr auto; gap:0.35rem; align-items:end;">
+                    <div>
+                        <label style="display:block; font-size:0.66rem; font-weight:700; color:#475569; margin-bottom:2px;">Código</label>
+                        <input type="text" id="cw-cup-cod" class="cw-input" style="width:100%; text-transform:uppercase;" placeholder="BIENVENIDO10">
+                    </div>
+                    <div>
+                        <label style="display:block; font-size:0.66rem; font-weight:700; color:#475569; margin-bottom:2px;">Tipo</label>
+                        <select id="cw-cup-tipo" class="cw-input" style="width:100%;">
+                            <option value="pct">% OFF</option>
+                            <option value="fijo">$ Fijo</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display:block; font-size:0.66rem; font-weight:700; color:#475569; margin-bottom:2px;">Valor</label>
+                        <input type="number" id="cw-cup-val" class="cw-input" style="width:100%;" min="1" step="any" placeholder="10">
+                    </div>
+                    <div>
+                        <label style="display:block; font-size:0.66rem; font-weight:700; color:#475569; margin-bottom:2px;">Mínimo ($)</label>
+                        <input type="number" id="cw-cup-min" class="cw-input" style="width:100%;" min="0" step="any" placeholder="0">
+                    </div>
+                    <button type="button" id="btn-cw-add-cupon" class="cw-btn cw-btn-primary cw-btn-sm" style="height:34px;">+ Sumar</button>
+                </div>
+                <div id="cw-cupones-list" style="display:flex; flex-direction:column; gap:0.35rem;"></div>
+                <div style="border-top:1px dashed #cbd5e1; padding-top:0.5rem; margin-top:0.15rem;">
+                    <label style="display:block; font-size:0.7rem; font-weight:700; color:#475569; margin-bottom:2px;">📊 ID del Píxel de Meta / Facebook (opcional, solo números)</label>
+                    <input type="text" id="cw-inp-meta-pixel" class="cw-input" style="width:100%;" placeholder="Ej: 123456789012345 (dejalo vacío si no usás anuncios)">
+                </div>
+            `;
+            document.getElementById('cw-cobro-online-box')?.insertAdjacentElement('afterend', boxMkt);
+
+            const renderCuponesDraftCw = () => {
+                const listEl = document.getElementById('cw-cupones-list');
+                if (!listEl) return;
+                const lista = window.cwState.draftCuponesWeb || [];
+                if (lista.length === 0) {
+                    listEl.innerHTML = `<div style="font-size:0.71rem; color:#94a3b8; font-style:italic;">Sin cupones creados todavía.</div>`;
+                    return;
+                }
+                listEl.innerHTML = lista.map((c, idx) => `
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; padding:0.4rem 0.6rem; border-radius:9px; background:#ffffff; border:1px solid ${c.activo ? '#cbd5e1' : '#e2e8f0'}; opacity:${c.activo ? '1' : '0.6'}; font-size:0.74rem;">
+                        <div>
+                            <strong style="font-family:monospace; color:#0f172a;">${escaparHtmlCw(c.codigo)}</strong>
+                            <span style="margin-left:6px; font-weight:700; color:#059669;">${c.tipo === 'fijo' ? `-${formatearArsCw(c.valor)}` : `-${c.valor}%`}</span>
+                            ${Number(c.montoMinimo) > 0 ? `<span style="margin-left:6px; color:#64748b; font-size:0.68rem;">(mín. ${formatearArsCw(c.montoMinimo)})</span>` : ''}
+                        </div>
+                        <div style="display:flex; align-items:center; gap:0.35rem;">
+                            <button type="button" data-cup-toggle="${idx}" class="cw-btn cw-btn-light cw-btn-sm" style="padding:2px 7px; font-size:0.68rem;">${c.activo ? '🟢 Activo' : '⚪ Pausado'}</button>
+                            <button type="button" data-cup-del="${idx}" class="cw-btn cw-btn-danger-soft cw-btn-sm" style="padding:2px 7px; font-size:0.68rem;">✕</button>
+                        </div>
+                    </div>
+                `).join('');
+            };
+            boxMkt._renderCupones = renderCuponesDraftCw;
+
+            boxMkt.querySelector('#btn-cw-add-cupon')?.addEventListener('click', () => {
+                const cod = String(document.getElementById('cw-cup-cod')?.value || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+                const tipo = document.getElementById('cw-cup-tipo')?.value === 'fijo' ? 'fijo' : 'pct';
+                const valor = Math.max(0, parseFloat(document.getElementById('cw-cup-val')?.value) || 0);
+                const montoMinimo = Math.max(0, parseFloat(document.getElementById('cw-cup-min')?.value) || 0);
+                if (!cod || valor <= 0) {
+                    alert('Ingresá un código (ej: BIENVENIDO10) y un valor mayor a 0.');
+                    return;
+                }
+                if (tipo === 'pct' && valor > 95) {
+                    alert('El porcentaje de descuento no puede superar el 95%.');
+                    return;
+                }
+                window.cwState.draftCuponesWeb = [
+                    ...(window.cwState.draftCuponesWeb || []).filter(c => c.codigo !== cod),
+                    { codigo: cod, tipo, valor, montoMinimo, activo: true }
+                ];
+                setVal('cw-cup-cod', '');
+                setVal('cw-cup-val', '');
+                setVal('cw-cup-min', '');
+                renderCuponesDraftCw();
+            });
+
+            boxMkt.querySelector('#cw-cupones-list')?.addEventListener('click', (ev) => {
+                const btnTog = ev.target.closest('[data-cup-toggle]');
+                const btnDel = ev.target.closest('[data-cup-del]');
+                if (btnTog) {
+                    const idx = Number(btnTog.getAttribute('data-cup-toggle'));
+                    if (window.cwState.draftCuponesWeb[idx]) {
+                        window.cwState.draftCuponesWeb[idx].activo = !window.cwState.draftCuponesWeb[idx].activo;
+                        renderCuponesDraftCw();
+                    }
+                } else if (btnDel) {
+                    const idx = Number(btnDel.getAttribute('data-cup-del'));
+                    window.cwState.draftCuponesWeb.splice(idx, 1);
+                    renderCuponesDraftCw();
+                }
+            });
+        }
+
+        document.getElementById('cw-marketing-box')?._renderCupones?.();
+        setVal('cw-inp-meta-pixel', cfg.metaPixelId || '');
     }
 
     document.querySelectorAll('#cw-color-swatches .cw-swatch').forEach(btn => {
@@ -1134,7 +1244,9 @@ async function guardarPersonalizacionCw(e) {
         pagoAliasCbu: (document.getElementById('cw-inp-pago-alias')?.value || '').trim(),
         pagoTitular: (document.getElementById('cw-inp-pago-titular')?.value || '').trim(),
         pagoLinkMp: (document.getElementById('cw-inp-pago-linkmp')?.value || '').trim(),
-        pagoQrMpImg: window.cwState.draftQrMp || ''
+        pagoQrMpImg: window.cwState.draftQrMp || '',
+        cuponesWeb: Array.isArray(window.cwState.draftCuponesWeb) ? window.cwState.draftCuponesWeb : [],
+        metaPixelId: String(document.getElementById('cw-inp-meta-pixel')?.value || '').replace(/[^\d]/g, '').trim()
     };
 
     const btnSubmit = document.querySelector('#form-cw-personalizar button[type="submit"]');
@@ -2438,6 +2550,8 @@ async function publicarPersonalizacionEnVendorsCw(cfgInput) {
         pagoTitular: cfg.pagoTitular || '',
         pagoLinkMp: cfg.pagoLinkMp || '',
         pagoQrMpImg: cfg.pagoQrMpImg || '',
+        cuponesWeb: Array.isArray(cfg.cuponesWeb) ? cfg.cuponesWeb : [],
+        metaPixelId: String(cfg.metaPixelId || '').replace(/[^\d]/g, ''),
         slug: cfg.slug || (cfg.nombre || uid).toLowerCase().replace(/[^a-z0-9]/g, ''),
         updatedAt: new Date().toISOString(),
         updatedAtMs: Date.now(),
@@ -2459,6 +2573,8 @@ async function publicarPersonalizacionEnVendorsCw(cfgInput) {
             pagoTitular: cfg.pagoTitular || '',
             pagoLinkMp: cfg.pagoLinkMp || '',
             pagoQrMpImg: cfg.pagoQrMpImg || '',
+            cuponesWeb: Array.isArray(cfg.cuponesWeb) ? cfg.cuponesWeb : [],
+            metaPixelId: String(cfg.metaPixelId || '').replace(/[^\d]/g, ''),
             agrupacionesWeb
         }
     };
@@ -2528,6 +2644,8 @@ function iniciarEscuchaVendorCatWebCw() {
             pagoTitular: (d.pagoTitular ?? gen.pagoTitular ?? actual.pagoTitular ?? ''),
             pagoLinkMp: (d.pagoLinkMp ?? gen.pagoLinkMp ?? actual.pagoLinkMp ?? ''),
             pagoQrMpImg: (d.pagoQrMpImg ?? gen.pagoQrMpImg ?? actual.pagoQrMpImg ?? ''),
+            cuponesWeb: Array.isArray(d.cuponesWeb) ? d.cuponesWeb : (Array.isArray(gen.cuponesWeb) ? gen.cuponesWeb : (actual.cuponesWeb || [])),
+            metaPixelId: String(d.metaPixelId ?? gen.metaPixelId ?? actual.metaPixelId ?? '').replace(/[^\d]/g, ''),
             gruposMenu,
             ultimaSync: d.updatedAt || actual.ultimaSync
         };

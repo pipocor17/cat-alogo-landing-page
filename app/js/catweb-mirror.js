@@ -293,6 +293,8 @@
                 pagoTitular: String(webCfg.pagoTitular || '').trim(),
                 pagoLinkMp: String(webCfg.pagoLinkMp || '').trim(),
                 pagoQrMpImg: qrMpUrl || '',
+                cuponesWeb: Array.isArray(webCfg.cuponesWeb) ? webCfg.cuponesWeb : [],
+                metaPixelId: String(webCfg.metaPixelId || '').replace(/[^\d]/g, ''),
                 agrupacionesWeb,
                 gruposMenu,
                 updatedAtMs: Date.now(),
@@ -520,6 +522,8 @@
             pagoTitular: d.pagoTitular ?? d.general?.pagoTitular ?? actual.pagoTitular ?? '',
             pagoLinkMp: d.pagoLinkMp ?? d.general?.pagoLinkMp ?? actual.pagoLinkMp ?? '',
             pagoQrMpImg: d.pagoQrMpImg ?? d.general?.pagoQrMpImg ?? actual.pagoQrMpImg ?? '',
+            cuponesWeb: Array.isArray(d.cuponesWeb) ? d.cuponesWeb : (Array.isArray(d.general?.cuponesWeb) ? d.general.cuponesWeb : (actual.cuponesWeb || [])),
+            metaPixelId: String(d.metaPixelId ?? d.general?.metaPixelId ?? actual.metaPixelId ?? '').replace(/[^\d]/g, ''),
             gruposMenu,
             ultimaSync: new Date().toISOString()
         };
@@ -575,7 +579,11 @@
 
         const subtotalItems = items.reduce((acc, it) => acc + it.cantidad * it.precioUnit, 0);
         const costoEnvio = Number(d.costoEnvio ?? d.valorEnvio ?? d.envio ?? 0) || 0;
-        const total = Number(d.total ?? d.totalLiquidado) > 0 ? Number(d.total ?? d.totalLiquidado) : (subtotalItems + costoEnvio);
+        const descuentoCupon = Math.max(0, Number(d.descuentoCupon) || 0);
+        const cuponCodigo = String(d.cuponCodigo || '').trim();
+        const total = Number(d.total ?? d.totalLiquidado) > 0
+            ? Number(d.total ?? d.totalLiquidado)
+            : Math.max(0, subtotalItems - descuentoCupon) + costoEnvio;
 
         const pagaConRaw = d.pagoCon ?? d.pagaCon ?? d.abonaCon ?? d.montoPago ?? d.efectivoRecibido;
         const pagaCon = Number(String(pagaConRaw ?? '').replace(/[^\d.]/g, '')) || 0;
@@ -612,7 +620,12 @@
             medioPago: normalizarMedioPagoWeb(d.medioPago || d.formaPago || 'Efectivo'),
             pagaCon,
             vuelto,
-            notas: String(d.notas || d.clienteNotas || ''),
+            notas: [
+                cuponCodigo ? `🏷️ Cupón ${cuponCodigo} (-${fmtArs(descuentoCupon)})` : '',
+                String(d.notas || d.clienteNotas || '')
+            ].filter(Boolean).join(' • '),
+            cuponCodigo,
+            descuentoCupon,
             items,
             subtotal: subtotalItems,
             total,
