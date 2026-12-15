@@ -248,6 +248,14 @@
         return 'sin_pago';
     }
 
+    function calcularAntiguedadPresupuestoPe(pedido) {
+        if (!pedido || pedido.estadoOperativo !== 'presupuesto') return { vencido: false, dias: 0 };
+        const ts = new Date(pedido.fechaCreacion).getTime();
+        if (isNaN(ts)) return { vencido: false, dias: 0 };
+        const dias = Math.floor((Date.now() - ts) / 86400000);
+        return { vencido: dias >= 7, dias };
+    }
+
     function clasificarUrgenciaEntregaPe(pedido) {
         if (!pedido.fechaEntrega || ['entregado', 'cancelado'].includes(pedido.estadoOperativo)) {
             return { atrasado: false, hoy: false, manana: false, etiqueta: 'Sin fecha' };
@@ -812,7 +820,10 @@
         const finKey = calcularEstadoFinancieroPe(ped);
         const finMeta = ESTADOS_FIN_META[finKey] || ESTADOS_FIN_META.sin_pago;
         const urg = clasificarUrgenciaEntregaPe(ped);
-        const clsCard = urg.atrasado ? 'is-late' : (urg.hoy ? 'is-today' : (ped.estadoOperativo === 'listo' ? 'is-ready' : ''));
+        const presupAnt = calcularAntiguedadPresupuestoPe(ped);
+        const clsCard = urg.atrasado
+            ? 'is-late'
+            : ((urg.hoy || presupAnt.vencido) ? 'is-today' : (ped.estadoOperativo === 'listo' ? 'is-ready' : ''));
 
         const btnAvanzar = opMeta.next
             ? `<button type="button" class="pe-btn pe-btn-primary pe-btn-xs" data-pe-act="avanzar" data-pe-id="${escPe(ped.id)}">${opMeta.nextLabel}</button>`
@@ -820,8 +831,8 @@
         const btnCobrar = (ped.saldoPendiente > 0.01 && ped.estadoOperativo !== 'cancelado')
             ? `<button type="button" class="pe-btn pe-btn-blue pe-btn-xs" data-pe-act="cobrar" data-pe-id="${escPe(ped.id)}">💵 Cobrar</button>`
             : '';
-        const btnEliminar = ['entregado', 'cancelado'].includes(ped.estadoOperativo)
-            ? `<button type="button" class="pe-btn pe-btn-danger pe-btn-xs" data-pe-act="eliminar" data-pe-id="${escPe(ped.id)}" title="Eliminar del historial">🗑️</button>`
+        const btnEliminar = ['entregado', 'cancelado', 'presupuesto'].includes(ped.estadoOperativo)
+            ? `<button type="button" class="pe-btn pe-btn-danger pe-btn-xs" data-pe-act="eliminar" data-pe-id="${escPe(ped.id)}" title="Eliminar">🗑️</button>`
             : '';
 
         return `
@@ -830,6 +841,7 @@
                     <span class="pe-code">${escPe(ped.codigo)}</span>
                     <div class="pe-badges-pair">
                         <span class="pe-badge pe-op-${escPe(ped.estadoOperativo)}">${opMeta.label}</span>
+                        ${presupAnt.vencido ? `<span class="pe-badge pe-fin-parcial">⏳ ${presupAnt.dias}d sin confirmar</span>` : ''}
                         <span class="pe-badge pe-fin-${escPe(finKey)}">${finMeta.label}</span>
                     </div>
                 </div>
@@ -882,8 +894,8 @@
             btnPerfil.textContent = `Perfil: ${labelPerfil}`;
         }
 
-        // KPIs accionables
-        let cntHoy = 0, cntAtrasados = 0, cntListos = 0, saldoTotal = 0;
+        // KPIs accionables (Saldo por cobrar incluye activos + entregados con deuda)
+        let cntHoy = 0, cntAtrasados = 0, cntListos = 0, saldoTotal = 0, cntEntregadosDeuda = 0;
         let cntActivos = 0, cntPresup = 0, cntHist = 0;
 
         pedidos.forEach(p => {
@@ -897,7 +909,12 @@
                 if (u.hoy) cntHoy++;
                 if (u.atrasado) cntAtrasados++;
                 if (op === 'listo') cntListos++;
-                saldoTotal += Math.max(0, Number(p.saldoPendiente) || 0);
+            }
+
+            if (['pendiente', 'en_proceso', 'listo', 'entregado'].includes(op)) {
+                const saldoPed = Math.max(0, Number(p.saldoPendiente) || 0);
+                saldoTotal += saldoPed;
+                if (op === 'entregado' && saldoPed > 0.01) cntEntregadosDeuda++;
             }
         });
 
@@ -906,7 +923,12 @@
         setTxt('pe-kpi-atrasados', cntAtrasados);
         setTxt('pe-kpi-listos', cntListos);
         setTxt('pe-kpi-saldo', fmtArsPe(saldoTotal));
-        setTxt('pe-kpi-activos-sub', `${cntActivos} pedido(s) activos`);
+        setTxt(
+            'pe-kpi-activos-sub',
+            cntEntregadosDeuda > 0
+                ? `${cntActivos} activo(s) • ${cntEntregadosDeuda} entregado(s) impago(s)`
+                : `${cntActivos} pedido(s) activos`
+        );
         setTxt('pe-cnt-activos', cntActivos);
         setTxt('pe-cnt-presupuestos', cntPresup);
         setTxt('pe-cnt-historial', cntHist);
@@ -1482,10 +1504,13 @@
             </div>
 
             <div class="pe-modal-footer" style="justify-content:space-between; flex-wrap:wrap;">
-                <div>
+                <div style="display:flex; gap:0.35rem;">
                     ${ped.estadoOperativo !== 'cancelado' && ped.estadoOperativo !== 'entregado'
-                        ? `<button type="button" class="pe-btn pe-btn-danger pe-btn-xs" data-ficha-act="cancelar">🚫 Cancelar Pedido</button>`
-                        : `<button type="button" class="pe-btn pe-btn-danger pe-btn-xs" data-ficha-act="eliminar">🗑️ Eliminar del Historial</button>`}
+                        ? `<button type="button" class="pe-btn pe-btn-danger pe-btn-xs" data-ficha-act="cancelar">🚫 Cancelar</button>`
+                        : ''}
+                    ${['entregado', 'cancelado', 'presupuesto'].includes(ped.estadoOperativo)
+                        ? `<button type="button" class="pe-btn pe-btn-danger pe-btn-xs" data-ficha-act="eliminar">🗑️ Eliminar</button>`
+                        : ''}
                 </div>
                 <div style="display:flex; gap:0.45rem;">
                     ${(ped.saldoPendiente || 0) > 0.01 && ped.estadoOperativo !== 'cancelado'
