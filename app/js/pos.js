@@ -1399,7 +1399,13 @@ function renderizarTicketActivoPos(autoSincronizarMonto1 = false) {
                 ? `<span style="display:inline-block; margin-right:5px; padding:1px 6px; border-radius:999px; background:#7c3aed; color:#ffffff; font-size:0.64rem; font-weight:800; vertical-align:middle;">🎁 PROMO</span>`
                 : '';
             const detalleComboTk = esComboItem
-                ? `<div style="font-size:0.67rem; color:#5b21b6; margin-top:2px; line-height:1.25;">↳ ${escaparHtmlPos(it.comboItems.map(c => `${c.cantidad}× ${c.nombre}`).join(' + '))}</div>`
+                ? `<div style="font-size:0.68rem; color:#5b21b6; margin-top:3px; line-height:1.35; display:flex; flex-direction:column; gap:1px;">
+                        <span style="font-weight:700; opacity:0.85;">Incluye:</span>
+                        ${it.comboItems.map(c => {
+                            const uTxt = c.unidad ? ` ${c.unidad}` : '';
+                            return `<span>• <strong>${c.cantidad}${escaparHtmlPos(uTxt)}</strong> × ${escaparHtmlPos(c.nombre)}</span>`;
+                        }).join('')}
+                </div>`
                 : '';
 
             return `
