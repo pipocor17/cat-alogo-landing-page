@@ -15,16 +15,190 @@ let galeriaImagenes = [];
 let productoEditandoId = null;
 let varianteEditandoRef = { prodId: null, varIdx: null };
 let varianteImagenActual = '';
+let comboItemsDraft = [];
 let pasteListenerRegistrado = false;
 
 window.bovedaProductos = JSON.parse(localStorage.getItem(STORAGE_KEY_PRODUCTOS) || '[]');
 
 const UNIDADES_POR_FAMILIA = {
-    unidad:    { step: '1',     label: 'Stock Inicial (U)',      opciones: ['Unidad', 'Pack', 'Caja / Bulto', 'Docena'] },
-    peso:      { step: '0.001', label: 'Stock Inicial (Kg / L)', opciones: ['Kilogramo (Kg)', 'Gramo (g)', 'Litro (L)', 'Mililitro (ml)'] },
-    longitud:  { step: '0.001', label: 'Stock Inicial (m / m²)', opciones: ['Metro (m)', 'Centímetro (cm)', 'Metro Cuadrado (m²)'] },
-    variantes: { step: '1',     label: 'Stock por Variante',     opciones: ['Unidad', 'Par', 'Pack', 'Caja / Bulto', 'Kilogramo (Kg)', 'Gramo (g)', 'Litro (L)', 'Mililitro (ml)', 'Metro (m)'] }
+    unidad:    { step: '1',     label: 'Stock Inicial (U)',            opciones: ['Unidad', 'Pack', 'Caja / Bulto', 'Docena'] },
+    peso:      { step: '0.001', label: 'Stock Inicial (Kg / L)',       opciones: ['Kilogramo (Kg)', 'Gramo (g)', 'Litro (L)', 'Mililitro (ml)'] },
+    longitud:  { step: '0.001', label: 'Stock Inicial (m / m²)',       opciones: ['Metro (m)', 'Centímetro (cm)', 'Metro Cuadrado (m²)'] },
+    variantes: { step: '1',     label: 'Stock por Variante',           opciones: ['Unidad', 'Par', 'Pack', 'Caja / Bulto', 'Kilogramo (Kg)', 'Gramo (g)', 'Litro (L)', 'Mililitro (ml)', 'Metro (m)'] },
+    combo:     { step: '1',     label: 'Stock Virtual Armable (Auto)', opciones: ['Pack', 'Unidad', 'Caja / Bulto'] }
 };
+
+/* ==========================================================================
+   MOTOR CENTRAL DE COMBOS / PACKS (STOCK VIRTUAL, COSTO REAL Y AHORRO)
+   ========================================================================== */
+window.CatAlogoCombos = (function () {
+    function esCombo(prod) {
+        return Boolean(prod && (prod.esCombo === true || prod.familiaMedicion === 'combo') && Array.isArray(prod.comboItems) && prod.comboItems.length > 0);
+    }
+
+    function resolverComponente(item, listaProductos) {
+        const lista = Array.isArray(listaProductos) ? listaProductos : (window.bovedaProductos || []);
+        const prod = lista.find(p => String(p.id) === String(item.prodId));
+        if (!prod) {
+            return {
+                faltante: true,
+                prod: null,
+                variante: null,
+                varIdx: null,
+                nombre: item.nombre || 'Producto eliminado',
+                sku: item.varSku || item.sku || '',
+                unidad: item.unidad || 'u.',
+                stockDisp: 0,
+                precioVenta: 0,
+                costoUnit: 0
+            };
+        }
+
+        const pNormPadre = Number(prod.precioNormal ?? prod.precio) || 0;
+        const pOfPadre = Number(prod.precioOferta) || 0;
+        const ventaPadre = (pOfPadre > 0 && pOfPadre < pNormPadre) ? pOfPadre : pNormPadre;
+        const costoPadre = Math.max(0, Number(prod.precioCosto ?? prod.precio_costo) || 0);
+        const abrev = typeof window.obtenerAbrevUnidad === 'function' ? window.obtenerAbrevUnidad(prod.unidadMedida) : 'u.';
+
+        const buscaVar = (item.varIdx !== null && item.varIdx !== undefined) || Boolean(item.varSku) || Boolean(item.varNombre);
+        if (buscaVar && Array.isArray(prod.variantesDetalle) && prod.variantesDetalle.length > 0) {
+            let vIdx = -1;
+            const skuBusc = String(item.varSku || '').trim().toLowerCase();
+            if (skuBusc) {
+                vIdx = prod.variantesDetalle.findIndex(v => String(v?.sku || '').trim().toLowerCase() === skuBusc);
+            }
+            if (vIdx === -1 && item.varIdx !== null && item.varIdx !== undefined && prod.variantesDetalle[item.varIdx]) {
+                const nomItem = String(item.varNombre || '').trim().toLowerCase();
+                if (!nomItem || String(prod.variantesDetalle[item.varIdx].nombre || '').trim().toLowerCase() === nomItem) {
+                    vIdx = item.varIdx;
+                }
+            }
+            if (vIdx === -1 && item.varNombre) {
+                vIdx = prod.variantesDetalle.findIndex(v => String(v?.nombre || '').trim().toLowerCase() === String(item.varNombre).trim().toLowerCase());
+            }
+
+            if (vIdx !== -1 && prod.variantesDetalle[vIdx]) {
+                const v = prod.variantesDetalle[vIdx];
+                const vNorm = Number(v.precio) > 0 ? Number(v.precio) : pNormPadre;
+                const vOf = Number(v.precioOferta) || 0;
+                const vVenta = (vOf > 0 && vOf < vNorm) ? vOf : vNorm;
+                const vCosto = Number(v.precioCosto) > 0 ? Number(v.precioCosto) : costoPadre;
+                return {
+                    faltante: false,
+                    prod,
+                    variante: v,
+                    varIdx: vIdx,
+                    nombre: `${prod.nombre} (${v.nombre})`,
+                    sku: v.sku || prod.sku || '',
+                    unidad: abrev,
+                    stockDisp: Math.max(0, Number(v.stock) || 0),
+                    precioVenta: vVenta,
+                    costoUnit: vCosto
+                };
+            }
+        }
+
+        return {
+            faltante: false,
+            prod,
+            variante: null,
+            varIdx: null,
+            nombre: prod.nombre || item.nombre || 'Producto',
+            sku: prod.sku || '',
+            unidad: abrev,
+            stockDisp: Math.max(0, Number(prod.stock) || 0),
+            precioVenta: ventaPadre,
+            costoUnit: costoPadre
+        };
+    }
+
+    function calcularMetricasCombo(prodOrItems, listaProductos) {
+        const items = Array.isArray(prodOrItems)
+            ? prodOrItems
+            : (Array.isArray(prodOrItems?.comboItems) ? prodOrItems.comboItems : []);
+
+        if (items.length === 0) {
+            return { stockArmable: 0, costoTotal: 0, precioSeparado: 0, faltantes: [], detalle: [] };
+        }
+
+        const demandaPorClave = new Map();
+        const detalle = [];
+        const faltantes = [];
+        let costoTotal = 0;
+        let precioSeparado = 0;
+
+        items.forEach((it) => {
+            const cant = Math.max(0.001, Number(it.cantidad) || 1);
+            const res = resolverComponente(it, listaProductos);
+            if (res.faltante) faltantes.push(res.nombre);
+
+            costoTotal += res.costoUnit * cant;
+            precioSeparado += res.precioVenta * cant;
+            detalle.push({
+                prodId: String(it.prodId),
+                varIdx: res.varIdx,
+                varSku: res.variante ? String(res.variante.sku || '') : '',
+                varNombre: res.variante ? String(res.variante.nombre || '') : '',
+                nombre: res.nombre,
+                sku: res.sku,
+                unidad: res.unidad,
+                cantidad: cant,
+                stockDisp: res.stockDisp,
+                precioVenta: res.precioVenta,
+                costoUnit: res.costoUnit,
+                faltante: res.faltante
+            });
+
+            const clave = res.variante ? `${it.prodId}::${res.varIdx}` : `${it.prodId}::main`;
+            const prev = demandaPorClave.get(clave) || { req: 0, stock: res.stockDisp, faltante: res.faltante };
+            prev.req += cant;
+            prev.stock = res.stockDisp;
+            prev.faltante = prev.faltante || res.faltante;
+            demandaPorClave.set(clave, prev);
+        });
+
+        let stockArmable = Infinity;
+        demandaPorClave.forEach((d) => {
+            if (d.faltante || d.req <= 0) {
+                stockArmable = 0;
+            } else {
+                stockArmable = Math.min(stockArmable, Math.floor((d.stock + 1e-9) / d.req));
+            }
+        });
+        if (!isFinite(stockArmable) || stockArmable < 0) stockArmable = 0;
+
+        return {
+            stockArmable,
+            costoTotal: Math.round(costoTotal * 100) / 100,
+            precioSeparado: Math.round(precioSeparado * 100) / 100,
+            faltantes,
+            detalle
+        };
+    }
+
+    function recalcularCombosEnBoveda(listaProductos) {
+        const lista = Array.isArray(listaProductos) ? listaProductos : (window.bovedaProductos || []);
+        let cambios = 0;
+        lista.forEach((p) => {
+            if (!esCombo(p)) return;
+            const m = calcularMetricasCombo(p, lista);
+            if (p.stock !== m.stockArmable || Number(p.precioCosto || 0) !== m.costoTotal || Number(p.precioSeparado || 0) !== m.precioSeparado) {
+                p.stock = m.stockArmable;
+                p.precioCosto = m.costoTotal;
+                p.precioSeparado = m.precioSeparado;
+                cambios++;
+            }
+        });
+        return cambios;
+    }
+
+    function construirTextoDescripcion(detalle) {
+        if (!Array.isArray(detalle) || detalle.length === 0) return '';
+        return 'Incluye: ' + detalle.map(d => `${d.cantidad} ${d.unidad} × ${d.nombre}`).join(' + ');
+    }
+
+    return { esCombo, resolverComponente, calcularMetricasCombo, recalcularCombosEnBoveda, construirTextoDescripcion };
+})();
 
 function guardarBovedaLocal() {
     try {
@@ -691,7 +865,13 @@ async function abrirModalEditarProducto(idProducto) {
     document.getElementById('modal-prod-title').textContent = `Editar Producto • ${prod.sku}`;
     document.getElementById('btn-guardar-prod').textContent = '✅ Guardar Cambios';
 
-    familiaActiva = prod.familiaMedicion || (prod.variantes && prod.variantes.length > 0 ? 'variantes' : 'unidad');
+    const esComboProd = Boolean(prod.esCombo || prod.familiaMedicion === 'combo');
+    familiaActiva = esComboProd
+        ? 'combo'
+        : (prod.familiaMedicion || (prod.variantes && prod.variantes.length > 0 ? 'variantes' : 'unidad'));
+    comboItemsDraft = esComboProd && Array.isArray(prod.comboItems)
+        ? prod.comboItems.map(it => ({ ...it }))
+        : [];
     document.querySelectorAll('.family-card').forEach(c => {
         c.classList.toggle('active', c.getAttribute('data-family') === familiaActiva);
     });
@@ -735,6 +915,9 @@ async function abrirModalEditarProducto(idProducto) {
 
     galeriaImagenes = Array.isArray(prod.imagenes) ? [...prod.imagenes] : [];
     renderizarGaleriaSlots();
+    if (familiaActiva === 'combo') {
+        renderizarConstructorCombo();
+    }
     calcularRentabilidadEnVivo();
 
     const tieneUrlExterna = galeriaImagenes.some(src => /^https?:\/\//i.test(String(src || '')));
@@ -963,6 +1146,7 @@ function inicializarEventosModalProducto() {
     });
 
     document.getElementById('prod-variantes').addEventListener('input', actualizarVistaPreviaVariantes);
+    inicializarEventosConstructorCombo();
 
     document.getElementById('btn-gen-sku').addEventListener('click', () => {
         document.getElementById('prod-sku').value = generarSkuAleatorio();
@@ -1049,7 +1233,10 @@ function inicializarEventosModalProducto() {
     });
 
     ['prod-precio-normal', 'prod-precio-oferta', 'prod-precio-costo'].forEach(id => {
-        document.getElementById(id).addEventListener('input', calcularRentabilidadEnVivo);
+        document.getElementById(id).addEventListener('input', () => {
+            calcularRentabilidadEnVivo();
+            if (familiaActiva === 'combo') actualizarResumenAhorroCombo();
+        });
     });
 
     // Evitar guardado/cierre accidental con Enter (especialmente al escanear con lector USB)
@@ -1094,21 +1281,282 @@ function inicializarEventosModalProducto() {
     form.addEventListener('submit', guardarProductoFormulario);
 }
 
+function obtenerOpcionesComponentesCombo(termino = '') {
+    const q = String(termino || '').trim().toLowerCase();
+    const lista = Array.isArray(window.bovedaProductos) ? window.bovedaProductos : [];
+    const resultados = [];
+
+    for (const p of lista) {
+        if (!p || String(p.id) === String(productoEditandoId)) continue;
+        if (window.CatAlogoCombos.esCombo(p)) continue; // Anti-bucle: sin combos dentro de combos
+
+        const abrev = window.obtenerAbrevUnidad(p.unidadMedida);
+        const vars = Array.isArray(p.variantesDetalle)
+            ? p.variantesDetalle.filter(v => v && String(v.nombre || '').trim() !== '')
+            : [];
+
+        if (vars.length > 0) {
+            vars.forEach((v, idx) => {
+                const corpus = `${p.nombre || ''} ${p.sku || ''} ${v.nombre || ''} ${v.sku || ''}`.toLowerCase();
+                if (q && !corpus.includes(q)) return;
+                const pNorm = Number(v.precio) > 0 ? Number(v.precio) : (Number(p.precioNormal) || 0);
+                const pOf = Number(v.precioOferta) || 0;
+                resultados.push({
+                    key: `${p.id}::${v.sku || idx}`,
+                    prodId: String(p.id),
+                    varIdx: idx,
+                    varSku: String(v.sku || ''),
+                    varNombre: String(v.nombre || ''),
+                    nombre: `${p.nombre} (${v.nombre})`,
+                    sku: v.sku || p.sku || '',
+                    unidad: abrev,
+                    stock: Math.max(0, Number(v.stock) || 0),
+                    precio: (pOf > 0 && pOf < pNorm) ? pOf : pNorm
+                });
+            });
+        } else {
+            const corpus = `${p.nombre || ''} ${p.sku || ''} ${p.categoria || ''}`.toLowerCase();
+            if (q && !corpus.includes(q)) continue;
+            resultados.push({
+                key: `${p.id}::main`,
+                prodId: String(p.id),
+                varIdx: null,
+                varSku: '',
+                varNombre: '',
+                nombre: p.nombre || 'Producto',
+                sku: p.sku || '',
+                unidad: abrev,
+                stock: Math.max(0, Number(p.stock) || 0),
+                precio: obtenerPrecioBaseProducto(p)
+            });
+        }
+        if (resultados.length >= 16) break;
+    }
+    return resultados;
+}
+
+function actualizarResumenAhorroCombo() {
+    const metricas = window.CatAlogoCombos.calcularMetricasCombo(comboItemsDraft, window.bovedaProductos);
+    const normal = parseFloat(document.getElementById('prod-precio-normal')?.value) || 0;
+    const oferta = parseFloat(document.getElementById('prod-precio-oferta')?.value) || 0;
+    const precioCombo = (oferta > 0 && oferta < normal) ? oferta : normal;
+
+    const elAhorro = document.getElementById('combo-sum-ahorro');
+    if (elAhorro) {
+        if (metricas.precioSeparado > 0 && precioCombo > 0 && precioCombo < metricas.precioSeparado) {
+            const ahorro = Math.round((metricas.precioSeparado - precioCombo) * 100) / 100;
+            const pct = Math.round((ahorro / metricas.precioSeparado) * 100);
+            elAhorro.textContent = `-$${ahorro.toLocaleString('es-AR')} (${pct}%)`;
+            elAhorro.style.color = '#059669';
+        } else if (precioCombo > 0 && precioCombo >= metricas.precioSeparado && metricas.precioSeparado > 0) {
+            elAhorro.textContent = 'Sin ahorro';
+            elAhorro.style.color = '#d97706';
+        } else {
+            elAhorro.textContent = '—';
+            elAhorro.style.color = '#7c3aed';
+        }
+    }
+}
+
+function renderizarConstructorCombo() {
+    const listEl = document.getElementById('combo-items-list');
+    if (!listEl) return;
+
+    const metricas = window.CatAlogoCombos.calcularMetricasCombo(comboItemsDraft, window.bovedaProductos);
+
+    if (comboItemsDraft.length === 0) {
+        listEl.innerHTML = `<div style="text-align:center; padding:0.75rem; border-radius:9px; border:1px dashed #c4b5fd; color:#6d28d9; font-size:0.74rem; background:#ffffff;">Buscá y agregá al menos 2 productos (o 1 producto con cantidad mayor a 1) para armar este combo.</div>`;
+    } else {
+        listEl.innerHTML = metricas.detalle.map((d, idx) => `
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; padding:0.42rem 0.6rem; border-radius:9px; background:#ffffff; border:1px solid ${d.faltante ? '#fca5a5' : '#ddd6fe'}; font-size:0.75rem;">
+                <div style="min-width:0; flex:1;">
+                    <strong style="display:block; color:${d.faltante ? '#b91c1c' : '#0f172a'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                        ${d.faltante ? '⚠️ ' : ''}${escaparHtml(d.nombre)}
+                    </strong>
+                    <span style="font-size:0.68rem; color:#64748b;">
+                        ${d.faltante ? 'Componente eliminado del inventario' : `Stock: ${d.stockDisp} ${escaparHtml(d.unidad)} • Unit: $${d.precioVenta.toLocaleString('es-AR')}`}
+                    </span>
+                </div>
+                <div style="display:flex; align-items:center; gap:0.3rem; flex-shrink:0;">
+                    <input type="number" class="combo-item-qty" data-cidx="${idx}" min="0.001" step="any" value="${d.cantidad}" style="width:62px; padding:0.25rem 0.35rem; border:1px solid #cbd5e1; border-radius:7px; text-align:center; font-weight:800; font-size:0.76rem;">
+                    <span style="font-size:0.7rem; font-weight:700; color:#64748b; min-width:22px;">${escaparHtml(d.unidad)}</span>
+                    <button type="button" class="combo-item-del" data-cidx="${idx}" style="border:none; background:#fee2e2; color:#b91c1c; width:24px; height:24px; border-radius:6px; font-weight:800; cursor:pointer;">✕</button>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    const setTxt = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+    setTxt('combo-sum-stock', `${metricas.stockArmable} pack(s)`);
+    setTxt('combo-sum-costo', `$${metricas.costoTotal.toLocaleString('es-AR', { maximumFractionDigits: 2 })}`);
+    setTxt('combo-sum-separado', `$${metricas.precioSeparado.toLocaleString('es-AR', { maximumFractionDigits: 2 })}`);
+
+    if (familiaActiva === 'combo') {
+        const inpStock = document.getElementById('prod-stock');
+        const inpCosto = document.getElementById('prod-precio-costo');
+        if (inpStock) inpStock.value = metricas.stockArmable;
+        if (inpCosto) inpCosto.value = metricas.costoTotal > 0 ? metricas.costoTotal : '';
+        calcularRentabilidadEnVivo();
+        actualizarResumenAhorroCombo();
+
+        const summary = document.getElementById('modal-save-summary');
+        if (summary && !productoEditandoId) {
+            summary.innerHTML = comboItemsDraft.length > 0
+                ? `🎁 Combo con <strong>${comboItemsDraft.length} componente(s)</strong> • Stock armable: <strong>${metricas.stockArmable}</strong>`
+                : '⚠️ Agregá los productos que integran este Combo / Pack';
+        }
+    }
+}
+
+function inicializarEventosConstructorCombo() {
+    const inpSearch = document.getElementById('combo-search-input');
+    const resultsEl = document.getElementById('combo-search-results');
+    const listEl = document.getElementById('combo-items-list');
+    if (!inpSearch || !resultsEl || !listEl || inpSearch.dataset.comboBound) return;
+    inpSearch.dataset.comboBound = '1';
+
+    const mostrarResultados = () => {
+        const opts = obtenerOpcionesComponentesCombo(inpSearch.value);
+        if (opts.length === 0) {
+            resultsEl.innerHTML = `<div style="padding:0.65rem; font-size:0.74rem; color:#64748b; text-align:center;">No se encontraron productos disponibles.</div>`;
+        } else {
+            resultsEl.innerHTML = opts.map(o => `
+                <button type="button" class="combo-pick-opt"
+                    data-prod-id="${escaparHtml(o.prodId)}"
+                    data-var-idx="${o.varIdx === null ? '' : o.varIdx}"
+                    data-var-sku="${escaparHtml(o.varSku)}"
+                    data-var-nombre="${escaparHtml(o.varNombre)}"
+                    data-nombre="${escaparHtml(o.nombre)}"
+                    data-sku="${escaparHtml(o.sku)}"
+                    data-unidad="${escaparHtml(o.unidad)}"
+                    style="width:100%; display:flex; align-items:center; justify-content:space-between; gap:0.5rem; padding:0.48rem 0.65rem; border:none; border-bottom:1px solid #f1f5f9; background:#ffffff; text-align:left; cursor:pointer; font-size:0.75rem;">
+                    <div style="min-width:0; flex:1;">
+                        <strong style="display:block; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escaparHtml(o.nombre)}</strong>
+                        <span style="font-size:0.68rem; color:#64748b;">SKU: ${escaparHtml(o.sku || '—')} • Stock: ${o.stock} ${escaparHtml(o.unidad)}</span>
+                    </div>
+                    <strong style="color:#059669; flex-shrink:0;">$${o.precio.toLocaleString('es-AR')}</strong>
+                </button>
+            `).join('');
+        }
+        resultsEl.style.display = 'block';
+    };
+
+    inpSearch.addEventListener('focus', mostrarResultados);
+    inpSearch.addEventListener('input', mostrarResultados);
+
+    resultsEl.addEventListener('click', (e) => {
+        const btn = e.target.closest('.combo-pick-opt');
+        if (!btn) return;
+        const prodId = btn.getAttribute('data-prod-id');
+        const varIdxRaw = btn.getAttribute('data-var-idx');
+        const varIdx = varIdxRaw !== '' ? parseInt(varIdxRaw, 10) : null;
+        const varSku = btn.getAttribute('data-var-sku') || '';
+        const varNombre = btn.getAttribute('data-var-nombre') || '';
+        const nombre = btn.getAttribute('data-nombre') || 'Producto';
+        const sku = btn.getAttribute('data-sku') || '';
+        const unidad = btn.getAttribute('data-unidad') || 'u.';
+
+        const existente = comboItemsDraft.find(c =>
+            String(c.prodId) === String(prodId) &&
+            (c.varIdx ?? null) === varIdx &&
+            String(c.varSku || '') === varSku
+        );
+
+        if (existente) {
+            existente.cantidad = Math.round(((Number(existente.cantidad) || 1) + 1) * 1000) / 1000;
+        } else {
+            comboItemsDraft.push({ prodId, varIdx, varSku, varNombre, nombre, sku, unidad, cantidad: 1 });
+        }
+
+        inpSearch.value = '';
+        resultsEl.style.display = 'none';
+        renderizarConstructorCombo();
+    });
+
+    document.addEventListener('click', (e) => {
+        if (resultsEl.style.display === 'block' && !resultsEl.contains(e.target) && e.target !== inpSearch) {
+            resultsEl.style.display = 'none';
+        }
+    });
+
+    listEl.addEventListener('input', (e) => {
+        const inp = e.target.closest('.combo-item-qty');
+        if (!inp) return;
+        const idx = parseInt(inp.getAttribute('data-cidx'), 10);
+        if (!comboItemsDraft[idx]) return;
+        const val = parseFloat(inp.value);
+        if (!isNaN(val) && val > 0) {
+            comboItemsDraft[idx].cantidad = Math.round(val * 1000) / 1000;
+            const m = window.CatAlogoCombos.calcularMetricasCombo(comboItemsDraft, window.bovedaProductos);
+            document.getElementById('combo-sum-stock').textContent = `${m.stockArmable} pack(s)`;
+            document.getElementById('combo-sum-costo').textContent = `$${m.costoTotal.toLocaleString('es-AR', { maximumFractionDigits: 2 })}`;
+            document.getElementById('combo-sum-separado').textContent = `$${m.precioSeparado.toLocaleString('es-AR', { maximumFractionDigits: 2 })}`;
+            const inpStock = document.getElementById('prod-stock');
+            const inpCosto = document.getElementById('prod-precio-costo');
+            if (inpStock) inpStock.value = m.stockArmable;
+            if (inpCosto) inpCosto.value = m.costoTotal > 0 ? m.costoTotal : '';
+            calcularRentabilidadEnVivo();
+            actualizarResumenAhorroCombo();
+        }
+    });
+
+    listEl.addEventListener('click', (e) => {
+        const btnDel = e.target.closest('.combo-item-del');
+        if (!btnDel) return;
+        const idx = parseInt(btnDel.getAttribute('data-cidx'), 10);
+        comboItemsDraft.splice(idx, 1);
+        renderizarConstructorCombo();
+    });
+
+    document.getElementById('btn-combo-copiar-desc')?.addEventListener('click', () => {
+        const m = window.CatAlogoCombos.calcularMetricasCombo(comboItemsDraft, window.bovedaProductos);
+        if (m.detalle.length === 0) return;
+        const descEl = document.getElementById('prod-descripcion');
+        if (descEl) descEl.value = window.CatAlogoCombos.construirTextoDescripcion(m.detalle);
+    });
+
+    document.getElementById('btn-combo-sugerir-precio')?.addEventListener('click', () => {
+        const m = window.CatAlogoCombos.calcularMetricasCombo(comboItemsDraft, window.bovedaProductos);
+        if (m.precioSeparado <= 0) return;
+        const sugerido = Math.round((m.precioSeparado * 0.9) * 100) / 100;
+        const inpNormal = document.getElementById('prod-precio-normal');
+        if (inpNormal) {
+            inpNormal.value = sugerido;
+            calcularRentabilidadEnVivo();
+            actualizarResumenAhorroCombo();
+        }
+    });
+}
+
 function actualizarSegunFamilia(familia) {
     const config = UNIDADES_POR_FAMILIA[familia] || UNIDADES_POR_FAMILIA.unidad;
     const selectUnidad = document.getElementById('prod-unidad');
     const inputStock = document.getElementById('prod-stock');
+    const inputCosto = document.getElementById('prod-precio-costo');
     const labelStock = document.getElementById('label-stock');
     const boxVariantes = document.getElementById('box-variantes');
+    const boxCombo = document.getElementById('box-combo');
 
     selectUnidad.innerHTML = config.opciones
         .map(u => `<option value="${u}">${u}</option>`)
         .join('');
 
     inputStock.step = config.step;
+    inputStock.readOnly = (familia === 'combo');
+    inputStock.style.background = (familia === 'combo') ? '#f1f5f9' : '';
+    if (inputCosto) {
+        inputCosto.readOnly = (familia === 'combo');
+        inputCosto.style.background = (familia === 'combo') ? '#f1f5f9' : '';
+    }
     labelStock.textContent = config.label;
     boxVariantes.style.display = familia === 'variantes' ? 'flex' : 'none';
-    actualizarVistaPreviaVariantes();
+    if (boxCombo) boxCombo.style.display = familia === 'combo' ? 'flex' : 'none';
+
+    if (familia === 'combo') {
+        renderizarConstructorCombo();
+    } else {
+        actualizarVistaPreviaVariantes();
+    }
 }
 
 function actualizarVistaPreviaVariantes() {
@@ -1313,6 +1761,32 @@ function guardarProductoFormulario(e) {
         return;
     }
 
+    const esCombo = familiaActiva === 'combo';
+    let comboItemsFinal = [];
+    let precioSeparadoFinal = 0;
+    let precioCostoFinal = precioCosto;
+
+    if (esCombo) {
+        const cantTotalItems = comboItemsDraft.reduce((acc, it) => acc + (Number(it.cantidad) || 0), 0);
+        if (comboItemsDraft.length === 0 || (comboItemsDraft.length === 1 && cantTotalItems <= 1)) {
+            alert('Un Combo / Pack debe incluir al menos 2 productos distintos o 1 producto con cantidad mayor a 1.');
+            return;
+        }
+        const mCombo = window.CatAlogoCombos.calcularMetricasCombo(comboItemsDraft, window.bovedaProductos);
+        comboItemsFinal = mCombo.detalle.map(d => ({
+            prodId: String(d.prodId),
+            varIdx: d.varIdx,
+            varSku: d.varSku,
+            varNombre: d.varNombre,
+            nombre: d.nombre,
+            sku: d.sku,
+            unidad: d.unidad,
+            cantidad: d.cantidad
+        }));
+        precioSeparadoFinal = mCombo.precioSeparado;
+        precioCostoFinal = mCombo.costoTotal;
+    }
+
     const prodPrevio = productoEditandoId
         ? window.bovedaProductos.find(p => String(p.id) === String(productoEditandoId))
         : null;
@@ -1367,10 +1841,13 @@ function guardarProductoFormulario(e) {
         unidadMedida: unidad,
         precioNormal,
         precioOferta,
-        precioCosto,
+        precioCosto: precioCostoFinal,
         precioMayorista,
+        precioSeparado: esCombo ? precioSeparadoFinal : 0,
+        esCombo,
+        comboItems: comboItemsFinal,
         proveedor,
-        stock: stockFinal,
+        stock: esCombo ? window.CatAlogoCombos.calcularMetricasCombo(comboItemsFinal, window.bovedaProductos).stockArmable : stockFinal,
         umbralCritico: umbral,
         etiquetaVariante,
         variantes,
@@ -1558,26 +2035,47 @@ window.generarHtmlTarjetaProductoInv = function (prod) {
         `;
     }
 
-    // TARJETA COMPACTA (PRODUCTOS SIMPLES SIN VARIANTES)
-    const margenTxt = margenPct !== null
-        ? `Costo: $${prod.precioCosto.toLocaleString('es-AR')} (Margen: ${Math.round(margenPct)}%)`
+    // TARJETA COMPACTA (PRODUCTOS SIMPLES Y COMBOS / PACKS)
+    const esComboCard = window.CatAlogoCombos?.esCombo?.(prod);
+    const mComboCard = esComboCard ? window.CatAlogoCombos.calcularMetricasCombo(prod, window.bovedaProductos) : null;
+    const stockCardTxt = esComboCard ? `${mComboCard.stockArmable} armables` : `${stockFormateado} ${abrevUnidad}`;
+    const costoCardVal = esComboCard ? mComboCard.costoTotal : (Number(prod.precioCosto) || 0);
+    const margenCardPct = costoCardVal > 0 && precioFinal > 0
+        ? (((precioFinal - costoCardVal) / precioFinal) * 100).toFixed(1)
+        : null;
+    const margenTxt = margenCardPct !== null
+        ? `Costo: $${costoCardVal.toLocaleString('es-AR')} (Margen: ${Math.round(margenCardPct)}%)`
         : 'Sin costo cargado';
+    const ahorroComboPct = (esComboCard && mComboCard.precioSeparado > precioFinal && mComboCard.precioSeparado > 0)
+        ? Math.round(((mComboCard.precioSeparado - precioFinal) / mComboCard.precioSeparado) * 100)
+        : 0;
+    const comboDetalleHtml = esComboCard
+        ? `<div style="margin-top:4px; font-size:0.71rem; color:${mComboCard.faltantes.length > 0 ? '#b91c1c' : '#5b21b6'}; background:${mComboCard.faltantes.length > 0 ? '#fef2f2' : '#f5f3ff'}; border:1px solid ${mComboCard.faltantes.length > 0 ? '#fecaca' : '#ddd6fe'}; border-radius:7px; padding:2px 7px; display:inline-block;">
+                🎁 ${mComboCard.faltantes.length > 0 ? `Falta componente: ${escaparHtml(mComboCard.faltantes.join(', '))}` : escaparHtml(mComboCard.detalle.map(d => `${d.cantidad}× ${d.nombre}`).join(' + '))}
+           </div>`
+        : '';
 
     return `
         <article class="inv-product-card compact" data-prod-id="${prod.id}" data-prod-cat="${escaparHtml(catLimpia)}" data-category="${escaparHtml(dataCat)}">
             <div class="compact-left">
                 <div class="compact-thumb">
-                    ${tieneOferta ? '<span class="thumb-badge badge-amber-solid">OFERTA</span>' : ''}
+                    ${esComboCard ? '<span class="thumb-badge" style="background:#7c3aed;color:#fff;">🎁 COMBO</span>' : (tieneOferta ? '<span class="thumb-badge badge-amber-solid">OFERTA</span>' : '')}
                     <img src="${fotoPortada}" alt="${escaparHtml(prod.nombre)}" loading="lazy" decoding="async">
                 </div>
                 <div>
-                    <h4 class="prod-name">${escaparHtml(prod.nombre)} ${badgeFotos} ${badgeSinStock}</h4>
-                    <p class="prod-sub">SKU: ${escaparHtml(prod.sku)} • ${escaparHtml(prod.categoria)} • Stock: <strong>${stockFormateado} ${escaparHtml(abrevUnidad)}</strong></p>
+                    <h4 class="prod-name">
+                        ${escaparHtml(prod.nombre)}
+                        ${ahorroComboPct > 0 ? `<span class="sku-tag" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0;">Ahorro ${ahorroComboPct}%</span>` : ''}
+                        ${badgeFotos}
+                        ${(esComboCard ? mComboCard.stockArmable <= 0 : prod.stock <= 0) ? '<span class="badge-danger-solid">SIN STOCK</span>' : ''}
+                    </h4>
+                    <p class="prod-sub">SKU: ${escaparHtml(prod.sku)} • ${escaparHtml(prod.categoria)} • Stock: <strong>${escaparHtml(stockCardTxt)}</strong></p>
                     <div class="compact-pricing">
                         <strong>${precioFinalTxt}${unidadPrecioHtml}</strong>
-                        ${tieneOferta ? `<del>${precioNormalTxt}</del>` : ''}
+                        ${tieneOferta ? `<del>${precioNormalTxt}</del>` : (esComboCard && mComboCard.precioSeparado > precioFinal ? `<del title="Precio por separado">$${mComboCard.precioSeparado.toLocaleString('es-AR')}</del>` : '')}
                         <span class="cost-pill">${margenTxt}</span>
                     </div>
+                    ${comboDetalleHtml}
                 </div>
             </div>
             <div class="compact-actions">
@@ -1811,7 +2309,12 @@ function resetearFormularioProducto() {
 
     familiaActiva = 'unidad';
     galeriaImagenes = [];
+    comboItemsDraft = [];
     mostrarEstadoCargaImagen('', '');
+    const comboSearch = document.getElementById('combo-search-input');
+    if (comboSearch) comboSearch.value = '';
+    const comboRes = document.getElementById('combo-search-results');
+    if (comboRes) comboRes.style.display = 'none';
 
     const inpEtiqueta = document.getElementById('prod-etiqueta-variante');
     if (inpEtiqueta) inpEtiqueta.value = 'Variantes';

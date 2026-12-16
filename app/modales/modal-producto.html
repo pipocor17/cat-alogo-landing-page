@@ -37,6 +37,48 @@
                                 <span class="fam-icon">👕</span>
                                 <span>Variantes / Talles</span>
                             </button>
+                            <button type="button" class="family-card" data-family="combo" style="grid-column: 1 / -1;">
+                                <span class="fam-icon">🎁</span>
+                                <span>Combo / Pack (Vincula SKUs y descuenta stock automático)</span>
+                            </button>
+                        </div>
+
+                        <!-- CAJA CONDICIONAL: COMBO / PACK DE PRODUCTOS -->
+                        <div class="variants-alert-box" id="box-combo" style="display: none; background:#f5f3ff; border-color:#c4b5fd;">
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.45rem;">
+                                <label style="margin:0; color:#5b21b6;">🎁 COMPONENTES DEL COMBO / PACK</label>
+                                <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+                                    <button type="button" id="btn-combo-sugerir-precio" style="padding:0.24rem 0.6rem; border-radius:8px; font-size:0.71rem; font-weight:700; border:1px solid #a78bfa; background:#ffffff; color:#5b21b6; cursor:pointer;">💲 Sugerir -10%</button>
+                                    <button type="button" id="btn-combo-copiar-desc" style="padding:0.24rem 0.6rem; border-radius:8px; font-size:0.71rem; font-weight:700; border:1px solid #7c3aed; background:#7c3aed; color:#ffffff; cursor:pointer;">📝 Copiar a descripción</button>
+                                </div>
+                            </div>
+
+                            <div style="position:relative; margin-bottom:0.5rem;">
+                                <input type="text" id="combo-search-input" placeholder="🔍 Buscar producto, variante o SKU para sumar al pack..." autocomplete="off">
+                                <div id="combo-search-results" style="display:none; position:absolute; left:0; right:0; top:100%; margin-top:4px; max-height:190px; overflow-y:auto; background:#ffffff; border:1.5px solid #c4b5fd; border-radius:10px; box-shadow:0 12px 28px rgba(15,23,42,0.16); z-index:40;"></div>
+                            </div>
+
+                            <div id="combo-items-list" style="display:flex; flex-direction:column; gap:0.38rem; margin-bottom:0.55rem;"></div>
+
+                            <div id="combo-live-summary" style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:0.4rem; padding:0.55rem; border-radius:10px; background:#ffffff; border:1px solid #ddd6fe; text-align:center;">
+                                <div>
+                                    <span style="display:block; font-size:0.64rem; font-weight:700; color:#64748b; text-transform:uppercase;">Armables</span>
+                                    <strong id="combo-sum-stock" style="font-size:0.86rem; color:#0f766e;">0 u.</strong>
+                                </div>
+                                <div>
+                                    <span style="display:block; font-size:0.64rem; font-weight:700; color:#64748b; text-transform:uppercase;">Costo Sumado</span>
+                                    <strong id="combo-sum-costo" style="font-size:0.86rem; color:#334155;">$0</strong>
+                                </div>
+                                <div>
+                                    <span style="display:block; font-size:0.64rem; font-weight:700; color:#64748b; text-transform:uppercase;">Por Separado</span>
+                                    <strong id="combo-sum-separado" style="font-size:0.86rem; color:#475569;">$0</strong>
+                                </div>
+                                <div>
+                                    <span style="display:block; font-size:0.64rem; font-weight:700; color:#64748b; text-transform:uppercase;">Ahorro Cliente</span>
+                                    <strong id="combo-sum-ahorro" style="font-size:0.86rem; color:#7c3aed;">—</strong>
+                                </div>
+                            </div>
+                            <small style="margin-top:0.35rem; color:#5b21b6;">El stock y el costo del combo se calculan solos según sus componentes. Soporta cantidades enteras o decimales (ej: 0.5 kg).</small>
                         </div>
 
                         <!-- CAJA CONDICIONAL: TALLES / VARIANTES + ETIQUETA PERSONALIZABLE -->

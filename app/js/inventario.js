@@ -1723,6 +1723,7 @@ if (!window._invToggleStudioDelegado) {
     function obtenerProductosFiltradosYOrdenadosInv() {
         const st = window.invProState;
         const productos = obtenerListaProductosInv();
+        window.CatAlogoCombos?.recalcularCombosEnBoveda?.(productos);
         const filtroChip = obtenerFiltroChipActivoInv();
         const q = normalizarTextoInv(document.getElementById('inv-search-input')?.value || '');
         const orden = window.ordenInventarioActual || document.getElementById('inv-sort-select')?.value || 'recientes';
@@ -2018,12 +2019,15 @@ if (!window._invToggleStudioDelegado) {
                 ? `<button type="button" class="inv-ft-var-pill inv-ft-expand-var" data-expand-id="${escHtmlInv(pid)}" title="Clic para desplegar y editar los precios y stock de las ${p.variantesDetalle.length} variantes">${varExpandida ? '▾' : '▸'} 🧩 ${precioVarLabel}</button>`
                 : `<input type="number" class="inv-inline-inp" data-inline-id="${escHtmlInv(pid)}" data-field="precioNormal" min="0" step="0.01" value="${Number(p.precioNormal) || 0}" title="Editar precio de venta y presionar Enter">`;
 
-            const celdaStockHtml = tieneVariantes
-                ? `<button type="button" class="inv-ft-stock-var-pill inv-ft-expand-var" data-expand-id="${escHtmlInv(pid)}" title="Clic para desplegar y editar stock de cada variante"><span class="inv-ft-var-stock-sum">${Number(p.stock) || 0}</span> ${escHtmlInv(abrev)} <small>(${p.variantesDetalle.length} var.)</small></button>`
-                : `<div class="inv-inline-stock-wrap">
-                        <input type="number" class="inv-inline-inp" data-inline-id="${escHtmlInv(pid)}" data-field="stock" min="0" step="${stepStock}" value="${Number(p.stock) || 0}" title="Editar stock y presionar Enter">
-                        <span style="font-size:0.7rem; color:#64748b; font-weight:700;">${escHtmlInv(abrev)}</span>
-                   </div>`;
+            const esComboRow = window.CatAlogoCombos?.esCombo?.(p);
+            const celdaStockHtml = esComboRow
+                ? `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:8px; background:#f5f3ff; border:1px solid #ddd6fe; color:#5b21b6; font-size:0.74rem; font-weight:800;" title="Stock virtual calculado según sus componentes">🎁 ${Number(p.stock) || 0} pack</span>`
+                : (tieneVariantes
+                    ? `<button type="button" class="inv-ft-stock-var-pill inv-ft-expand-var" data-expand-id="${escHtmlInv(pid)}" title="Clic para desplegar y editar stock de cada variante"><span class="inv-ft-var-stock-sum">${Number(p.stock) || 0}</span> ${escHtmlInv(abrev)} <small>(${p.variantesDetalle.length} var.)</small></button>`
+                    : `<div class="inv-inline-stock-wrap">
+                            <input type="number" class="inv-inline-inp" data-inline-id="${escHtmlInv(pid)}" data-field="stock" min="0" step="${stepStock}" value="${Number(p.stock) || 0}" title="Editar stock y presionar Enter">
+                            <span style="font-size:0.7rem; color:#64748b; font-weight:700;">${escHtmlInv(abrev)}</span>
+                </div>`);
 
             let subFilasVarHtml = '';
             if (varExpandida) {
@@ -2181,6 +2185,7 @@ if (!window._invToggleStudioDelegado) {
                     <div class="inv-gc-media">
                         <img src="${foto}" alt="${escHtmlInv(p.nombre)}" loading="lazy" decoding="async">
                         <div class="inv-gc-badges-tl">
+                            ${window.CatAlogoCombos?.esCombo?.(p) ? `<span class="inv-gc-badge" style="background:#7c3aed;color:#fff;">🎁 COMBO</span>` : ''}
                             ${tieneVariantes ? `<span class="inv-gc-badge is-var">🧩 ${p.variantesDetalle.length} var.</span>` : ''}
                             ${tieneOferta ? `<span class="inv-gc-badge is-offer">OFERTA</span>` : ''}
                             ${cantFotos > 1 ? `<span class="inv-gc-badge is-photos">📷 ${cantFotos}</span>` : ''}
