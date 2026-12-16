@@ -1330,9 +1330,9 @@ function obtenerOpcionesComponentesCombo(termino = '') {
                 precio: obtenerPrecioBaseProducto(p)
             });
         }
-        if (resultados.length >= 16) break;
-    }
-    return resultados;
+        }
+    resultados.sort((a, b) => String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es', { sensitivity: 'base' }));
+    return resultados.slice(0, 250);
 }
 
 function actualizarResumenAhorroCombo() {
@@ -1367,7 +1367,11 @@ function renderizarConstructorCombo() {
     if (comboItemsDraft.length === 0) {
         listEl.innerHTML = `<div style="text-align:center; padding:0.75rem; border-radius:9px; border:1px dashed #c4b5fd; color:#6d28d9; font-size:0.74rem; background:#ffffff;">Buscá y agregá al menos 2 productos (o 1 producto con cantidad mayor a 1) para armar este combo.</div>`;
     } else {
-        listEl.innerHTML = metricas.detalle.map((d, idx) => `
+        listEl.innerHTML = metricas.detalle.map((d, idx) => {
+            const esFracc = ['kg', 'g', 'l', 'ml', 'm', 'cm', 'm²'].includes(String(d.unidad || '').toLowerCase());
+            const minAttr = esFracc ? '0' : '1';
+            const stepAttr = esFracc ? 'any' : '1';
+            return `
             <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; padding:0.42rem 0.6rem; border-radius:9px; background:#ffffff; border:1px solid ${d.faltante ? '#fca5a5' : '#ddd6fe'}; font-size:0.75rem;">
                 <div style="min-width:0; flex:1;">
                     <strong style="display:block; color:${d.faltante ? '#b91c1c' : '#0f172a'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
@@ -1378,12 +1382,13 @@ function renderizarConstructorCombo() {
                     </span>
                 </div>
                 <div style="display:flex; align-items:center; gap:0.3rem; flex-shrink:0;">
-                    <input type="number" class="combo-item-qty" data-cidx="${idx}" min="0.001" step="any" value="${d.cantidad}" style="width:62px; padding:0.25rem 0.35rem; border:1px solid #cbd5e1; border-radius:7px; text-align:center; font-weight:800; font-size:0.76rem;">
+                    <input type="number" class="combo-item-qty" data-cidx="${idx}" min="${minAttr}" step="${stepAttr}" value="${d.cantidad}" style="width:62px; padding:0.25rem 0.35rem; border:1px solid #cbd5e1; border-radius:7px; text-align:center; font-weight:800; font-size:0.76rem;">
                     <span style="font-size:0.7rem; font-weight:700; color:#64748b; min-width:22px;">${escaparHtml(d.unidad)}</span>
                     <button type="button" class="combo-item-del" data-cidx="${idx}" style="border:none; background:#fee2e2; color:#b91c1c; width:24px; height:24px; border-radius:6px; font-weight:800; cursor:pointer;">✕</button>
                 </div>
             </div>
-        `).join('');
+        `;
+        }).join('');
     }
 
     const setTxt = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
@@ -1420,7 +1425,8 @@ function inicializarEventosConstructorCombo() {
         if (opts.length === 0) {
             resultsEl.innerHTML = `<div style="padding:0.65rem; font-size:0.74rem; color:#64748b; text-align:center;">No se encontraron productos disponibles.</div>`;
         } else {
-            resultsEl.innerHTML = opts.map(o => `
+            const headerCnt = `<div style="position:sticky; top:0; padding:0.35rem 0.65rem; background:#f5f3ff; border-bottom:1px solid #ddd6fe; font-size:0.68rem; font-weight:700; color:#5b21b6;">Mostrando ${opts.length} opciones (A-Z) • escribí para filtrar</div>`;
+            resultsEl.innerHTML = headerCnt + opts.map(o => `
                 <button type="button" class="combo-pick-opt"
                     data-prod-id="${escaparHtml(o.prodId)}"
                     data-var-idx="${o.varIdx === null ? '' : o.varIdx}"
