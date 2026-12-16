@@ -1391,15 +1391,23 @@ function renderizarTicketActivoPos(autoSincronizarMonto1 = false) {
         cont.innerHTML = items.map(it => {
             const abrev = abrevUnidadPos(it.unidadMedida);
             const sub = Math.round(it.precioUnit * it.cantidad * 100) / 100;
-            const esFraccionable = esProductoBalanzaPos(it);
+            const esComboItem = Boolean(it.esCombo && Array.isArray(it.comboItems) && it.comboItems.length > 0);
+            const esFraccionable = !esComboItem && esProductoBalanzaPos(it);
             const step = esFraccionable ? '0.001' : '1';
             const minQty = esFraccionable ? '0.001' : '1';
+            const badgePromoTk = esComboItem
+                ? `<span style="display:inline-block; margin-right:5px; padding:1px 6px; border-radius:999px; background:#7c3aed; color:#ffffff; font-size:0.64rem; font-weight:800; vertical-align:middle;">🎁 PROMO</span>`
+                : '';
+            const detalleComboTk = esComboItem
+                ? `<div style="font-size:0.67rem; color:#5b21b6; margin-top:2px; line-height:1.25;">↳ ${escaparHtmlPos(it.comboItems.map(c => `${c.cantidad}× ${c.nombre}`).join(' + '))}</div>`
+                : '';
 
             return `
-                <div class="pos-ticket-row" data-key="${escaparHtmlPos(it.key)}">
+                <div class="pos-ticket-row" data-key="${escaparHtmlPos(it.key)}" ${esComboItem ? 'style="border-left:3px solid #7c3aed;"' : ''}>
                     <img src="${it.imagen}" alt="${escaparHtmlPos(it.nombre)}" class="pos-ticket-thumb">
                     <div class="pos-ticket-info">
-                        <div class="pos-ticket-name" title="${escaparHtmlPos(it.nombre)}">${escaparHtmlPos(it.nombre)}</div>
+                        <div class="pos-ticket-name" title="${escaparHtmlPos(it.nombre)}">${badgePromoTk}${escaparHtmlPos(it.nombre)}</div>
+                        ${detalleComboTk}
                         <div class="pos-ticket-meta">
                             <input type="number" class="pos-mini-qty" min="${minQty}" max="${it.stockDisp}" step="${step}" value="${it.cantidad}">
                             <span>${escaparHtmlPos(abrev)} × ${formatearMonedaPos(it.precioUnit)}</span>
@@ -4609,7 +4617,8 @@ if (!window._posNotaTicketHooked) {
                 `;
             }
 
-            const badgeFrac = esBalanza ? obtenerBadgeFraccionablePos(p) : null;
+            const esComboCard = Boolean(window.CatAlogoCombos?.esCombo?.(p));
+            const badgeFrac = !esComboCard && esBalanza ? obtenerBadgeFraccionablePos(p) : null;
             const qtyEnTicket = mapaEnTicket.get(String(p.id)) || 0;
             const qtyTicketTxt = qtyEnTicket > 0 ? formatearCantPos(qtyEnTicket, p.familiaMedicion, p.unidadMedida) : '';
 
@@ -4618,13 +4627,17 @@ if (!window._posNotaTicketHooked) {
                     <button type="button" class="pos-info-btn" data-info-id="${p.id}" title="Ver ficha completa, fotos y precios por medio de pago"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span>Ver</span></button>
                     <button type="button" class="pos-pin-btn ${isPinned ? 'is-pinned' : ''}" data-pin-id="${p.id}" title="${isPinned ? 'Quitar anclado' : 'Anclar arriba en el catálogo'}">📌</button>
                     <div class="pos-prod-img-wrap">
-                        ${badgeFrac ? `<span class="pos-badge-tl ${badgeFrac.clase}">${badgeFrac.texto}</span>` : ''}
+                        ${esComboCard
+                            ? `<span class="pos-badge-tl" style="background:#7c3aed; color:#ffffff; border:1px solid #6d28d9;">🎁 PROMO</span>`
+                            : (badgeFrac ? `<span class="pos-badge-tl ${badgeFrac.clase}">${badgeFrac.texto}</span>` : '')}
                         <span class="pos-badge-tr ${badgeStockClass}">${sinStock ? 'SIN STOCK' : `Stock: ${stockTxt} ${escaparHtmlPos(abrev)}`}</span>
                         <img src="${foto}" alt="${escaparHtmlPos(p.nombre)}" loading="lazy" decoding="async">
                     </div>
                     <div class="pos-prod-body">
                         <div class="pos-prod-main-info">
-                            <span class="pos-prod-sku">${escaparHtmlPos(p.sku)}</span>
+                            <span class="pos-prod-sku">
+                                ${esComboCard ? `<span style="display:inline-block; margin-right:5px; padding:1px 6px; border-radius:999px; background:#f5f3ff; border:1px solid #c4b5fd; color:#6d28d9; font-size:0.65rem; font-weight:800;">🎁 PROMO</span>` : ''}${escaparHtmlPos(p.sku)}
+                            </span>
                             <span class="pos-list-stock-inline ${badgeStockClass}">${sinStock ? 'SIN STOCK' : `${stockTxt} ${escaparHtmlPos(abrev)}`}</span>
                             <h4 class="pos-prod-name">${escaparHtmlPos(p.nombre)}</h4>
                             <div class="pos-prod-price-row">
