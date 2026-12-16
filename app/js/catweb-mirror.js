@@ -174,17 +174,34 @@
             }));
     }
 
-    function construirDocumentoPublicoProducto(prod, imagenesPublicas, variantesPublicas, ocultarSinStock) {
-        const tieneVariantes = Array.isArray(variantesPublicas) && variantesPublicas.length > 0;
-        const stockNum = tieneVariantes
-            ? Math.round(variantesPublicas.reduce((acc, v) => acc + (Number(v.stock) || 0), 0) * 1000) / 1000
-            : Math.max(0, Math.round((Number(prod.stock) || 0) * 1000) / 1000);
+    function construirDocumentoPublicoProducto(prod, imagenesPublicas, variantesPublicas, ocultarSinStock, listaProductos) {
+        const esCombo = Boolean(window.CatAlogoCombos?.esCombo?.(prod));
+        const mCombo = esCombo ? window.CatAlogoCombos.calcularMetricasCombo(prod, listaProductos) : null;
+        const tieneVariantes = !esCombo && Array.isArray(variantesPublicas) && variantesPublicas.length > 0;
+        const stockNum = esCombo
+            ? mCombo.stockArmable
+            : (tieneVariantes
+                ? Math.round(variantesPublicas.reduce((acc, v) => acc + (Number(v.stock) || 0), 0) * 1000) / 1000
+                : Math.max(0, Math.round((Number(prod.stock) || 0) * 1000) / 1000));
         const visibleProd = prod.publicarWeb !== undefined ? !!prod.publicarWeb : prod.visible !== false;
         const publicado = visibleProd && (!ocultarSinStock || stockNum > 0);
-        const unidad = unidadCortaPublica(prod);
-        const esDec = !tieneVariantes && aceptaDecimalesPublico(prod);
+        const unidad = esCombo ? 'Pack' : unidadCortaPublica(prod);
+        const esDec = !esCombo && !tieneVariantes && aceptaDecimalesPublico(prod);
         const imgPrincipal = imagenesPublicas[0] || '';
-        const familia = tieneVariantes ? 'variantes' : (prod.familiaMedicion || prod.familia || 'unidad');
+        const familia = esCombo ? 'combo' : (tieneVariantes ? 'variantes' : (prod.familiaMedicion || prod.familia || 'unidad'));
+
+        const comboItemsPublicos = esCombo
+            ? mCombo.detalle.map(d => ({
+                prodId: String(d.prodId),
+                varIdx: d.varIdx,
+                varSku: d.varSku,
+                varNombre: d.varNombre,
+                nombre: d.nombre,
+                sku: d.sku,
+                unidad: d.unidad,
+                cantidad: d.cantidad
+            }))
+            : [];
 
         return {
             id: String(prod.id),
@@ -195,6 +212,9 @@
             descripcionCorta: String(prod.descripcion || '').trim(),
             precio: Math.max(0, Number(prod.precioNormal) || 0),
             precioOferta: Math.max(0, Number(prod.precioOferta) || 0),
+            precioSeparado: esCombo ? mCombo.precioSeparado : 0,
+            esCombo,
+            comboItems: comboItemsPublicos,
             stock: stockNum,
             controlarStock: true,
             familia,
@@ -206,10 +226,8 @@
             imagen_url: imgPrincipal,
             imagen: imgPrincipal,
             etiquetaVariante: String(prod.etiquetaVariante || 'Variantes').trim() || 'Variantes',
-            variantes: variantesPublicas.map(v => v.nombre),
-            variantesDetalle: variantesPublicas,
-            variantes: variantesPublicas.map(v => v.nombre),
-            variantesDetalle: variantesPublicas,
+            variantes: esCombo ? [] : variantesPublicas.map(v => v.nombre),
+            variantesDetalle: esCombo ? [] : variantesPublicas,
             publicado,
             publicarWeb: publicado,
             enCatalogo: publicado,
@@ -314,6 +332,7 @@
             await vendorRef.set(vendorPayload, { merge: true });
 
             const productos = leerJson(STORAGE_KEY_PRODUCTOS, []);
+            window.CatAlogoCombos?.recalcularCombosEnBoveda?.(productos);
             const ocultarSinStock = webCfg.ocultarSinStock !== false;
             const productsCol = vendorRef.collection('products');
             const idsPublicados = new Set();
@@ -355,7 +374,7 @@
                 }
                 const variantesPublicas = sanitizarVariantesPublicas(variantesRaw, precioBase);
 
-                const docPublico = construirDocumentoPublicoProducto(p, imagenesPublicas, variantesPublicas, ocultarSinStock);
+                const docPublico = construirDocumentoPublicoProducto(p, imagenesPublicas, variantesPublicas, ocultarSinStock, productos);
                 idsPublicados.add(prodId);
                 operaciones.push({ tipo: 'set', ref: productsCol.doc(prodId), data: docPublico });
             }
@@ -800,14 +819,32 @@
         const FieldValue = firebase.firestore.FieldValue;
         const productsCol = state.db.collection('vendors').doc(state.uid).collection('products');
         const productosLocales = leerJson(STORAGE_KEY_PRODUCTOS, []);
+        window.CatAlogoCombos?.recalcularCombosEnBoveda?.(productosLocales);
+
+        // Expandir combos a sus componentes reales
+        const itemsExpandidos = [];
+        items.forEach(it => {
+            const prodId = String(it.prodId || it.id || '');
+            const cant = Number(it.cantidad) || 0;
+            if (!prodId || cant <= 0 || it.esEncargo || it.sinStock || prodId.startsWith('pe_tpl_')) return;
+
+            if (it.esCombo && Array.isArray(it.comboItems) && it.comboItems.length > 0) {
+                it.comboItems.forEach(c => {
+                    itemsExpandidos.push({
+                        prodId: String(c.prodId),
+                        cantidad: Math.round((Number(c.cantidad) || 1) * cant * 1000) / 1000
+                    });
+                });
+            } else {
+                itemsExpandidos.push({ prodId, cantidad: cant });
+            }
+        });
 
         const padresProcesados = new Set();
 
-        for (const it of items) {
-            const prodId = String(it.prodId || it.id || '');
-            const cant = Number(it.cantidad) || 0;
-            if (!prodId || cant <= 0 || it.esEncargo || it.sinStock || prodId.startsWith('pe_tpl_')) continue;
-
+        for (const it of itemsExpandidos) {
+            const prodId = it.prodId;
+            const cant = it.cantidad;
             const prodLocal = productosLocales.find(p => String(p.id) === prodId);
             const tieneVariantes = Array.isArray(prodLocal?.variantesDetalle) && prodLocal.variantesDetalle.length > 0;
 
@@ -832,6 +869,18 @@
                     }, { merge: true });
                 }
             } catch { /* producto no publicado */ }
+        }
+
+        // Actualizar stock virtual en Firestore de todos los Combos visibles
+        const combosLocales = productosLocales.filter(p => window.CatAlogoCombos?.esCombo?.(p));
+        for (const cb of combosLocales) {
+            try {
+                await productsCol.doc(String(cb.id)).set({
+                    stock: Math.max(0, Number(cb.stock) || 0),
+                    updatedAtMs: Date.now(),
+                    updatedBy: 'web_pc'
+                }, { merge: true });
+            } catch { /* combo no publicado */ }
         }
     }
 

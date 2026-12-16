@@ -465,6 +465,7 @@ function inicializarCatWeb() {
 function renderizarTodoCatWeb() {
     const cfg = obtenerConfigCatWeb();
     const productos = obtenerProductosCatWeb();
+    window.CatAlogoCombos?.recalcularCombosEnBoveda?.(productos);
     const pedidos = obtenerPedidosCatWeb();
     const visibles = productos.filter(p => esProductoVisibleWebCw(p, cfg));
 
@@ -632,7 +633,9 @@ function renderizarCardPreviewProductoCw(p) {
         <article class="cw-sprod-card">
             <div class="cw-sprod-img">
                 ${hayOferta ? '<span class="cw-sprod-offer">OFERTA</span>' : ''}
-                ${cantVar > 0 ? `<span style="position:absolute; top:6px; left:6px; background:rgba(15,23,42,0.84); color:#fff; font-size:0.62rem; font-weight:800; padding:2px 6px; border-radius:6px;">🧩 ${cantVar} talles</span>` : ''}
+                ${window.CatAlogoCombos?.esCombo?.(p)
+                    ? `<span style="position:absolute; top:6px; left:6px; background:#7c3aed; color:#fff; font-size:0.62rem; font-weight:800; padding:2px 6px; border-radius:6px;">🎁 COMBO</span>`
+                    : (cantVar > 0 ? `<span style="position:absolute; top:6px; left:6px; background:rgba(15,23,42,0.84); color:#fff; font-size:0.62rem; font-weight:800; padding:2px 6px; border-radius:6px;">🧩 ${cantVar} talles</span>` : '')}
                 <img src="${foto}" alt="${escaparHtmlCw(p.nombre)}">
             </div>
             <div class="cw-sprod-body">
@@ -1903,7 +1906,37 @@ async function facturarPedidoWebEnPosCw(pedidoId) {
         const prod = (!esEncargoIt && it.prodId) ? productos.find(p => String(p.id) === String(it.prodId)) : null;
 
         let costoUnit = Number(it.costoUnit) || 0;
-        if (prod) {
+        if (prod && window.CatAlogoCombos?.esCombo?.(prod)) {
+            const mCombo = window.CatAlogoCombos.calcularMetricasCombo(prod, productos);
+            it.esCombo = true;
+            it.comboItems = mCombo.detalle.map(d => ({
+                prodId: String(d.prodId),
+                varIdx: d.varIdx,
+                varSku: d.varSku,
+                varNombre: d.varNombre,
+                nombre: d.nombre,
+                sku: d.sku,
+                unidad: d.unidad,
+                cantidad: d.cantidad
+            }));
+            if (costoUnit <= 0) costoUnit = mCombo.costoTotal;
+
+            mCombo.detalle.forEach(comp => {
+                const cantComp = Math.round((Number(comp.cantidad) || 1) * cant * 1000) / 1000;
+                const pComp = productos.find(x => String(x.id) === String(comp.prodId));
+                if (!pComp) return;
+                const vIdxComp = resolverIndiceVarianteCw(pComp, comp);
+                if (vIdxComp !== -1 && Array.isArray(pComp.variantesDetalle) && pComp.variantesDetalle[vIdxComp]) {
+                    const actualVar = Number(pComp.variantesDetalle[vIdxComp].stock) || 0;
+                    pComp.variantesDetalle[vIdxComp].stock = Math.round(Math.max(0, actualVar - cantComp) * 1000) / 1000;
+                    pComp.stock = Math.round(pComp.variantesDetalle.reduce((acc, v) => acc + (Number(v.stock) || 0), 0) * 1000) / 1000;
+                } else {
+                    const actual = Number(pComp.stock) || 0;
+                    pComp.stock = Math.round(Math.max(0, actual - cantComp) * 1000) / 1000;
+                }
+                pComp.actualizadoEn = new Date().toISOString();
+            });
+        } else if (prod) {
             const vIdxReal = resolverIndiceVarianteCw(prod, it);
             if (vIdxReal !== -1 && Array.isArray(prod.variantesDetalle) && prod.variantesDetalle[vIdxReal]) {
                 const vObj = prod.variantesDetalle[vIdxReal];
@@ -1925,7 +1958,8 @@ async function facturarPedidoWebEnPosCw(pedidoId) {
 
         costoTotal += costoUnit * cant;
     });
-    // Dispara sync-privada.js -> sincroniza variantesDetalle[] y stock total a Firestore
+    window.CatAlogoCombos?.recalcularCombosEnBoveda?.(productos);
+    // Dispara sync-privada.js -> sincroniza componentes, variantesDetalle[] y combos a Firestore
     guardarProductosCatWeb(productos);
 
     const medioRaw = String(pedido.medioPago || 'Efectivo').trim().toLowerCase();

@@ -336,6 +336,81 @@ function obtenerNombreComercioPos() {
     return obtenerDatosComercioPos().nombre;
 }
 
+function validarStockCompartidoCarritoPos(carritoPropuesto, listaProductos) {
+    const productos = Array.isArray(listaProductos) ? listaProductos : obtenerProductosPos();
+    const demanda = new Map();
+
+    const sumarDemanda = (prodId, varIdx, varSku, varNombre, cant, nombreFallback, unidadFallback) => {
+        const prod = productos.find(p => String(p.id) === String(prodId));
+        if (!prod) return;
+
+        const vIdxReal = resolverIndiceVarianteEnProductoPos(prod, { varIdx, varSku, varNombre });
+        const tieneVar = vIdxReal !== -1 && Array.isArray(prod.variantesDetalle) && prod.variantesDetalle[vIdxReal];
+        const clave = tieneVar ? `${prod.id}::${vIdxReal}` : `${prod.id}::main`;
+        const stockDisp = tieneVar ? (Number(prod.variantesDetalle[vIdxReal].stock) || 0) : (Number(prod.stock) || 0);
+        const nombreComp = tieneVar ? `${prod.nombre} (${prod.variantesDetalle[vIdxReal].nombre})` : (prod.nombre || nombreFallback || 'Producto');
+        const unidad = unidadFallback || abrevUnidadPos(prod.unidadMedida);
+
+        const prev = demanda.get(clave) || { req: 0, stockDisp, nombre: nombreComp, unidad };
+        prev.req = Math.round((prev.req + cant) * 1000) / 1000;
+        demanda.set(clave, prev);
+    };
+
+    (carritoPropuesto || []).forEach(it => {
+        if (!it || it.sinStock || !it.prodId) return;
+        const cant = Math.max(0, Number(it.cantidad) || 0);
+        if (cant <= 0) return;
+
+        if (it.esCombo && Array.isArray(it.comboItems) && it.comboItems.length > 0) {
+            it.comboItems.forEach(c => {
+                const reqComp = Math.round((Number(c.cantidad) || 1) * cant * 1000) / 1000;
+                sumarDemanda(c.prodId, c.varIdx, c.varSku, c.varNombre, reqComp, c.nombre, c.unidad);
+            });
+        } else {
+            sumarDemanda(it.prodId, it.varIdx, it.varSku, it.varNombre, cant, it.nombre, abrevUnidadPos(it.unidadMedida));
+        }
+    });
+
+    for (const d of demanda.values()) {
+        if (d.req > d.stockDisp + 1e-6) {
+            return { ok: false, nombre: d.nombre, requerido: d.req, disponible: d.stockDisp, unidad: d.unidad };
+        }
+    }
+    return { ok: true };
+}
+
+function aplicarDeltaStockItemPos(productos, it, signo) {
+    // signo = -1 para descontar al vender | +1 para restaurar al anular
+    if (!it || it.sinStock || !it.prodId) return;
+    const cantBase = Math.max(0, Number(it.cantidad) || 0);
+    if (cantBase <= 0) return;
+
+    const afectarUno = (prodId, varRef, deltaCant) => {
+        const prod = productos.find(p => String(p.id) === String(prodId));
+        if (!prod) return;
+        const vIdxReal = resolverIndiceVarianteEnProductoPos(prod, varRef);
+        if (vIdxReal !== -1 && Array.isArray(prod.variantesDetalle) && prod.variantesDetalle[vIdxReal]) {
+            const actualVar = Number(prod.variantesDetalle[vIdxReal].stock) || 0;
+            prod.variantesDetalle[vIdxReal].stock = Math.round(Math.max(0, actualVar + deltaCant) * 1000) / 1000;
+            prod.stock = Math.round(prod.variantesDetalle.reduce((acc, v) => acc + (Number(v.stock) || 0), 0) * 1000) / 1000;
+        } else {
+            const actual = Number(prod.stock) || 0;
+            prod.stock = Math.round(Math.max(0, actual + deltaCant) * 1000) / 1000;
+        }
+        prod.actualizadoEn = new Date().toISOString();
+    };
+
+    if (it.esCombo && Array.isArray(it.comboItems) && it.comboItems.length > 0) {
+        it.comboItems.forEach(c => {
+            const cantComp = Math.round((Number(c.cantidad) || 1) * cantBase * 1000) / 1000;
+            afectarUno(c.prodId, { varIdx: c.varIdx, varSku: c.varSku, varNombre: c.varNombre }, signo * cantComp);
+        });
+        return;
+    }
+
+    afectarUno(it.prodId, it, signo * cantBase);
+}
+
 function sanitizarCodigoEscanerPos(raw) {
     return String(raw || '')
         .trim()
@@ -1005,8 +1080,10 @@ function renderizarCatalogoPos() {
         return `
             <article class="pos-prod-card ${sinStock ? 'out-of-stock' : ''}" data-prod-id="${p.id}">
                 <div class="pos-prod-img-wrap">
-                    ${badgeFrac ? `<span class="pos-badge-tl ${badgeFrac.clase}">${badgeFrac.texto}</span>` : ''}
-                    <span class="pos-badge-tr ${badgeStockClass}">${sinStock ? 'SIN STOCK' : `Stock: ${stockTxt} ${escaparHtmlPos(abrev)}`}</span>
+                        ${window.CatAlogoCombos?.esCombo?.(p)
+                            ? `<span class="pos-badge-tl" style="background:#7c3aed;color:#fff;">🎁 COMBO</span>`
+                            : (badgeFrac ? `<span class="pos-badge-tl ${badgeFrac.clase}">${badgeFrac.texto}</span>` : '')}
+                        <span class="pos-badge-tr ${badgeStockClass}">${sinStock ? 'SIN STOCK' : `Stock: ${stockTxt} ${escaparHtmlPos(abrev)}`}</span>
                     <img src="${foto}" alt="${escaparHtmlPos(p.nombre)}">
                 </div>
                 <div class="pos-prod-body">
@@ -1136,10 +1213,14 @@ function agregarProductoAlTicketPos(prodId, cantidad = 1, varIdx = null) {
         return;
     }
 
-    const prod = obtenerProductosPos().find(p => String(p.id) === String(prodId));
+    const productos = obtenerProductosPos();
+    const prod = productos.find(p => String(p.id) === String(prodId));
     if (!prod) return;
 
-    const tieneVariantes = Array.isArray(prod.variantesDetalle) && prod.variantesDetalle.length > 0;
+    const esCombo = window.CatAlogoCombos?.esCombo?.(prod);
+    const mCombo = esCombo ? window.CatAlogoCombos.calcularMetricasCombo(prod, productos) : null;
+
+    const tieneVariantes = !esCombo && Array.isArray(prod.variantesDetalle) && prod.variantesDetalle.length > 0;
     let vIndex = tieneVariantes ? (varIdx !== null && varIdx !== undefined ? parseInt(varIdx, 10) : obtenerIndiceVarianteInicialPos(prod)) : null;
 
     if (tieneVariantes) {
@@ -1155,30 +1236,42 @@ function agregarProductoAlTicketPos(prodId, cantidad = 1, varIdx = null) {
     }
 
     const vSel = tieneVariantes ? prod.variantesDetalle[vIndex] : null;
-    const stockDisp = vSel ? (Number(vSel.stock) || 0) : (Number(prod.stock) || 0);
+    const stockDisp = esCombo
+        ? mCombo.stockArmable
+        : (vSel ? (Number(vSel.stock) || 0) : (Number(prod.stock) || 0));
+
     if (stockDisp <= 0) {
-        alert(`"${prod.nombre}" no tiene stock disponible.`);
+        alert(esCombo
+            ? `"${prod.nombre}" no se puede armar porque falta stock de alguno de sus componentes.`
+            : `"${prod.nombre}" no tiene stock disponible.`);
         return;
     }
 
     const infoVar = obtenerInfoVariantePos(prod, vIndex);
-    const cantAgregar = Math.round(Math.max(0.001, Number(cantidad) || 1) * 1000) / 1000;
+    const cantAgregar = esCombo
+        ? Math.max(1, Math.round(Number(cantidad) || 1))
+        : Math.round(Math.max(0.001, Number(cantidad) || 1) * 1000) / 1000;
     const key = vSel ? `${prod.id}::${vSel.sku || vIndex}` : `${prod.id}::main`;
     const existente = window.posState.carrito.find(it => it.key === key);
 
-    if (existente) {
-        const nuevaCant = Math.round((existente.cantidad + cantAgregar) * 1000) / 1000;
-        if (nuevaCant > stockDisp) {
-            alert(`Stock insuficiente. Disponible: ${formatearCantPos(stockDisp, prod.familiaMedicion, prod.unidadMedida)} ${abrevUnidadPos(prod.unidadMedida)}.`);
-            existente.cantidad = stockDisp;
-        } else {
-            existente.cantidad = nuevaCant;
-        }
-    } else {
-        const cantFinal = Math.min(stockDisp, cantAgregar);
-        window.posState.carrito.push({
+    const nuevoItemBase = existente
+        ? { ...existente, cantidad: Math.round((existente.cantidad + cantAgregar) * 1000) / 1000 }
+        : {
             key,
             prodId: String(prod.id),
+            esCombo: Boolean(esCombo),
+            comboItems: esCombo
+                ? mCombo.detalle.map(d => ({
+                    prodId: String(d.prodId),
+                    varIdx: d.varIdx,
+                    varSku: d.varSku,
+                    varNombre: d.varNombre,
+                    nombre: d.nombre,
+                    sku: d.sku,
+                    unidad: d.unidad,
+                    cantidad: d.cantidad
+                }))
+                : [],
             varIdx: vIndex,
             varNombre: vSel ? String(vSel.nombre || '') : '',
             varSku: vSel ? String(vSel.sku || '') : '',
@@ -1186,15 +1279,28 @@ function agregarProductoAlTicketPos(prodId, cantidad = 1, varIdx = null) {
             sku: vSel ? (vSel.sku || prod.sku) : prod.sku,
             imagen: infoVar.imagen,
             precioUnit: infoVar.precioFinal,
-            costoUnit: infoVar.costoUnit,
+            costoUnit: esCombo ? mCombo.costoTotal : infoVar.costoUnit,
             tieneOferta: infoVar.tieneOferta,
-            cantidad: cantFinal,
-            unidadMedida: prod.unidadMedida || 'Unidad',
-            familiaMedicion: prod.familiaMedicion || prod.familia || 'unidad',
+            cantidad: Math.min(stockDisp, cantAgregar),
+            unidadMedida: prod.unidadMedida || (esCombo ? 'Pack' : 'Unidad'),
+            familiaMedicion: esCombo ? 'combo' : (prod.familiaMedicion || prod.familia || 'unidad'),
             stockDisp
-        });
+        };
+
+    const carritoPropuesto = existente
+        ? window.posState.carrito.map(it => it.key === key ? nuevoItemBase : it)
+        : [...window.posState.carrito, nuevoItemBase];
+
+    const checkStock = validarStockCompartidoCarritoPos(carritoPropuesto, productos);
+    if (!checkStock.ok) {
+        alert(
+            `⚠️ Stock insuficiente para "${checkStock.nombre}".\n\n` +
+            `Entre productos sueltos y combos en este ticket se requieren ${checkStock.requerido} ${checkStock.unidad}, pero solo hay ${checkStock.disponible} ${checkStock.unidad} disponibles.`
+        );
+        return;
     }
 
+    window.posState.carrito = carritoPropuesto;
     renderizarTicketActivoPos(true);
 }
 
@@ -1607,26 +1713,19 @@ function confirmarVentaPos() {
     }
 
     const productos = obtenerProductosPos();
-    let costoTotalVenta = 0;
+    const checkFinal = validarStockCompartidoCarritoPos(st.carrito, productos);
+    if (!checkFinal.ok) {
+        alert(`⚠️ Stock insuficiente para "${checkFinal.nombre}" (necesitás ${checkFinal.requerido} ${checkFinal.unidad}, disponible: ${checkFinal.disponible} ${checkFinal.unidad}).`);
+        return;
+    }
 
+    let costoTotalVenta = 0;
     st.carrito.forEach(it => {
         costoTotalVenta += (Number(it.costoUnit) || 0) * it.cantidad;
-        if (it.sinStock || !it.prodId) return;
-        const prod = productos.find(p => String(p.id) === String(it.prodId));
-        if (!prod) return;
-
-        const vIdxReal = resolverIndiceVarianteEnProductoPos(prod, it);
-        if (vIdxReal !== -1 && Array.isArray(prod.variantesDetalle) && prod.variantesDetalle[vIdxReal]) {
-            const actualVar = Number(prod.variantesDetalle[vIdxReal].stock) || 0;
-            prod.variantesDetalle[vIdxReal].stock = Math.round(Math.max(0, actualVar - it.cantidad) * 1000) / 1000;
-            prod.stock = Math.round(prod.variantesDetalle.reduce((acc, v) => acc + (Number(v.stock) || 0), 0) * 1000) / 1000;
-        } else {
-            const actual = Number(prod.stock) || 0;
-            prod.stock = Math.round(Math.max(0, actual - it.cantidad) * 1000) / 1000;
-        }
-        prod.actualizadoEn = new Date().toISOString();
+        aplicarDeltaStockItemPos(productos, it, -1);
     });
-    // Dispara sync-privada.js -> sube variantesDetalle[] y stock total actualizados a Firestore
+    window.CatAlogoCombos?.recalcularCombosEnBoveda?.(productos);
+    // Dispara sync-privada.js -> sube componentes, variantesDetalle[] y combos actualizados a Firestore
     guardarProductosPos();
 
     const ventas = obtenerVentasPos();
@@ -2757,23 +2856,10 @@ async function anularVentaYDevolverStockPos(ventaId) {
 
     const productos = obtenerProductosPos();
     (venta.items || []).forEach(it => {
-        if (it.sinStock || !it.prodId) return;
-        const prod = productos.find(p => String(p.id) === String(it.prodId));
-        if (!prod) return;
-
-        const cant = Math.max(0, Number(it.cantidad) || 0);
-        const vIdxReal = resolverIndiceVarianteEnProductoPos(prod, it);
-        if (vIdxReal !== -1 && Array.isArray(prod.variantesDetalle) && prod.variantesDetalle[vIdxReal]) {
-            const actualVar = Number(prod.variantesDetalle[vIdxReal].stock) || 0;
-            prod.variantesDetalle[vIdxReal].stock = Math.round((actualVar + cant) * 1000) / 1000;
-            prod.stock = Math.round(prod.variantesDetalle.reduce((acc, v) => acc + (Number(v.stock) || 0), 0) * 1000) / 1000;
-        } else {
-            const actual = Number(prod.stock) || 0;
-            prod.stock = Math.round((actual + cant) * 1000) / 1000;
-        }
-        prod.actualizadoEn = new Date().toISOString();
+        aplicarDeltaStockItemPos(productos, it, +1);
     });
-    // Sincroniza stock y variantesDetalle restaurados a Firestore
+    window.CatAlogoCombos?.recalcularCombosEnBoveda?.(productos);
+    // Sincroniza stock, variantesDetalle y combos restaurados a Firestore
     guardarProductosPos();
 
     if (montoFiado > 0 && venta.clienteId) {
@@ -3149,12 +3235,22 @@ function inicializarEventosPos() {
             const item = window.posState.carrito.find(it => it.key === key);
             if (!item) return;
 
-            const esFraccionable = esProductoBalanzaPos(item);
+            const esFraccionable = !item.esCombo && esProductoBalanzaPos(item);
             const minQty = esFraccionable ? 0.001 : 1;
             const rawVal = parseFloat(e.target.value);
             const base = isNaN(rawVal) ? minQty : rawVal;
             const acotada = Math.min(item.stockDisp, Math.max(minQty, base));
-            item.cantidad = esFraccionable ? Math.round(acotada * 1000) / 1000 : Math.round(acotada);
+            const cantPropuesta = esFraccionable ? Math.round(acotada * 1000) / 1000 : Math.round(acotada);
+
+            const carritoProp = window.posState.carrito.map(it => it.key === key ? { ...it, cantidad: cantPropuesta } : it);
+            const check = validarStockCompartidoCarritoPos(carritoProp, obtenerProductosPos());
+            if (!check.ok) {
+                alert(`⚠️ Stock compartido insuficiente para "${check.nombre}" (disponible: ${check.disponible} ${check.unidad}).`);
+                e.target.value = String(item.cantidad);
+                return;
+            }
+
+            item.cantidad = cantPropuesta;
 
             const subEl = row.querySelector('.pos-ticket-sub');
             if (subEl) subEl.textContent = formatearMonedaPos(Math.round(item.precioUnit * item.cantidad * 100) / 100);
@@ -4323,6 +4419,7 @@ if (!window._posNotaTicketHooked) {
 
         const st = window.posState;
         const productos = obtenerProductosPos();
+        window.CatAlogoCombos?.recalcularCombosEnBoveda?.(productos);
         const catActiva = st.categoriaActiva || 'todos';
         const q = (st.busqueda || '').trim().toLowerCase();
 
