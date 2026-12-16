@@ -336,6 +336,63 @@ function obtenerNombreComercioPos() {
     return obtenerDatosComercioPos().nombre;
 }
 
+function sanitizarCodigoEscanerPos(raw) {
+    return String(raw || '')
+        .trim()
+        .replace(/['´`’–—_]/g, '-')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+}
+
+function claveAlfanumCodigoPos(raw) {
+    return sanitizarCodigoEscanerPos(raw).toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function buscarProductoPorCodigoPos(codigoRaw) {
+    const limpio = sanitizarCodigoEscanerPos(codigoRaw).toLowerCase();
+    const alfa = claveAlfanumCodigoPos(codigoRaw);
+    if (!limpio && !alfa) return null;
+
+    const productos = obtenerProductosPos();
+
+    // 1. Coincidencia exacta (con ' y ´ normalizados a -)
+    for (const p of productos) {
+        const skuP = sanitizarCodigoEscanerPos(p.sku).toLowerCase();
+        const barP = sanitizarCodigoEscanerPos(p.codigoBarras).toLowerCase();
+        const idP = String(p.id || '').trim().toLowerCase();
+        if ((skuP && skuP === limpio) || (barP && barP === limpio) || (idP && idP === limpio)) {
+            return { prod: p, varIdx: null };
+        }
+        if (Array.isArray(p.variantesDetalle)) {
+            const vIdx = p.variantesDetalle.findIndex(v => {
+                const vSku = sanitizarCodigoEscanerPos(v?.sku).toLowerCase();
+                return vSku && vSku === limpio;
+            });
+            if (vIdx !== -1) return { prod: p, varIdx: vIdx };
+        }
+    }
+
+    // 2. Fallback tolerante (ignora guiones y símbolos)
+    if (alfa.length >= 3) {
+        for (const p of productos) {
+            const skuA = claveAlfanumCodigoPos(p.sku);
+            const barA = claveAlfanumCodigoPos(p.codigoBarras);
+            const idA = claveAlfanumCodigoPos(p.id);
+            if ((skuA && skuA === alfa) || (barA && barA === alfa) || (idA && idA === alfa)) {
+                return { prod: p, varIdx: null };
+            }
+            if (Array.isArray(p.variantesDetalle)) {
+                const vIdx = p.variantesDetalle.findIndex(v => {
+                    const vSkuA = claveAlfanumCodigoPos(v?.sku);
+                    return vSkuA && vSkuA === alfa;
+                });
+                if (vIdx !== -1) return { prod: p, varIdx: vIdx };
+            }
+        }
+    }
+    return null;
+}
+
 /* ==========================================================================
    CÁLCULO DE FLUJOS Y MÉTRICAS DEL TURNO (ARQUEO, CORTE X Y CORTE Z)
    ========================================================================== */
@@ -2995,30 +3052,17 @@ function inicializarEventosPos() {
         inpSearch.addEventListener('keydown', (e) => {
             if (e.key !== 'Enter') return;
             clearTimeout(_posSearchTimer);
-            const q = inpSearch.value.trim().toLowerCase();
-            if (!q) return;
+            const raw = inpSearch.value.trim();
+            if (!raw) return;
 
-            const productos = obtenerProductosPos();
-            for (const p of productos) {
-                if (String(p.sku || '').toLowerCase() === q || (p.codigoBarras && String(p.codigoBarras).toLowerCase() === q)) {
-                    e.preventDefault();
-                    agregarProductoAlTicketPos(p.id, esProductoBalanzaPos(p) ? 0.5 : 1, null);
-                    inpSearch.value = '';
-                    window.posState.busqueda = '';
-                    renderizarCatalogoPos();
-                    return;
-                }
-                if (Array.isArray(p.variantesDetalle)) {
-                    const vIdx = p.variantesDetalle.findIndex(v => String(v.sku || '').toLowerCase() === q);
-                    if (vIdx !== -1) {
-                        e.preventDefault();
-                        agregarProductoAlTicketPos(p.id, 1, vIdx);
-                        inpSearch.value = '';
-                        window.posState.busqueda = '';
-                        renderizarCatalogoPos();
-                        return;
-                    }
-                }
+            const match = buscarProductoPorCodigoPos(raw);
+            if (match) {
+                e.preventDefault();
+                const cant = match.varIdx !== null ? 1 : (esProductoBalanzaPos(match.prod) ? 0.5 : 1);
+                agregarProductoAlTicketPos(match.prod.id, cant, match.varIdx);
+                inpSearch.value = '';
+                window.posState.busqueda = '';
+                renderizarCatalogoPos();
             }
         });
     }
@@ -4532,36 +4576,27 @@ if (!window._posNotaTicketHooked) {
     }
 
     function procesarCodigoEscaneadoPos(codigoRaw) {
-        const q = String(codigoRaw || '').trim().toLowerCase();
-        if (!q) return false;
+        const codigoLimpio = sanitizarCodigoEscanerPos(codigoRaw);
+        if (!codigoLimpio) return false;
 
-        const productos = obtenerProductosPos();
-        for (const p of productos) {
-            const skuMatch = String(p.sku || '').trim().toLowerCase() === q;
-            const barMatch = p.codigoBarras && String(p.codigoBarras).trim().toLowerCase() === q;
-            if (skuMatch || barMatch) {
-                const cant = esProductoBalanzaPos(p) ? 0.5 : 1;
-                agregarProductoAlTicketPos(p.id, cant, null);
-                flashScannerPillPos(`✅ +1 ${String(p.nombre || '').slice(0, 14)}`, false);
-                return true;
-            }
-            if (Array.isArray(p.variantesDetalle)) {
-                const vIdx = p.variantesDetalle.findIndex(v => String(v.sku || '').trim().toLowerCase() === q);
-                if (vIdx !== -1) {
-                    agregarProductoAlTicketPos(p.id, 1, vIdx);
-                    const vNom = p.variantesDetalle[vIdx]?.nombre || '';
-                    flashScannerPillPos(`✅ +1 ${String(p.nombre || '').slice(0, 10)} (${vNom})`, false);
-                    return true;
-                }
-            }
+        const match = buscarProductoPorCodigoPos(codigoLimpio);
+        if (match) {
+            const cant = match.varIdx !== null ? 1 : (esProductoBalanzaPos(match.prod) ? 0.5 : 1);
+            agregarProductoAlTicketPos(match.prod.id, cant, match.varIdx);
+            const vNom = match.varIdx !== null ? (match.prod.variantesDetalle?.[match.varIdx]?.nombre || '') : '';
+            flashScannerPillPos(
+                vNom ? `✅ +1 ${String(match.prod.nombre || '').slice(0, 10)} (${vNom})` : `✅ +1 ${String(match.prod.nombre || '').slice(0, 14)}`,
+                false
+            );
+            return true;
         }
 
         beepErrorScannerPos();
         flashScannerPillPos('❌ Sin SKU', true);
         const inp = document.getElementById('pos-search-input');
         if (inp) {
-            inp.value = codigoRaw.trim();
-            window.posState.busqueda = codigoRaw.trim();
+            inp.value = codigoLimpio;
+            window.posState.busqueda = codigoLimpio;
             window.posState.paginaActual = 1;
             renderizarCatalogoPos();
         }
@@ -4598,9 +4633,14 @@ if (!window._posNotaTicketHooked) {
                 return;
             }
 
-            if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
-                scanBuf += e.key;
-                lastKeyTs = ahora;
+            if (!e.ctrlKey && !e.altKey && !e.metaKey) {
+                if (e.key === 'Dead' || e.code === 'Minus' || e.key === "'" || e.key === '´') {
+                    scanBuf += '-';
+                    lastKeyTs = ahora;
+                } else if (e.key.length === 1) {
+                    scanBuf += e.key;
+                    lastKeyTs = ahora;
+                }
             }
         });
 

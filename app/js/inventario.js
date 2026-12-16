@@ -2395,18 +2395,48 @@ if (!window._invToggleStudioDelegado) {
         }, 1600);
     }
 
-    function procesarEscaneoUsbInventario(codigoRaw) {
-        const code = String(codigoRaw || '').trim();
-        if (!code) return;
-        const q = code.toLowerCase();
+    function sanitizarCodigoEscanerInv(raw) {
+        return String(raw || '')
+            .trim()
+            .replace(/['´`’–—_]/g, '-')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '');
+    }
+
+    function buscarProductoPorCodigoInv(codigoRaw) {
+        const limpio = sanitizarCodigoEscanerInv(codigoRaw).toLowerCase();
+        const alfa = limpio.replace(/[^a-z0-9]/g, '');
+        if (!limpio && !alfa) return null;
 
         const lista = obtenerListaProductosInv();
-        const match = lista.find(p =>
-            String(p.sku || '').trim().toLowerCase() === q ||
-            String(p.codigoBarras || '').trim().toLowerCase() === q ||
-            (Array.isArray(p.variantesDetalle) && p.variantesDetalle.some(v => String(v.sku || '').trim().toLowerCase() === q))
+        const exacto = lista.find(p =>
+            sanitizarCodigoEscanerInv(p.sku).toLowerCase() === limpio ||
+            sanitizarCodigoEscanerInv(p.codigoBarras).toLowerCase() === limpio ||
+            String(p.id || '').trim().toLowerCase() === limpio ||
+            (Array.isArray(p.variantesDetalle) && p.variantesDetalle.some(v => sanitizarCodigoEscanerInv(v?.sku).toLowerCase() === limpio))
         );
+        if (exacto) return exacto;
 
+        if (alfa.length >= 3) {
+            return lista.find(p => {
+                const sA = sanitizarCodigoEscanerInv(p.sku).toLowerCase().replace(/[^a-z0-9]/g, '');
+                const bA = sanitizarCodigoEscanerInv(p.codigoBarras).toLowerCase().replace(/[^a-z0-9]/g, '');
+                const iA = String(p.id || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                if ((sA && sA === alfa) || (bA && bA === alfa) || (iA && iA === alfa)) return true;
+                return Array.isArray(p.variantesDetalle) && p.variantesDetalle.some(v => {
+                    const vA = sanitizarCodigoEscanerInv(v?.sku).toLowerCase().replace(/[^a-z0-9]/g, '');
+                    return vA && vA === alfa;
+                });
+            }) || null;
+        }
+        return null;
+    }
+
+    function procesarEscaneoUsbInventario(codigoRaw) {
+        const code = sanitizarCodigoEscanerInv(codigoRaw);
+        if (!code) return;
+
+        const match = buscarProductoPorCodigoInv(code);
         window.CatAlogoAjustes?.reproducirBeepScanner?.();
 
         if (match) {
@@ -2463,9 +2493,14 @@ if (!window._invToggleStudioDelegado) {
                 return;
             }
 
-            if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
-                scanBuf += e.key;
-                lastTs = now;
+            if (!e.ctrlKey && !e.altKey && !e.metaKey) {
+                if (e.key === 'Dead' || e.code === 'Minus' || e.key === "'" || e.key === '´') {
+                    scanBuf += '-';
+                    lastTs = now;
+                } else if (e.key.length === 1) {
+                    scanBuf += e.key;
+                    lastTs = now;
+                }
             }
         });
         window._invUsbScannerBound = true;
@@ -2563,11 +2598,7 @@ if (!window._invToggleStudioDelegado) {
             if (e.key !== 'Enter') return;
             const val = e.target.value.trim();
             if (!val) return;
-            const match = obtenerListaProductosInv().find(p =>
-                String(p.sku || '').trim().toLowerCase() === val.toLowerCase() ||
-                String(p.codigoBarras || '').trim().toLowerCase() === val.toLowerCase()
-            );
-            if (match) {
+            if (buscarProductoPorCodigoInv(val)) {
                 e.preventDefault();
                 procesarEscaneoUsbInventario(val);
             }
