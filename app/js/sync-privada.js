@@ -362,11 +362,24 @@
                 ? !!prodSinPdf.visibleWeb
                 : (prodSinPdf.visible !== undefined ? !!prodSinPdf.visible : Boolean(prodSinPdf.publicado)));
 
-        const variantesDetalle = normalizarVariantesDetalleSync(prodSinPdf.variantesDetalle, prodSinPdf.variantes, prodSinPdf);
+        const esCombo = Boolean((prodSinPdf.esCombo === true || prodSinPdf.familiaMedicion === 'combo') && Array.isArray(prodSinPdf.comboItems) && prodSinPdf.comboItems.length > 0);
+        const comboItemsSync = esCombo
+            ? prodSinPdf.comboItems.map(c => ({
+                prodId: String(c.prodId || ''),
+                varIdx: c.varIdx !== undefined ? c.varIdx : null,
+                varSku: String(c.varSku || ''),
+                varNombre: String(c.varNombre || ''),
+                nombre: String(c.nombre || 'Producto'),
+                sku: String(c.sku || ''),
+                unidad: String(c.unidad || 'u.'),
+                cantidad: Math.max(0.001, Number(c.cantidad) || 1)
+            }))
+            : [];
+        const variantesDetalle = esCombo ? [] : normalizarVariantesDetalleSync(prodSinPdf.variantesDetalle, prodSinPdf.variantes, prodSinPdf);
         const tieneVariantes = variantesDetalle.length > 0;
-        const familiaFinal = tieneVariantes
-            ? 'variantes'
-            : (prodSinPdf.familiaMedicion || prodSinPdf.familia || 'unidad');
+        const familiaFinal = esCombo
+            ? 'combo'
+            : (tieneVariantes ? 'variantes' : (prodSinPdf.familiaMedicion || prodSinPdf.familia || 'unidad'));
         const stockFinal = tieneVariantes
             ? Math.round(variantesDetalle.reduce((acc, v) => acc + (Number(v.stock) || 0), 0) * 1000) / 1000
             : Math.max(0, Math.round((Number(prodSinPdf.stock) || 0) * 1000) / 1000);
@@ -393,6 +406,9 @@
             familia: familiaFinal,
             familiaMedicion: familiaFinal,
             stock: stockFinal,
+            esCombo,
+            comboItems: comboItemsSync,
+            precioSeparado: esCombo ? Math.max(0, Number(prodSinPdf.precioSeparado) || 0) : 0,
             variantes: variantesDetalle.map(v => v.nombre),
             variantesDetalle,
             visible: enWeb,
@@ -450,15 +466,30 @@
             ? imgsValidas
             : (Array.isArray(localPrev?.imagenes) ? localPrev.imagenes : (Array.isArray(base.imagenes) ? base.imagenes : []));
 
-        const variantesDetalle = normalizarVariantesDetalleSync(
-            remotoSinPdf.variantesDetalle,
-            remotoSinPdf.variantes,
-            { sku: remotoSinPdf.sku ?? base.sku, precioNormal: precioNorm, precioOferta: precioOf }
-        );
+        const esCombo = Boolean((remotoSinPdf.esCombo === true || remotoSinPdf.familiaMedicion === 'combo' || remotoSinPdf.familia === 'combo') && Array.isArray(remotoSinPdf.comboItems) && remotoSinPdf.comboItems.length > 0);
+        const comboItemsNorm = esCombo
+            ? remotoSinPdf.comboItems.map(c => ({
+                prodId: String(c.prodId || ''),
+                varIdx: c.varIdx !== undefined ? c.varIdx : null,
+                varSku: String(c.varSku || ''),
+                varNombre: String(c.varNombre || ''),
+                nombre: String(c.nombre || 'Producto'),
+                sku: String(c.sku || ''),
+                unidad: String(c.unidad || 'u.'),
+                cantidad: Math.max(0.001, Number(c.cantidad) || 1)
+            }))
+            : [];
+        const variantesDetalle = esCombo
+            ? []
+            : normalizarVariantesDetalleSync(
+                remotoSinPdf.variantesDetalle,
+                remotoSinPdf.variantes,
+                { sku: remotoSinPdf.sku ?? base.sku, precioNormal: precioNorm, precioOferta: precioOf }
+            );
         const tieneVariantes = variantesDetalle.length > 0;
-        const familiaFinal = tieneVariantes
-            ? 'variantes'
-            : (remotoSinPdf.familiaMedicion || remotoSinPdf.familia || base.familiaMedicion || 'unidad');
+        const familiaFinal = esCombo
+            ? 'combo'
+            : (tieneVariantes ? 'variantes' : (remotoSinPdf.familiaMedicion || remotoSinPdf.familia || base.familiaMedicion || 'unidad'));
         const stockFinal = tieneVariantes
             ? Math.round(variantesDetalle.reduce((acc, v) => acc + (Number(v.stock) || 0), 0) * 1000) / 1000
             : Math.max(0, Math.round((Number(remotoSinPdf.stock ?? base.stock) || 0) * 1000) / 1000);
@@ -483,6 +514,9 @@
                 ? Number(remotoSinPdf.umbralCritico)
                 : (Number(remotoSinPdf.stockMinimo ?? base.stockMinimo ?? 5) || 5),
             unidadMedida: String(remotoSinPdf.unidadMedida || remotoSinPdf.unidadVenta || base.unidadMedida || 'Unidad').trim(),
+            esCombo,
+            comboItems: comboItemsNorm,
+            precioSeparado: esCombo ? Math.max(0, Number(remotoSinPdf.precioSeparado) || 0) : 0,
             variantes: variantesDetalle.map(v => v.nombre),
             variantesDetalle,
             visible: enWeb,
@@ -1465,11 +1499,12 @@
 
     function detectarCambioSoloCampoAtomico(prev, next, atomicField) {
         if (!prev || !next || !atomicField) return null;
-        // Productos con variantes SIEMPRE hacen upsert completo (variantesDetalle[] + stock total)
+        // Productos con variantes o combos SIEMPRE hacen upsert completo
         if (
             atomicField === 'stock' &&
-            ((Array.isArray(prev.variantesDetalle) && prev.variantesDetalle.length > 0) ||
-             (Array.isArray(next.variantesDetalle) && next.variantesDetalle.length > 0))
+            (prev.esCombo || next.esCombo ||
+                (Array.isArray(prev.variantesDetalle) && prev.variantesDetalle.length > 0) ||
+                (Array.isArray(next.variantesDetalle) && next.variantesDetalle.length > 0))
         ) {
             return null;
         }
@@ -1862,6 +1897,7 @@
                 state.snapshotsPrevios.set(storageKey, indexarArrayPorId(dataObj, idField));
             }
             if (storageKey === 'cat_alogo_productos_v1') {
+                window.CatAlogoCombos?.recalcularCombosEnBoveda?.(dataObj);
                 window.bovedaProductos = dataObj;
                 if (typeof window.renderizarProductosCreados === 'function') window.renderizarProductosCreados();
                 if (document.getElementById('pos-module-root') && typeof window.renderizarCatalogoPos === 'function') {
