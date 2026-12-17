@@ -1977,6 +1977,43 @@ function confirmarRecepcionMercaderia(pedidoId) {
 /* ==========================================================================
    VENTANA DE PAGO (SUBTOTAL AUTO/MANUAL, PAGO ÚNICO / DIVIDIDO, ENVÍO Y DEUDA)
    ========================================================================== */
+function obtenerTurnoActivoStock() {
+    try {
+        const turnos = JSON.parse(localStorage.getItem('cat_alogo_pos_turnos_v1') || '[]');
+        if (!Array.isArray(turnos)) return null;
+        return turnos.find(t => t && (t.estado === 'abierto' || t.estado === 'abierta' || t.abierto === true)) || null;
+    } catch {
+        return null;
+    }
+}
+
+function renderizarBannerCajaCerradaPagoStock() {
+    const form = document.getElementById('form-pago-pedido');
+    if (!form) return;
+    document.getElementById('stk-pago-caja-banner')?.remove();
+
+    if (obtenerTurnoActivoStock()) return;
+
+    const banner = document.createElement('div');
+    banner.id = 'stk-pago-caja-banner';
+    banner.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:10px 12px; margin-bottom:12px; background:#fef2f2; border:1px solid #fca5a5; border-radius:10px; color:#991b1b; font-size:0.77rem; line-height:1.35;';
+    banner.innerHTML = `
+        <span style="flex:1; min-width:210px;">
+            🔒 <strong>Caja cerrada:</strong> podés usar <em>Dejar pendiente</em> (o registrar deuda con $0 entregado), pero para pagar dinero ahora debés abrir un turno en el POS.
+        </span>
+        <button type="button" id="btn-stk-pago-abrir-caja" class="stk-btn stk-btn-primary" style="padding:6px 12px; font-size:0.75rem;">
+            🔓 Ir a Abrir Caja
+        </button>
+    `;
+    form.prepend(banner);
+
+    banner.querySelector('#btn-stk-pago-abrir-caja')?.addEventListener('click', () => {
+        cerrarModalPagoPedido();
+        cerrarModalRecepcionTransito();
+        document.querySelector('.nav-link[data-vista="pos"]')?.click();
+    });
+}
+
 function abrirModalPagoPedido(pedidoId) {
     const pedido = obtenerPedidosStock().find(p => p.id === pedidoId);
     if (!pedido) return;
@@ -2015,6 +2052,7 @@ function abrirModalPagoPedido(pedidoId) {
     inpEntregado.value = subtotalCalculado;
     inpEntregado.readOnly = true;
 
+    renderizarBannerCajaCerradaPagoStock();
     recalcularResumenPagoPedido();
     document.getElementById('modal-pago-pedido')?.classList.add('active');
 
@@ -2108,6 +2146,23 @@ function guardarPagoPedidoFormulario(e) {
     const montoEntregado = modalidad === 'unico'
         ? totalGeneral
         : Math.min(totalGeneral, Math.max(0, parseFloat(document.getElementById('pago-monto-entregado')?.value) || 0));
+
+    const turnoActivo = obtenerTurnoActivoStock();
+    if (montoEntregado > 0 && !turnoActivo) {
+        const irAPos = confirm(
+            `🔒 Caja cerrada.\n\n` +
+            `Para registrar un pago de ${formatearMonedaArs(montoEntregado)} ARS a ${pedido.proveedorNombre} primero debés abrir un turno en Punto de Venta (POS).\n\n` +
+            `Si solo querés dejar la factura como deuda sin entregar dinero ahora, tocá "Dejar pendiente" o elegí "Pago Dividido / Parcial" con $0 entregado.\n\n` +
+            `¿Querés ir a Punto de Venta ahora para abrir caja?`
+        );
+        if (irAPos) {
+            cerrarModalPagoPedido();
+            cerrarModalRecepcionTransito();
+            document.querySelector('.nav-link[data-vista="pos"]')?.click();
+        }
+        return;
+    }
+
     const deudaPendiente = Math.round(Math.max(0, totalGeneral - montoEntregado) * 100) / 100;
     const medioPago = document.getElementById('pago-medio')?.value || 'Efectivo';
     const comprobante = document.getElementById('pago-comprobante')?.value.trim() || '';
@@ -2119,6 +2174,9 @@ function guardarPagoPedidoFormulario(e) {
         pedidoId: pedido.id,
         codigoOrden: pedido.codigo,
         fecha: fechaIso,
+        turnoId: turnoActivo?.id || null,
+        turnoNumero: turnoActivo?.numero || null,
+        operador: turnoActivo?.operador || '',
         proveedorId: pedido.proveedorId || null,
         proveedorNombre: pedido.proveedorNombre,
         proveedorAlias: pedido.proveedorAlias || '',
@@ -2135,7 +2193,15 @@ function guardarPagoPedidoFormulario(e) {
         notas,
         estado: deudaPendiente > 0 ? 'pendiente' : 'pagado',
         pagos: montoEntregado > 0
-            ? [{ id: 'pg-' + Date.now(), fecha: fechaIso, monto: montoEntregado, medio: medioPago, nota: 'Pago en recepción de mercadería' }]
+            ? [{
+                id: 'pg-' + Date.now(),
+                fecha: fechaIso,
+                monto: montoEntregado,
+                medio: medioPago,
+                turnoId: turnoActivo?.id || null,
+                turnoNumero: turnoActivo?.numero || null,
+                nota: 'Pago en recepción de mercadería'
+            }]
             : []
     };
 
@@ -2146,6 +2212,8 @@ function guardarPagoPedidoFormulario(e) {
     pedido.totalFinal = subtotal;
     pedido.pagoInfo = {
         cuentaPagarId: registroFinanzas.id,
+        turnoId: turnoActivo?.id || null,
+        turnoNumero: turnoActivo?.numero || null,
         subtotalMercaderia: subtotal,
         subtotalCalculadoCatalogo: subtotalCalculado,
         costoEnvio,

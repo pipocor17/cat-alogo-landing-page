@@ -1352,6 +1352,29 @@ function abrirModalMovimientoFinanzas(tipo = 'gasto', presetCat = null, presetCo
     document.getElementById('fin-mov-fecha').value = hoyIso;
     if (presetConcepto) document.getElementById('fin-mov-concepto').value = presetConcepto;
 
+    const formMov = document.getElementById('form-fin-mov');
+    document.getElementById('fin-mov-caja-banner')?.remove();
+    const hayTurnoAbiertoMov = Boolean(leerArrayLocalFin('cat_alogo_pos_turnos_v1').find(esTurnoAbiertoFin));
+    if (formMov && !hayTurnoAbiertoMov) {
+        const banner = document.createElement('div');
+        banner.id = 'fin-mov-caja-banner';
+        banner.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:10px 12px; margin-bottom:10px; background:#fef2f2; border:1px solid #fca5a5; border-radius:10px; color:#991b1b; font-size:0.76rem; line-height:1.35;';
+        banner.innerHTML = `
+            <span style="flex:1; min-width:190px;">
+                🔒 <strong>Caja cerrada:</strong> debés abrir un turno antes de registrar gastos operativos o ingresos manuales.
+            </span>
+            <button type="button" id="btn-fin-mov-abrir-turno" class="fin-btn fin-btn-primary fin-btn-xs">
+                🔓 Abrir Turno
+            </button>
+        `;
+        formMov.prepend(banner);
+        banner.querySelector('#btn-fin-mov-abrir-turno')?.addEventListener('click', () => {
+            cerrarModalMovimientoFinanzas();
+            document.getElementById('modal-fin-abrir-turno')?.classList.add('active');
+            document.getElementById('fin-apt-fondo')?.focus();
+        });
+    }
+
     modal.classList.add('active');
     document.getElementById('fin-mov-monto')?.focus();
 }
@@ -1375,6 +1398,21 @@ function guardarMovimientoFinanzasFormulario(e) {
         return;
     }
 
+    const turnoActivo = leerArrayLocalFin('cat_alogo_pos_turnos_v1').find(esTurnoAbiertoFin) || null;
+    if (!turnoActivo) {
+        const abrirAhora = confirm(
+            `🔒 Caja cerrada.\n\n` +
+            `Para registrar este ${tipo === 'ingreso' ? 'ingreso manual' : 'gasto operativo'} primero debés abrir un turno de caja.\n\n` +
+            `¿Querés abrir un turno ahora?`
+        );
+        if (abrirAhora) {
+            cerrarModalMovimientoFinanzas();
+            document.getElementById('modal-fin-abrir-turno')?.classList.add('active');
+            document.getElementById('fin-apt-fondo')?.focus();
+        }
+        return;
+    }
+
     const ahora = new Date();
     const hoyIso = ahora.toISOString().slice(0, 10);
     const fechaFinalIso = (!fechaInput || fechaInput === hoyIso)
@@ -1389,6 +1427,9 @@ function guardarMovimientoFinanzasFormulario(e) {
         medio,
         categoria,
         concepto,
+        turnoId: turnoActivo.id,
+        turnoNumero: turnoActivo.numero,
+        operador: turnoActivo.operador || '',
         fecha: fechaFinalIso
     });
 
@@ -1562,6 +1603,29 @@ function abrirModalLiquidarCxpFinanzas(cxpId) {
         }
     }
 
+    const formCxp = document.getElementById('form-fin-cxp');
+    document.getElementById('fin-cxp-caja-banner')?.remove();
+    const hayTurnoAbiertoCxp = Boolean(leerArrayLocalFin('cat_alogo_pos_turnos_v1').find(esTurnoAbiertoFin));
+    if (formCxp && !hayTurnoAbiertoCxp) {
+        const banner = document.createElement('div');
+        banner.id = 'fin-cxp-caja-banner';
+        banner.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:10px 12px; margin-bottom:10px; background:#fef2f2; border:1px solid #fca5a5; border-radius:10px; color:#991b1b; font-size:0.76rem; line-height:1.35;';
+        banner.innerHTML = `
+            <span style="flex:1; min-width:190px;">
+                🔒 <strong>Caja cerrada:</strong> para abonar o saldar deudas a proveedores debés abrir un turno primero.
+            </span>
+            <button type="button" id="btn-fin-cxp-abrir-turno" class="fin-btn fin-btn-primary fin-btn-xs">
+                🔓 Abrir Turno
+            </button>
+        `;
+        formCxp.prepend(banner);
+        banner.querySelector('#btn-fin-cxp-abrir-turno')?.addEventListener('click', () => {
+            document.getElementById('modal-fin-cxp')?.classList.remove('active');
+            document.getElementById('modal-fin-abrir-turno')?.classList.add('active');
+            document.getElementById('fin-apt-fondo')?.focus();
+        });
+    }
+
     actualizarPreviewLiquidacionCxpFin();
     document.getElementById('modal-fin-cxp')?.classList.add('active');
     const inp = document.getElementById('fin-cxp-monto');
@@ -1585,6 +1649,21 @@ function confirmarLiquidacionCxpFinanzas(e) {
         return;
     }
 
+    const turnoActivo = leerArrayLocalFin('cat_alogo_pos_turnos_v1').find(esTurnoAbiertoFin) || null;
+    if (!turnoActivo) {
+        const abrirAhora = confirm(
+            `🔒 Caja cerrada.\n\n` +
+            `Para registrar un pago de ${formatearArsFin(monto)} a ${cuenta.proveedorNombre} primero debés abrir un turno de caja.\n\n` +
+            `¿Querés abrir un turno ahora?`
+        );
+        if (abrirAhora) {
+            document.getElementById('modal-fin-cxp')?.classList.remove('active');
+            document.getElementById('modal-fin-abrir-turno')?.classList.add('active');
+            document.getElementById('fin-apt-fondo')?.focus();
+        }
+        return;
+    }
+
     const fechaIso = new Date().toISOString();
     const nuevoEntregado = Math.round(((Number(cuenta.montoEntregado) || 0) + monto) * 100) / 100;
     const nuevaDeuda = Math.round(Math.max(0, deudaActual - monto) * 100) / 100;
@@ -1595,7 +1674,15 @@ function confirmarLiquidacionCxpFinanzas(e) {
     cuenta.estado = nuevaDeuda <= 0 ? 'pagado' : 'pendiente';
     cuenta.updatedAtMs = Date.now();
     if (!Array.isArray(cuenta.pagos)) cuenta.pagos = [];
-    cuenta.pagos.push({ id: 'pg-' + Date.now(), fecha: fechaIso, monto, medio, nota });
+    cuenta.pagos.push({
+        id: 'pg-' + Date.now(),
+        fecha: fechaIso,
+        monto,
+        medio,
+        turnoId: turnoActivo.id,
+        turnoNumero: turnoActivo.numero,
+        nota
+    });
     localStorage.setItem('cat_alogo_cuentas_pagar_v1', JSON.stringify(cuentas));
 
     try {
