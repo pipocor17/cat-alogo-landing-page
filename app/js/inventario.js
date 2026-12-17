@@ -60,7 +60,7 @@ function inicializarInventario() {
         });
     }
 
-    // Botón "🔖 Etiquetas" (lote de códigos de barras A4 / térmico)
+    // Botón "🔖 Crea Etiquetas" (lote de códigos de barras A4 / térmico)
     const btnEtiquetasLote = document.getElementById('btn-inv-etiquetas-lote');
     if (btnEtiquetasLote) {
         btnEtiquetasLote.addEventListener('click', () => {
