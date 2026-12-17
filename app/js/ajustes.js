@@ -2908,6 +2908,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 },
                 {
                     tipo: 'blue',
+                    icono: '🎁',
+                    titulo: 'Combo / Pack (Vincula SKUs y Descuenta Stock Automático)',
+                    cuerpo: 'Elegí <strong>🎁 Combo / Pack</strong> al crear un producto para agrupar 2 o más artículos (o variantes/talles, incluso en cantidades decimales como <code>0.5 kg</code>). El sistema calcula solo cuántos packs son <strong>armables</strong>, el <strong>costo sumado</strong>, el precio por separado y el <strong>ahorro del cliente</strong>. Usá <strong>Sugerir -10%</strong> para fijar precio rápido y <strong>Copiar a descripción</strong> para listar el contenido; al venderse en POS o Cat-Web descuenta el stock de cada componente automáticamente.'
+                },
+                {
+                    tipo: 'green',
+                    icono: '🔖',
+                    titulo: 'Crea Etiquetas (Códigos de Barras y Precios)',
+                    cuerpo: 'Desde el botón <strong>🔖 Crea Etiquetas</strong> en la barra superior de Inventario generá e imprimí etiquetas listas para góndola o productos con nombre, código de barras/SKU y precio actualizado.'
+                },
+                {
+                    tipo: 'blue',
                     icono: '🪄',
                     titulo: 'Fotos sin Fondo (IA Local), Pegado Rápido y Optimización',
                     cuerpo: 'Al crear o editar un producto podés pegar imágenes directo con <kbd>Ctrl</kbd> + <kbd>V</kbd> desde el portapapeles y usar <strong>🪄</strong> para quitar el fondo localmente. Si cargaste muchas fotos nuevas, pasá por <em>Ajustes → Nube &amp; Sincronización</em> y tocá <strong>⚡ Optimizar Fotos</strong> para mantener tu catálogo ultra liviano.'
@@ -2938,6 +2950,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     icono: '⏸️',
                     titulo: 'Pausar Ticket (Ventas en Espera)',
                     cuerpo: 'Si un cliente se olvidó algo y hay fila en el mostrador, presioná <strong>Pausar Ticket</strong> con una referencia breve. Podés cobrar a otros clientes y retomarlo después desde <strong>Tickets en Espera</strong> sin perder los ítems.'
+                },
+                {
+                    tipo: 'blue',
+                    icono: '🔍',
+                    titulo: 'Ficha de Producto (Modo Mostrador)',
+                    cuerpo: 'Tocá el botón <strong>Ver</strong> (o la foto/nombre de un producto en el POS) para abrir su ficha completa con galería y <strong>zoom interactivo</strong>, selector visual de variantes, <strong>simulador de precios por Medio de Pago</strong> y envío rápido por WhatsApp. Podés recorrer artículos con <kbd>←</kbd> / <kbd>→</kbd>, y el bloque <strong>🔒 Info Interna</strong> (costos y margen) queda oculto por defecto respetando permisos de <em>Modo Equipo</em>.'
                 },
                 {
                     tipo: 'red',
@@ -2974,6 +2992,12 @@ document.addEventListener('DOMContentLoaded', () => {
                         '<strong>Corte X (Parcial):</strong> consulta ventas, medios de pago, top productos y efectivo estimado en cualquier momento <em>sin cerrar la caja</em>.',
                         '<strong>Corte Z (Cierre Definitivo):</strong> cierra el turno en PC y App Móvil, descarga el comprobante 80 mm y dispara el auto-respaldo <code>.catbak</code>.'
                     ]
+                },
+                {
+                    tipo: 'blue',
+                    icono: '🔒',
+                    titulo: 'Radar Cat-Web con Caja Abierta y Anti-Doble Cobro',
+                    cuerpo: 'Los pedidos de Cat-Web siguen entrando aunque la caja esté cerrada, pero para <strong>confirmar, facturar o despachar</strong> desde el Radar necesitás tener un turno abierto en el POS. Si trabajás con PC y App Android a la vez, el escudo atómico bloquea automáticamente el doble cobro del mismo pedido.'
                 },
                 {
                     tipo: 'red',
@@ -3046,8 +3070,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 {
                     tipo: 'blue',
                     icono: '📡',
-                    titulo: 'Tienda Cat-Web, Encargos y Estado Abierta / Cerrada',
-                    cuerpo: 'Tus clientes eligen productos, variantes (incluso decimales por peso) y artículos <strong>📋 Por Encargo</strong>. Desde <em>Personalizar Tienda</em> (PC) o <em>Cat-Web</em> (App) podés pausar pedidos en feriados con el switch <strong>🟢 Abierta / 🔴 Cerrada</strong>, activar horario automático y derivar cualquier pedido del Radar en 1 clic a <strong>📋 Pedidos Especiales</strong>.'
+                    titulo: 'Tienda Cat-Web (cat-alogo.com), Horarios y Simulador',
+                    lista: [
+                        '<strong>🟢 Abierta / 🔴 Cerrada y Horario Automático:</strong> pausá pedidos en feriados o vacaciones con un clic, o fijá horario diario de apertura/cierre con mensaje personalizado.',
+                        '<strong>🟡 Aviso de Cambios Pendientes:</strong> cuando modificás precios, stock o diseño, un punto amarillo en <em>Publicar en Cat-Web</em> te recuerda subir los cambios.',
+                        '<strong>💬 Simulador WhatsApp y Radar:</strong> probá el carrito desde la Vista Previa, recibí alertas sonoras con "Paga con / Vuelto" y derivá cualquier pedido a <strong>📋 Pedidos Especiales</strong> en 1 clic.'
+                    ]
+                },
+                {
+                    tipo: 'green',
+                    icono: '💳',
+                    titulo: 'Datos de Cobro Online, Cupones y Píxel de Meta',
+                    lista: [
+                        '<strong>💳 Cobro en Checkout:</strong> cargá tu <strong>Alias/CBU</strong>, <strong>Titular/Banco</strong>, <strong>Link fijo de Mercado Pago</strong> y <strong>QR de cobro</strong> para que el cliente pague directo al confirmar su pedido.',
+                        '<strong>🏷️ Cupones de Descuento:</strong> creá códigos promocionales (<code>% OFF</code> o <code>$ Fijo</code>) con monto mínimo de compra y activalos o pausalos al instante.',
+                        '<strong>📊 Píxel de Meta:</strong> pegá el ID numérico de tu píxel en <em>Personalizar Tienda</em> para medir campañas de Facebook e Instagram Ads.'
+                    ]
                 }
             ]
         },
@@ -3194,6 +3232,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     icono: '🔄',
                     titulo: 'Si un cambio tarda en verse entre App y PC',
                     cuerpo: 'Hacé clic en el indicador superior <strong>🟢 Sincronizado</strong> (o en <em>Ajustes → Nube</em>) y presioná <strong>🔄 Forzar Sincronización Ahora</strong>. Para restaurar datos de la nube en una PC recién abierta, usá <strong>⬇️ Traer de la Nube</strong>.'
+                },
+                {
+                    tipo: 'blue',
+                    icono: '🖨️',
+                    titulo: 'Estudio de Tickets (QR, Auto-Impresión) y Carpeta de Descargas',
+                    lista: [
+                        '<strong>🧾 Estudio Visual de Tickets:</strong> en <em>Ajustes → Tickets y POS</em> personalizá tus tickets térmicos (80mm/58mm), sumá un <strong>QR al pie</strong> (Cat-Web, WhatsApp o URL propia) y activá la <strong>impresión automática al cobrar</strong>.',
+                        '<strong>📁 Carpeta Fija de Descargas:</strong> en <em>Ajustes → Bóveda Local</em> podés elegir una carpeta de tu PC (o pendrive) para que tus respaldos, tickets y PDFs se guarden ordenados automáticamente en subcarpetas.'
+                    ]
                 },
                 {
                     tipo: 'red',
@@ -3748,7 +3795,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 body.innerHTML = `
                     <div style="text-align:center; padding:2.2rem 1rem; color:#64748b; font-size:0.84rem;">
                         🔍 No encontramos temas con "<strong>${escaparHtmlCfg(stateGuia.busqueda)}</strong>".<br>
-                        Probá buscar: <em>fiado, variantes, F9, PDF, respaldo, USB</em>.
+                        Probá buscar: <em>combos, etiquetas, cupones, horarios, fiado, variantes, F9, PDF</em>.
                     </div>
                 `;
             } else {
@@ -3827,7 +3874,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 <div class="cfg-guia-pro-toolbar">
                     <div class="cfg-guia-search-wrap">
-                        <input type="text" id="cfg-guia-search-inp" placeholder="🔍 Buscar ayuda (ej: especiales, equipo, PIN, fiado, variantes, F9, PDF)...">
+                        <input type="text" id="cfg-guia-search-inp" placeholder="🔍 Buscar ayuda (ej: combos, etiquetas, cupones, horarios, especiales, PIN, F9)...">
                         <button type="button" class="cfg-guia-search-clear" id="btn-cfg-guia-clear-search" title="Limpiar búsqueda">✕</button>
                     </div>
                     <div class="cfg-guia-tabs" id="cfg-guia-tabs">${tabsHtml}</div>
