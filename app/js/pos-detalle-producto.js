@@ -156,7 +156,8 @@
         try {
             const webCfg = JSON.parse(localStorage.getItem('cat_alogo_web_config_v1') || 'null');
             if (!webCfg) return '';
-            const dom = String(webCfg.dominio || 'https://catalogo-web-chi.vercel.app').replace(/\/+$/, '');
+            const rawDom = String(webCfg.baseUrl || webCfg.dominio || '').trim();
+            const dom = (rawDom && !/catalogo-web-chi\.vercel\.app/i.test(rawDom) ? rawDom : 'https://cat-alogo.com').replace(/\/+$/, '');
             const slug = String(webCfg.slug || '').trim();
             if (!slug) return '';
             return `${dom}/${slug}`;

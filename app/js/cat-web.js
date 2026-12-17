@@ -58,7 +58,7 @@ function obtenerConfigCatWeb() {
     } catch { /* fallback */ }
 
     const defaults = {
-        baseUrl: 'https://catalogo-web-chi.vercel.app',
+        baseUrl: 'https://cat-alogo.com',
         slug: nombreDef.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '') || 'mitienda',
         nombre: nombreDef,
         descripcion: 'Días y Horario de atención: Lunes a sábado 9 a 20 hs.',
@@ -99,12 +99,17 @@ function obtenerConfigCatWeb() {
     try {
         const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_CW_CONFIG) || 'null');
         if (!raw) return defaults;
-        return {
+        const cfgFinal = {
             ...defaults,
             ...raw,
             pagoAliasCbu: raw.pagoAliasCbu !== undefined ? raw.pagoAliasCbu : defaults.pagoAliasCbu,
             pagoTitular: raw.pagoTitular !== undefined ? raw.pagoTitular : defaults.pagoTitular
         };
+        if (!cfgFinal.baseUrl || /catalogo-web-chi\.vercel\.app/i.test(cfgFinal.baseUrl)) {
+            cfgFinal.baseUrl = 'https://cat-alogo.com';
+            localStorage.setItem(STORAGE_KEY_CW_CONFIG, JSON.stringify(cfgFinal));
+        }
+        return cfgFinal;
     } catch {
         return defaults;
     }
@@ -116,7 +121,7 @@ function guardarConfigCatWeb(cfg) {
 
 function obtenerUrlPublicaCatWeb(cfgOpt) {
     const cfg = cfgOpt || obtenerConfigCatWeb();
-    const base = String(cfg.baseUrl || 'https://catalogo-web-chi.vercel.app').replace(/\/+$/, '');
+    const base = String(cfg.baseUrl || 'https://cat-alogo.com').replace(/\/+$/, '');
     const slug = String(cfg.slug || 'mitienda').replace(/^\/+/, '');
     return `${base}/${slug}`;
 }
@@ -905,7 +910,7 @@ function abrirModalPersonalizarCw() {
         : [];
 
     const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
-    const DEFAULT_BASE_URL_CW = 'https://catalogo-web-chi.vercel.app';
+    const DEFAULT_BASE_URL_CW = 'https://cat-alogo.com';
     setVal('cw-inp-base-url', (cfg.baseUrl || '').trim() || DEFAULT_BASE_URL_CW);
     setVal('cw-inp-slug', cfg.slug);
 
@@ -1227,7 +1232,7 @@ async function guardarPersonalizacionCw(e) {
 
     const nuevo = {
         ...actual,
-        baseUrl: (document.getElementById('cw-inp-base-url')?.value || '').trim().replace(/\/+$/, '') || 'https://catalogo-web-chi.vercel.app',
+        baseUrl: (document.getElementById('cw-inp-base-url')?.value || '').trim().replace(/\/+$/, '') || 'https://cat-alogo.com',
         slug: slugFinal,
         colorPrimario: document.getElementById('cw-inp-color')?.value || '#059669',
         bannerImg: window.cwState.draftBanner,

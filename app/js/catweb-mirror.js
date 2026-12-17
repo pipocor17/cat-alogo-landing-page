@@ -6,7 +6,7 @@
     const STORAGE_KEY_WEB_CFG = 'cat_alogo_web_config_v1';
     const STORAGE_KEY_WEB_PEDIDOS = 'cat_alogo_web_pedidos_v1';
     const STORAGE_KEY_PRODUCTOS = 'cat_alogo_productos_v1';
-    const BASE_URL_DEFAULT = 'https://catalogo-web-chi.vercel.app';
+    const BASE_URL_DEFAULT = 'https://cat-alogo.com';
 
     const state = {
         db: null,
@@ -458,10 +458,13 @@
                 await batch.commit();
             }
 
+            const baseUrlFinal = (webCfg.baseUrl && !/catalogo-web-chi\.vercel\.app/i.test(webCfg.baseUrl))
+                ? webCfg.baseUrl
+                : BASE_URL_DEFAULT;
             const nuevaCfgWeb = {
                 ...webCfg,
                 slug,
-                baseUrl: webCfg.baseUrl || BASE_URL_DEFAULT,
+                baseUrl: baseUrlFinal,
                 logoImg: logoUrl || webCfg.logoImg || '',
                 bannerImg: portadaUrl || webCfg.bannerImg || '',
                 envioTipo,
