@@ -95,6 +95,57 @@ function guardarProveedoresStock(lista) {
     sincronizarSelectProveedoresInventario();
 }
 
+function normalizarClaveProvStock(str) {
+    return String(str || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function deduplicarProveedoresListaStock(listaRaw) {
+    const mapa = new Map();
+    let huboDuplicados = false;
+
+    const puntaje = (pr) => {
+        let pts = 0;
+        if (String(pr?.whatsapp || pr?.telefono || '').trim()) pts += 4;
+        if (String(pr?.alias || '').trim()) pts += 3;
+        if (String(pr?.notas || '').trim()) pts += 1;
+        if (Array.isArray(pr?.productosIds) && pr.productosIds.length > 0) pts += 5;
+        if (String(pr?.rubro || '').trim() && String(pr.rubro).trim().toLowerCase() !== 'general') pts += 1;
+        return pts;
+    };
+
+    (Array.isArray(listaRaw) ? listaRaw : []).forEach(pr => {
+        if (!pr || typeof pr !== 'object') return;
+        const nom = String(pr.nombre || '').trim();
+        const clave = normalizarClaveProvStock(nom);
+        if (!clave || clave === 'sin proveedor') {
+            huboDuplicados = true;
+            return;
+        }
+        if (!mapa.has(clave)) {
+            mapa.set(clave, { ...pr, nombre: nom });
+            return;
+        }
+        huboDuplicados = true;
+        const prev = mapa.get(clave);
+        const ganador = puntaje(pr) > puntaje(prev) ? { ...pr, nombre: nom } : prev;
+        const perdedor = ganador === prev ? pr : prev;
+        ganador.whatsapp = ganador.whatsapp || perdedor.whatsapp || perdedor.telefono || '';
+        ganador.alias = ganador.alias || perdedor.alias || '';
+        ganador.notas = ganador.notas || perdedor.notas || '';
+        if ((!ganador.rubro || ganador.rubro === 'General') && perdedor.rubro) {
+            ganador.rubro = perdedor.rubro;
+        }
+        const idsCombinados = Array.from(new Set([
+            ...(Array.isArray(ganador.productosIds) ? ganador.productosIds.map(String) : []),
+            ...(Array.isArray(perdedor.productosIds) ? perdedor.productosIds.map(String) : [])
+        ]));
+        if (idsCombinados.length > 0) ganador.productosIds = idsCombinados;
+        mapa.set(clave, ganador);
+    });
+
+    return { listaLimpia: Array.from(mapa.values()), huboDuplicados };
+}
+
 function obtenerProveedoresStock() {
     let lista = [];
     try {
@@ -108,17 +159,22 @@ function obtenerProveedoresStock() {
         localStorage.setItem(STORAGE_KEY_PROVEEDORES, JSON.stringify(lista));
     }
 
+    const dedup = deduplicarProveedoresListaStock(lista);
+    lista = dedup.listaLimpia;
+    let huboCambios = dedup.huboDuplicados;
+
     const productos = obtenerProductosStock();
-    const nombresExistentes = new Set(lista.map(pr => String(pr?.nombre || '').toLowerCase()));
-    let huboNuevos = false;
+    const clavesExistentes = new Set(lista.map(pr => normalizarClaveProvStock(pr?.nombre)));
+
     productos.forEach(p => {
         const nom = (p.proveedor || '').trim();
-        const nomLow = nom.toLowerCase();
-        if (!nom || nomLow === 'sin proveedor') return;
-        if (!nombresExistentes.has(nomLow)) {
-            nombresExistentes.add(nomLow);
+        const clave = normalizarClaveProvStock(nom);
+        if (!clave || clave === 'sin proveedor') return;
+        if (!clavesExistentes.has(clave)) {
+            clavesExistentes.add(clave);
+            const slugId = clave.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'general';
             lista.push({
-                id: 'prov-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+                id: `prov-auto-${slugId}`,
                 nombre: nom,
                 rubro: p.categoria || 'General',
                 whatsapp: '',
@@ -126,11 +182,11 @@ function obtenerProveedoresStock() {
                 alias: '',
                 notas: ''
             });
-            huboNuevos = true;
+            huboCambios = true;
         }
     });
 
-    if (huboNuevos) {
+    if (huboCambios) {
         localStorage.setItem(STORAGE_KEY_PROVEEDORES, JSON.stringify(lista));
     }
 
@@ -144,12 +200,15 @@ window.sincronizarSelectProveedoresInventario = function(valorSeleccionado = nul
 
     const actual = valorSeleccionado !== null ? valorSeleccionado : sel.value;
     const proveedores = obtenerProveedoresStock();
+    const yaTieneProdPropia = proveedores.some(pr => normalizarClaveProvStock(pr?.nombre) === 'produccion propia');
 
     let html = `<option value="">Seleccionar Proveedor</option>`;
     proveedores.forEach(pr => {
         html += `<option value="${escaparHtmlStock(pr.nombre)}">${escaparHtmlStock(pr.nombre)}</option>`;
     });
-    html += `<option value="Producción Propia">Producción Propia</option>`;
+    if (!yaTieneProdPropia) {
+        html += `<option value="Producción Propia">Producción Propia</option>`;
+    }
 
     sel.innerHTML = html;
     if (actual && Array.from(sel.options).some(o => o.value === actual)) {

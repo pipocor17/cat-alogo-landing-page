@@ -1863,6 +1863,65 @@
         }
     }
 
+    function deduplicarProveedoresSync(listaRaw, encolarBorradoRemoto = true) {
+        const mapa = new Map();
+        const idsDescartados = [];
+
+        const puntaje = (pr) => {
+            let pts = 0;
+            if (String(pr?.whatsapp || pr?.telefono || '').trim()) pts += 4;
+            if (String(pr?.alias || '').trim()) pts += 3;
+            if (String(pr?.notas || '').trim()) pts += 1;
+            if (Array.isArray(pr?.productosIds) && pr.productosIds.length > 0) pts += 5;
+            if (String(pr?.rubro || pr?.rubros || '').trim() && String(pr.rubro || pr.rubros).trim().toLowerCase() !== 'general') pts += 1;
+            return pts;
+        };
+
+        (Array.isArray(listaRaw) ? listaRaw : []).forEach(pr => {
+            if (!pr || typeof pr !== 'object') return;
+            const nom = String(pr.nombre || '').trim();
+            const clave = normalizarNombreProvClave(nom);
+            if (!clave || clave === 'sin proveedor') {
+                if (pr.id) idsDescartados.push(String(pr.id));
+                return;
+            }
+            if (!mapa.has(clave)) {
+                mapa.set(clave, { ...pr, nombre: nom });
+                return;
+            }
+            const prev = mapa.get(clave);
+            const ganador = puntaje(pr) > puntaje(prev) ? { ...pr, nombre: nom } : prev;
+            const perdedor = ganador === prev ? pr : prev;
+
+            ganador.whatsapp = ganador.whatsapp || perdedor.whatsapp || perdedor.telefono || '';
+            ganador.telefono = ganador.whatsapp;
+            ganador.alias = ganador.alias || perdedor.alias || '';
+            ganador.notas = ganador.notas || perdedor.notas || '';
+            if ((!ganador.rubro || ganador.rubro === 'General') && (perdedor.rubro || perdedor.rubros)) {
+                ganador.rubro = perdedor.rubro || perdedor.rubros;
+                ganador.rubros = ganador.rubro;
+            }
+            ganador.productosIds = Array.from(new Set([
+                ...(Array.isArray(ganador.productosIds) ? ganador.productosIds.map(String) : []),
+                ...(Array.isArray(perdedor.productosIds) ? perdedor.productosIds.map(String) : [])
+            ]));
+
+            if (perdedor.id && String(perdedor.id) !== String(ganador.id)) {
+                idsDescartados.push(String(perdedor.id));
+            }
+            mapa.set(clave, ganador);
+        });
+
+        if (encolarBorradoRemoto && idsDescartados.length > 0 && state.uid) {
+            idsDescartados.forEach(docId => {
+                encolarOperacion({ tipo: 'delete', subcol: 'proveedores', docId });
+            });
+            programarProcesarCola(250);
+        }
+
+        return { listaLimpia: Array.from(mapa.values()), eliminadosCount: idsDescartados.length };
+    }
+
     function fusionarLoteRemotoEnLocal(storageKey, meta, docsEntries, ignorarEcoPropio = true) {
         if (!Array.isArray(docsEntries) || docsEntries.length === 0) return false;
         const arr = leerJson(storageKey, []);
@@ -1880,9 +1939,14 @@
 
         if (loteCtx.modificado) {
             const existentes = loteCtx.arr.filter(Boolean);
-            const listaFinal = loteCtx.nuevos.length > 0
+            let listaFinal = loteCtx.nuevos.length > 0
                 ? [...loteCtx.nuevos.reverse(), ...existentes]
                 : existentes;
+
+            if (storageKey === 'cat_alogo_proveedores_v1') {
+                listaFinal = deduplicarProveedoresSync(listaFinal, true).listaLimpia;
+            }
+
             escribirLocalSilencioso(storageKey, listaFinal, meta.idField);
             return true;
         }
@@ -2538,6 +2602,11 @@
 
         if (state.uid && state.db) {
             inicializarSnapshotsLocales();
+            const provsLocales = leerJson('cat_alogo_proveedores_v1', []);
+            const resDedup = deduplicarProveedoresSync(provsLocales, true);
+            if (resDedup.eliminadosCount > 0) {
+                escribirLocalSilencioso('cat_alogo_proveedores_v1', resDedup.listaLimpia, 'id');
+            }
             iniciarListenersRemotos();
             procesarColaPendiente();
         } else {
