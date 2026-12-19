@@ -204,6 +204,14 @@ function formatearCantPos(valor, familia, unidad) {
     return String(Math.round((Number(valor) || 0) * 1000) / 1000);
 }
 
+function formatearValorInputCantPos(valor, esFraccionable) {
+    const num = Number(valor) || 0;
+    if (esFraccionable) {
+        return (Math.round(num * 1000) / 1000).toFixed(3);
+    }
+    return String(Math.round(num));
+}
+
 /* --- HELPERS UNIFICADOS DE VARIANTES (PRECIO, OFERTA, COSTO, FOTO Y BÚSQUEDA SEGURA) --- */
 function obtenerIndiceVarianteInicialPos(prod) {
     if (!Array.isArray(prod?.variantesDetalle) || prod.variantesDetalle.length === 0) return null;
@@ -1415,7 +1423,7 @@ function renderizarTicketActivoPos(autoSincronizarMonto1 = false) {
                         <div class="pos-ticket-name" title="${escaparHtmlPos(it.nombre)}">${badgePromoTk}${escaparHtmlPos(it.nombre)}</div>
                         ${detalleComboTk}
                         <div class="pos-ticket-meta">
-                            <input type="number" class="pos-mini-qty" min="${minQty}" max="${it.stockDisp}" step="${step}" value="${it.cantidad}">
+                            <input type="number" class="pos-mini-qty" min="${minQty}" max="${it.stockDisp}" step="${step}" value="${formatearValorInputCantPos(it.cantidad, esFraccionable)}">
                             <span>${escaparHtmlPos(abrev)} × ${formatearMonedaPos(it.precioUnit)}</span>
                         </div>
                     </div>
@@ -3170,6 +3178,11 @@ function inicializarEventosPos() {
     const grid = document.getElementById('pos-products-grid');
     if (grid) {
         grid.addEventListener('change', (e) => {
+            if (e.target.classList.contains('pos-balanza-qty')) {
+                const val = Math.max(0.001, parseFloat(e.target.value) || 0.001);
+                e.target.value = formatearValorInputCantPos(val, true);
+                return;
+            }
             if (!e.target.classList.contains('pos-var-select')) return;
             const prodId = e.target.getAttribute('data-prod-id');
             const varIdx = parseInt(e.target.value, 10);
@@ -3260,7 +3273,7 @@ function inicializarEventosPos() {
             const check = validarStockCompartidoCarritoPos(carritoProp, obtenerProductosPos());
             if (!check.ok) {
                 alert(`⚠️ Stock compartido insuficiente para "${check.nombre}" (disponible: ${check.disponible} ${check.unidad}).`);
-                e.target.value = String(item.cantidad);
+                e.target.value = formatearValorInputCantPos(item.cantidad, esFraccionable);
                 return;
             }
 
@@ -3277,7 +3290,8 @@ function inicializarEventosPos() {
             const key = row?.getAttribute('data-key');
             const item = window.posState.carrito.find(it => it.key === key);
             if (!item) return;
-            e.target.value = String(item.cantidad);
+            const esFraccionable = !item.esCombo && esProductoBalanzaPos(item);
+            e.target.value = formatearValorInputCantPos(item.cantidad, esFraccionable);
         });
 
         ticketList.addEventListener('click', (e) => {
@@ -4596,11 +4610,12 @@ if (!window._posNotaTicketHooked) {
             let controlHtml = '';
             if (esBalanza) {
                 const cantDef = ['kg', 'l', 'm', 'm²'].includes(abrev.toLowerCase()) ? 0.5 : 1;
+                const cantDefTxt = formatearValorInputCantPos(cantDef, true);
                 const subDef = Math.round(precioBase * cantDef * 100) / 100;
                 controlHtml = `
                     ${varSelectorHtml}
                     <div class="pos-prod-ctrl-row">
-                        <input type="number" class="pos-qty-input pos-balanza-qty" min="0.001" step="0.001" value="${cantDef}" data-precio="${precioBase}">
+                        <input type="number" class="pos-qty-input pos-balanza-qty" min="0.001" step="0.001" value="${cantDefTxt}" data-precio="${precioBase}">
                         <span class="pos-prod-unit">${escaparHtmlPos(abrev)}</span>
                         <button type="button" class="pos-add-btn btn-pos-add-prod" data-prod-id="${p.id}" ${sinStock ? 'disabled' : ''}>
                             + ${formatearMonedaPos(subDef)}
