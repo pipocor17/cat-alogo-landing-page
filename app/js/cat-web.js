@@ -2107,6 +2107,21 @@ function enviarPedidoWebAPedidosEspecialesCw(pedidoId) {
         .join(' | ');
     const espec = [detallesEnvio, ped.notas ? `Nota: ${ped.notas}` : '', notasItems].filter(Boolean).join(' • ');
 
+    let rubroIdDerivado = '';
+    for (const it of (ped.items || [])) {
+        if (String(it.prodId || '').startsWith('pe_tpl_')) {
+            const tplId = String(it.prodId).replace(/^pe_tpl_/, '');
+            const tplMatch = plantillasPe.find(t => String(t.id) === tplId);
+            if (tplMatch?.rubroId) { rubroIdDerivado = String(tplMatch.rubroId); break; }
+        }
+    }
+    if (!rubroIdDerivado && window.CatAlogoPedidosEspeciales?.obtenerRubroDefault) {
+        rubroIdDerivado = window.CatAlogoPedidosEspeciales.obtenerRubroDefault(peCfg);
+    }
+    const rubroNombreDerivado = (rubroIdDerivado && window.CatAlogoPedidosEspeciales?.resolverInfoRubro)
+        ? window.CatAlogoPedidosEspeciales.resolverInfoRubro(rubroIdDerivado, '', peCfg).label
+        : '';
+
     const nuevoPe = {
         id: `pe-${Date.now()}`,
         codigo: codigoPe,
@@ -2118,6 +2133,8 @@ function enviarPedidoWebAPedidosEspecialesCw(pedidoId) {
         clienteNombre: ped.clienteNombre || 'Cliente Web',
         clienteWhatsapp: ped.clienteTelefono || '',
         origen: 'web',
+        rubroId: rubroIdDerivado,
+        rubroNombre: rubroNombreDerivado,
         responsable: 'Cat-Web',
         titulo: itemsPe[0]?.descripcion ? `${itemsPe[0].descripcion}${itemsPe.length > 1 ? ` (+${itemsPe.length - 1})` : ''}` : `Pedido Web ${ped.codigo}`,
         especificaciones: espec,

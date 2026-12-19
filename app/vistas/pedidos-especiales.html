@@ -110,6 +110,9 @@
                 ✕ Limpiar
             </button>
         </div>
+
+        <!-- BARRA DE RUBROS ACTIVOS (FILTRO + AGRUPACIÓN OPCIONAL) -->
+        <div class="pe-rubros-bar" id="pe-rubros-filter-bar" style="display:none;"></div>
     </section>
 
     <!-- LISTADO / TABLERO PRINCIPAL -->
@@ -180,6 +183,12 @@
                         <option value="listo">✅ Listo para Retirar</option>
                     </select>
                 </div>
+            </div>
+
+            <!-- RUBRO DEL PEDIDO (VISIBLE SI HAY 2+ RUBROS ACTIVOS) -->
+            <div class="pe-rubro-editor-row" id="pe-ed-rubro-row" style="display:none;">
+                <label for="pe-ed-rubro">🏷️ Rubro / Área de este pedido</label>
+                <select id="pe-ed-rubro" class="pe-input"></select>
             </div>
 
             <!-- COTIZADOR DE ÍTEMS (CON SNAPSHOT DE PRECIOS) -->
@@ -403,6 +412,7 @@
                     </datalist>
                     <input type="number" id="pe-tar-precio" class="pe-input" placeholder="Precio $" min="0" step="0.01" required style="width:110px;">
                     <input type="number" id="pe-tar-costo" class="pe-input" placeholder="Costo $" min="0" step="0.01" style="width:105px;">
+                    <select id="pe-tar-rubro" class="pe-input" style="width:170px; display:none;" title="Rubro asociado (opcional)"></select>
                     <button type="submit" class="pe-btn pe-btn-primary pe-btn-xs">➕ Agregar</button>
                 </form>
                 <div id="pe-cfg-tarifas-list" class="pe-cfg-list"></div>
@@ -422,10 +432,13 @@
                         <input type="text" id="pe-tpl-demora" class="pe-input" placeholder="Demora estimada (ej: En el día / 48 hs)">
                     </div>
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
-                        <label class="pe-check-row" style="margin:0;">
-                            <input type="checkbox" id="pe-tpl-web">
-                            <span>🌐 Marcar para publicar en Cat-Web (Por Encargo)</span>
-                        </label>
+                        <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
+                            <label class="pe-check-row" style="margin:0;">
+                                <input type="checkbox" id="pe-tpl-web">
+                                <span>🌐 Marcar para publicar en Cat-Web (Por Encargo)</span>
+                            </label>
+                            <select id="pe-tpl-rubro" class="pe-input" style="width:185px; display:none; padding:0.32rem 0.55rem; font-size:0.76rem;" title="Rubro asociado (opcional)"></select>
+                        </div>
                         <button type="submit" class="pe-btn pe-btn-primary pe-btn-xs">➕ Guardar Plantilla</button>
                     </div>
                 </form>
@@ -443,6 +456,18 @@
                         <button type="button" class="pe-btn pe-btn-danger pe-btn-xs" id="btn-pe-rubro-eliminar" style="display:none;" title="Eliminar rubro personalizado">🗑️</button>
                         <button type="button" class="pe-btn pe-btn-light pe-btn-xs" id="btn-pe-aplicar-perfil" title="Cargar tarifas de ejemplo de este rubro">✨ Ejemplos</button>
                     </div>
+                </div>
+
+                <!-- GESTOR DE RUBROS ACTIVOS (ACTIVAR / DESACTIVAR + PRINCIPAL) -->
+                <div class="pe-rubros-mgr-box">
+                    <div class="pe-rubros-mgr-head">
+                        <div>
+                            <strong>🏷️ Rubros activos para separar y agrupar pedidos</strong>
+                            <small>Activá 1 solo rubro para trabajar simple, o varios para filtrar y armar grupos por área. Desactivar un rubro nunca borra pedidos anteriores.</small>
+                        </div>
+                        <span class="pe-badge pe-op-pendiente" id="pe-rubros-activos-count">1 activo</span>
+                    </div>
+                    <div class="pe-rubros-toggle-grid" id="pe-rubros-toggle-grid"></div>
                 </div>
 
                 <!-- EDITOR VISUAL DE PLANTILLAS WHATSAPP (ESTILO AJUSTES) -->

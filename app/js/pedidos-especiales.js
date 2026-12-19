@@ -6,9 +6,12 @@
     const STORAGE_KEY_PE = 'cat_alogo_pedidos_especiales_v1';
     const STORAGE_KEY_PE_CFG = 'cat_alogo_especiales_cfg_v1';
 
+    const COLORES_RUBRO_CUSTOM = ['#0284c7', '#7c3aed', '#db2777', '#059669', '#d97706', '#4f46e5', '#0d9488', '#dc2626'];
+
     const PERFILES_RUBRO = {
         general: {
             label: '🏪 Comercio General',
+            color: '#475569',
             tarifas: [
                 { id: 'tar-srv', nombre: 'Servicio / Trabajo a Medida', unidad: 'trabajo', precioUnit: 5000, costoUnit: 1500, activa: true },
                 { id: 'tar-hr', nombre: 'Mano de Obra por Hora', unidad: 'hr.', precioUnit: 8000, costoUnit: 0, activa: true }
@@ -16,6 +19,7 @@
         },
         gastronomia: {
             label: '🍽️ Comida a Pedido / Pastelería',
+            color: '#ea580c',
             tarifas: [
                 { id: 'tar-vianda', nombre: 'Vianda / Menú del Día', unidad: 'porción', precioUnit: 6500, costoUnit: 2800, activa: true },
                 { id: 'tar-emp', nombre: 'Empanadas / Tartas a Pedido', unidad: 'doc.', precioUnit: 12000, costoUnit: 4800, activa: true },
@@ -25,6 +29,7 @@
         },
         costura: {
             label: '🧵 Costura / Modista',
+            color: '#db2777',
             tarifas: [
                 { id: 'tar-ruedo', nombre: 'Ruedo de Pantalón / Pollera', unidad: 'u.', precioUnit: 4500, costoUnit: 400, activa: true },
                 { id: 'tar-cierre', nombre: 'Cambio de Cierre', unidad: 'u.', precioUnit: 5500, costoUnit: 1200, activa: true },
@@ -34,6 +39,7 @@
         },
         jardineria: {
             label: '🌿 Jardinería / Mantenimiento',
+            color: '#16a34a',
             tarifas: [
                 { id: 'tar-pasto', nombre: 'Corte de Césped y Bordeado', unidad: 'visita', precioUnit: 15000, costoUnit: 2000, activa: true },
                 { id: 'tar-poda', nombre: 'Poda de Arbustos / Cercos', unidad: 'hr.', precioUnit: 10000, costoUnit: 1000, activa: true },
@@ -43,6 +49,7 @@
         },
         libreria: {
             label: '📚 Librería / Imprenta',
+            color: '#2563eb',
             tarifas: [
                 { id: 'tar-bn', nombre: 'Fotocopia / Impresión B&N', unidad: 'pág.', precioUnit: 80, costoUnit: 20, activa: true },
                 { id: 'tar-col', nombre: 'Impresión Color', unidad: 'pág.', precioUnit: 250, costoUnit: 75, activa: true },
@@ -52,6 +59,7 @@
         },
         indumentaria: {
             label: '👕 Indumentaria / Estampado',
+            color: '#7c3aed',
             tarifas: [
                 { id: 'tar-dtf', nombre: 'Estampado DTF / Vinilo', unidad: 'u.', precioUnit: 4500, costoUnit: 1600, activa: true },
                 { id: 'tar-bord', nombre: 'Bordado Personalizado', unidad: 'u.', precioUnit: 5500, costoUnit: 1800, activa: true },
@@ -60,6 +68,7 @@
         },
         servicio_tecnico: {
             label: '🔧 Servicio Técnico',
+            color: '#0891b2',
             tarifas: [
                 { id: 'tar-diag', nombre: 'Diagnóstico / Revisión', unidad: 'u.', precioUnit: 6000, costoUnit: 0, activa: true },
                 { id: 'tar-mo', nombre: 'Mano de Obra Estándar', unidad: 'u.', precioUnit: 15000, costoUnit: 0, activa: true },
@@ -68,16 +77,11 @@
         },
         regaleria: {
             label: '🎁 Regalería / Florería',
+            color: '#e11d48',
             tarifas: [
                 { id: 'tar-ramo', nombre: 'Armado de Ramo / Caja', unidad: 'u.', precioUnit: 5000, costoUnit: 1800, activa: true },
                 { id: 'tar-tarj', nombre: 'Tarjeta Dedicatoria Impresa', unidad: 'u.', precioUnit: 1200, costoUnit: 300, activa: true },
                 { id: 'tar-env', nombre: 'Envío Sorpresa Local', unidad: 'u.', precioUnit: 3500, costoUnit: 1500, activa: true }
-            ]
-        },
-        general: {
-            label: '🏪 Comercio General',
-            tarifas: [
-                { id: 'tar-srv', nombre: 'Servicio Personalizado', unidad: 'u.', precioUnit: 5000, costoUnit: 1500, activa: true }
             ]
         }
     };
@@ -134,6 +138,8 @@
         busqueda: '',
         filtroOp: 'todos',
         filtroFin: 'todos',
+        filtroRubro: 'todos',
+        rubroEditadoManual: false,
         editandoId: null,
         itemsEdicion: [],
         quickPickerTipo: null,
@@ -174,6 +180,8 @@
             const def = {
                 habilitado: true,
                 perfilRubro: 'general',
+                rubrosActivos: ['general'],
+                agruparPorRubro: false,
                 rubrosPersonalizados: [],
                 tarifas: PERFILES_RUBRO.general.tarifas.map(t => ({ ...t })),
                 plantillas: [],
@@ -182,9 +190,16 @@
             localStorage.setItem(STORAGE_KEY_PE_CFG, JSON.stringify(def));
             return def;
         }
+        const perfilBase = guardado.perfilRubro || 'general';
+        const rubrosActivos = Array.isArray(guardado.rubrosActivos)
+            ? Array.from(new Set(guardado.rubrosActivos.map(String).filter(Boolean)))
+            : [String(perfilBase)];
+
         return {
             habilitado: guardado.habilitado !== false,
-            perfilRubro: guardado.perfilRubro || 'general',
+            perfilRubro: perfilBase,
+            rubrosActivos,
+            agruparPorRubro: !!guardado.agruparPorRubro,
             rubrosPersonalizados: Array.isArray(guardado.rubrosPersonalizados) ? guardado.rubrosPersonalizados : [],
             tarifas: Array.isArray(guardado.tarifas) ? guardado.tarifas : [],
             plantillas: Array.isArray(guardado.plantillas) ? guardado.plantillas : [],
@@ -194,6 +209,59 @@
 
     function guardarConfigPe(cfg) {
         localStorage.setItem(STORAGE_KEY_PE_CFG, JSON.stringify(cfg));
+    }
+
+    function obtenerCatalogoRubrosPe(cfgOpt) {
+        const cfg = cfgOpt || obtenerConfigPe();
+        const base = Object.entries(PERFILES_RUBRO).map(([id, p]) => ({
+            id,
+            label: p.label,
+            color: p.color || '#475569',
+            esCustom: false
+        }));
+        const customs = (cfg.rubrosPersonalizados || []).map((r, idx) => ({
+            id: String(r.id),
+            label: String(r.label || 'Rubro'),
+            color: r.color || COLORES_RUBRO_CUSTOM[idx % COLORES_RUBRO_CUSTOM.length],
+            esCustom: true
+        }));
+        return [...base, ...customs];
+    }
+
+    function resolverInfoRubroPe(rubroId, rubroNombreFallback = '', cfgOpt = null) {
+        const idStr = String(rubroId || '').trim();
+        if (!idStr) {
+            return { id: '', label: '📌 Sin rubro / General', color: '#64748b', activo: false };
+        }
+        const cfg = cfgOpt || obtenerConfigPe();
+        const catalogo = obtenerCatalogoRubrosPe(cfg);
+        const match = catalogo.find(r => String(r.id) === idStr);
+        if (match) {
+            return { ...match, activo: (cfg.rubrosActivos || []).includes(idStr) };
+        }
+        return {
+            id: idStr,
+            label: String(rubroNombreFallback || '🏷️ Rubro archivado'),
+            color: '#64748b',
+            activo: false
+        };
+    }
+
+    function obtenerRubroDefaultPe(cfgOpt) {
+        const cfg = cfgOpt || obtenerConfigPe();
+        const activos = Array.isArray(cfg.rubrosActivos) ? cfg.rubrosActivos : [];
+        if (activos.length === 0) return '';
+        if (cfg.perfilRubro && activos.includes(String(cfg.perfilRubro))) return String(cfg.perfilRubro);
+        return String(activos[0]);
+    }
+
+    function esModoMultiRubroPe(cfg, pedidos = []) {
+        const activos = Array.isArray(cfg?.rubrosActivos) ? cfg.rubrosActivos : [];
+        if (activos.length > 1) return true;
+        const rubrosEnPedidos = new Set((pedidos || []).map(p => String(p?.rubroId || '')).filter(Boolean));
+        if (rubrosEnPedidos.size > 1) return true;
+        if (rubrosEnPedidos.size === 1 && activos.length === 1 && !rubrosEnPedidos.has(String(activos[0]))) return true;
+        return false;
     }
 
     function escPe(str) {
@@ -831,6 +899,7 @@
             `WHATSAPP: ${String(ped.clienteWhatsapp || '-').slice(0, 28)}`,
             `ENTREGA:  ${entregaTxt}`,
             `RESP.:    ${String(ped.responsable || 'Sin asignar').slice(0, 28)}`,
+            ...(ped.rubroId ? [`RUBRO:    ${String(resolverInfoRubroPe(ped.rubroId, ped.rubroNombre).label).replace(/[^\x20-\x7EÀ-ÿ]/g, '').trim().slice(0, 28)}`] : []),
             '----------------------------------------',
             `TRABAJO: ${String(ped.titulo || '').slice(0, 30)}`,
             '----------------------------------------'
@@ -867,7 +936,8 @@
         window.CatAlogoAlertasSidebar?.actualizar?.();
     }
 
-    function construirTarjetaPedidoHtml(ped) {
+    function construirTarjetaPedidoHtml(ped, cfgOpt = null, modoMulti = false) {
+        const cfg = cfgOpt || obtenerConfigPe();
         const opMeta = ESTADOS_OP_META[ped.estadoOperativo] || ESTADOS_OP_META.pendiente;
         const finKey = calcularEstadoFinancieroPe(ped);
         const finMeta = ESTADOS_FIN_META[finKey] || ESTADOS_FIN_META.sin_pago;
@@ -876,6 +946,14 @@
         const clsCard = urg.atrasado
             ? 'is-late'
             : ((urg.hoy || presupAnt.vencido) ? 'is-today' : (ped.estadoOperativo === 'listo' ? 'is-ready' : ''));
+
+        let rubroPillHtml = '';
+        if (ped.rubroId) {
+            const rInfo = resolverInfoRubroPe(ped.rubroId, ped.rubroNombre, cfg);
+            rubroPillHtml = `<span class="pe-rubro-pill" style="--pe-rubro-color:${escPe(rInfo.color)};" title="${escPe(rInfo.label)}">${escPe(rInfo.label)}</span>`;
+        } else if (modoMulti) {
+            rubroPillHtml = `<span class="pe-rubro-pill is-none" title="Pedido sin rubro asignado">📌 Sin rubro</span>`;
+        }
 
         const btnAvanzar = opMeta.next
             ? `<button type="button" class="pe-btn pe-btn-primary pe-btn-xs" data-pe-act="avanzar" data-pe-id="${escPe(ped.id)}">${opMeta.nextLabel}</button>`
@@ -890,7 +968,10 @@
         return `
             <article class="pe-order-card ${clsCard}">
                 <div class="pe-card-top">
-                    <span class="pe-code">${escPe(ped.codigo)}</span>
+                    <div class="pe-card-top-left">
+                        <span class="pe-code">${escPe(ped.codigo)}</span>
+                        ${rubroPillHtml}
+                    </div>
                     <div class="pe-badges-pair">
                         <span class="pe-badge pe-op-${escPe(ped.estadoOperativo)}">${opMeta.label}</span>
                         ${presupAnt.vencido ? `<span class="pe-badge pe-fin-parcial">⏳ ${presupAnt.dias}d sin confirmar</span>` : ''}
@@ -939,11 +1020,19 @@
         const pedidos = obtenerPedidosEspeciales();
         const st = window.peState;
 
+        const modoMulti = esModoMultiRubroPe(cfg, pedidos);
         const btnPerfil = document.getElementById('btn-pe-perfil-pill');
         if (btnPerfil) {
-            const customMatch = (cfg.rubrosPersonalizados || []).find(r => String(r.id) === String(cfg.perfilRubro));
-            const labelPerfil = customMatch ? customMatch.label : (PERFILES_RUBRO[cfg.perfilRubro]?.label || '🏪 Comercio General');
-            btnPerfil.textContent = `Perfil: ${labelPerfil}`;
+            const activos = cfg.rubrosActivos || [];
+            if (activos.length === 0) {
+                btnPerfil.textContent = '🏷️ Rubros: General (sin separar)';
+            } else if (activos.length === 1) {
+                const info = resolverInfoRubroPe(activos[0], '', cfg);
+                btnPerfil.textContent = `Perfil: ${info.label}`;
+            } else {
+                const defInfo = resolverInfoRubroPe(obtenerRubroDefaultPe(cfg), '', cfg);
+                btnPerfil.textContent = `🏷️ ${activos.length} Rubros activos (⭐ ${defInfo.label})`;
+            }
         }
 
         // KPIs accionables (Saldo por cobrar incluye activos + entregados con deuda)
@@ -993,13 +1082,13 @@
             btn.classList.toggle('active', btn.getAttribute('data-petab') === st.tabActiva);
         });
 
-        const hayFiltros = Boolean(st.quickFilter || st.busqueda.trim() || st.filtroOp !== 'todos' || st.filtroFin !== 'todos');
+        const hayFiltros = Boolean(st.quickFilter || st.busqueda.trim() || st.filtroOp !== 'todos' || st.filtroFin !== 'todos' || st.filtroRubro !== 'todos');
         const btnLimpiar = document.getElementById('btn-pe-limpiar-filtros');
         if (btnLimpiar) btnLimpiar.style.display = hayFiltros ? 'inline-flex' : 'none';
 
-        // Filtrado
+        // Filtrado base (antes del filtro de rubro para calcular conteos reales por pestaña)
         const q = st.busqueda.trim().toLowerCase();
-        const filtrados = pedidos.filter(p => {
+        const filtradosBase = pedidos.filter(p => {
             const op = p.estadoOperativo;
             const fin = calcularEstadoFinancieroPe(p);
             const u = clasificarUrgenciaEntregaPe(p);
@@ -1020,10 +1109,81 @@
 
             if (q) {
                 const itemsTxt = (p.items || []).map(i => i.descripcion || '').join(' ');
-                const corpus = `${p.codigo} ${p.clienteNombre} ${p.clienteWhatsapp} ${p.titulo} ${p.especificaciones} ${p.refArchivo} ${itemsTxt}`.toLowerCase();
+                const rInfo = p.rubroId ? resolverInfoRubroPe(p.rubroId, p.rubroNombre, cfg).label : '';
+                const corpus = `${p.codigo} ${p.clienteNombre} ${p.clienteWhatsapp} ${p.titulo} ${p.especificaciones} ${p.refArchivo} ${rInfo} ${itemsTxt}`.toLowerCase();
                 if (!corpus.includes(q)) return false;
             }
             return true;
+        });
+
+        // Renderizar barra de chips de rubro + switch "Agrupar por rubro"
+        const rubrosBar = document.getElementById('pe-rubros-filter-bar');
+        if (rubrosBar) {
+            if (!modoMulti) {
+                rubrosBar.style.display = 'none';
+                st.filtroRubro = 'todos';
+            } else {
+                const conteosRub = new Map();
+                let cntSinRubro = 0;
+                filtradosBase.forEach(p => {
+                    const rId = String(p.rubroId || '').trim();
+                    if (!rId) cntSinRubro++;
+                    else conteosRub.set(rId, (conteosRub.get(rId) || 0) + 1);
+                });
+
+                const idsChips = [];
+                const seen = new Set();
+                (cfg.rubrosActivos || []).forEach(id => {
+                    const s = String(id);
+                    if (!seen.has(s)) { seen.add(s); idsChips.push(s); }
+                });
+                conteosRub.forEach((_, id) => {
+                    if (!seen.has(id)) { seen.add(id); idsChips.push(id); }
+                });
+
+                if (st.filtroRubro !== 'todos' && st.filtroRubro !== '__sin_rubro__' && !seen.has(st.filtroRubro)) {
+                    st.filtroRubro = 'todos';
+                }
+
+                let chipsHtml = `
+                    <button type="button" class="pe-rubro-chip ${st.filtroRubro === 'todos' ? 'active' : ''}" data-perubro="todos">
+                        Todos <span class="pe-rubro-chip-cnt">${filtradosBase.length}</span>
+                    </button>
+                `;
+                idsChips.forEach(rId => {
+                    const info = resolverInfoRubroPe(rId, '', cfg);
+                    const cnt = conteosRub.get(rId) || 0;
+                    const sufInactivo = !info.activo ? ' (inactivo)' : '';
+                    chipsHtml += `
+                        <button type="button" class="pe-rubro-chip ${st.filtroRubro === rId ? 'active' : ''}" data-perubro="${escPe(rId)}" style="--pe-rubro-color:${escPe(info.color)};">
+                            ${escPe(info.label)}${sufInactivo} <span class="pe-rubro-chip-cnt">${cnt}</span>
+                        </button>
+                    `;
+                });
+                if (cntSinRubro > 0) {
+                    chipsHtml += `
+                        <button type="button" class="pe-rubro-chip ${st.filtroRubro === '__sin_rubro__' ? 'active' : ''}" data-perubro="__sin_rubro__" style="--pe-rubro-color:#64748b;">
+                            📌 Sin rubro <span class="pe-rubro-chip-cnt">${cntSinRubro}</span>
+                        </button>
+                    `;
+                }
+
+                const ladoDerecho = (st.tabActiva === 'agenda' && !st.quickFilter)
+                    ? `<span class="pe-agenda-priority-hint">📅 Prioridad: fecha y hora de entrega</span>`
+                    : `<button type="button" class="pe-group-toggle-btn ${cfg.agruparPorRubro ? 'active' : ''}" id="btn-pe-toggle-agrupar" title="Separar visualmente los pedidos en grupos por rubro">
+                            ${cfg.agruparPorRubro ? '📂 Agrupado por rubro ✓' : '📂 Agrupar por rubro'}
+                       </button>`;
+
+                rubrosBar.innerHTML = `<div class="pe-rubros-chips">${chipsHtml}</div>${ladoDerecho}`;
+                rubrosBar.style.display = 'flex';
+            }
+        }
+
+        // Aplicar filtro de rubro seleccionado
+        const filtrados = filtradosBase.filter(p => {
+            if (st.filtroRubro === 'todos') return true;
+            if (st.filtroRubro === '__sin_rubro__') return !p.rubroId;
+            return String(p.rubroId || '') === String(st.filtroRubro);
         });
 
         // Ordenar: atrasados y fecha entrega más próxima primero
@@ -1050,6 +1210,8 @@
             return;
         }
 
+        const renderCard = (ped) => construirTarjetaPedidoHtml(ped, cfg, modoMulti);
+
         if (st.tabActiva === 'agenda' && !st.quickFilter) {
             const grupos = { atrasados: [], hoy: [], manana: [], proximos: [], sinFecha: [] };
             filtrados.forEach(p => {
@@ -1064,7 +1226,7 @@
             const sec = (titulo, arr, cls = '') => arr.length === 0 ? '' : `
                 <div>
                     <div class="pe-agenda-group-title ${cls}">${titulo} (${arr.length})</div>
-                    <div class="pe-cards-grid">${arr.map(construirTarjetaPedidoHtml).join('')}</div>
+                    <div class="pe-cards-grid">${arr.map(renderCard).join('')}</div>
                 </div>
             `;
 
@@ -1082,7 +1244,46 @@
                     </button>
                 </div>`
                 : '';
-            listCont.innerHTML = `${barraLimpiar}<div class="pe-cards-grid">${filtrados.map(construirTarjetaPedidoHtml).join('')}</div>`;
+
+            if (modoMulti && cfg.agruparPorRubro && st.filtroRubro === 'todos') {
+                const mapaGrupos = new Map();
+                filtrados.forEach(p => {
+                    const key = String(p.rubroId || '').trim() || '__sin_rubro__';
+                    if (!mapaGrupos.has(key)) mapaGrupos.set(key, []);
+                    mapaGrupos.get(key).push(p);
+                });
+
+                const ordenKeys = [];
+                (cfg.rubrosActivos || []).forEach(id => {
+                    const s = String(id);
+                    if (mapaGrupos.has(s) && !ordenKeys.includes(s)) ordenKeys.push(s);
+                });
+                mapaGrupos.forEach((_, k) => {
+                    if (k !== '__sin_rubro__' && !ordenKeys.includes(k)) ordenKeys.push(k);
+                });
+                if (mapaGrupos.has('__sin_rubro__')) ordenKeys.push('__sin_rubro__');
+
+                const gruposHtml = ordenKeys.map(k => {
+                    const arr = mapaGrupos.get(k) || [];
+                    const info = k === '__sin_rubro__'
+                        ? { label: '📌 Sin rubro / General', color: '#64748b' }
+                        : resolverInfoRubroPe(k, arr[0]?.rubroNombre, cfg);
+                    const saldoGrp = arr.reduce((a, x) => a + Math.max(0, Number(x.saldoPendiente) || 0), 0);
+                    return `
+                        <div class="pe-rubro-group-section">
+                            <div class="pe-rubro-group-header" style="--pe-rubro-color:${escPe(info.color)};">
+                                <span>${escPe(info.label)} (${arr.length})</span>
+                                <span class="pe-rubro-group-meta">${saldoGrp > 0 ? `Saldo grupo: ${fmtArsPe(saldoGrp)}` : `${arr.length} pedido(s)`}</span>
+                            </div>
+                            <div class="pe-cards-grid">${arr.map(renderCard).join('')}</div>
+                        </div>
+                    `;
+                }).join('');
+
+                listCont.innerHTML = `${barraLimpiar}${gruposHtml}`;
+            } else {
+                listCont.innerHTML = `${barraLimpiar}<div class="pe-cards-grid">${filtrados.map(renderCard).join('')}</div>`;
+            }
         }
 
         actualizarBadgePedidosEspeciales();
@@ -1156,6 +1357,37 @@
             const pad2 = n => String(n).padStart(2, '0');
             document.getElementById('pe-ed-fecha-entrega').value =
                 `${manana.getFullYear()}-${pad2(manana.getMonth() + 1)}-${pad2(manana.getDate())}T18:00`;
+        }
+
+        // Poblar selector de rubro del pedido (visible solo cuando hay 2+ rubros activos o rubro heredado inactivo)
+        const cfgRub = obtenerConfigPe();
+        const activosRub = cfgRub.rubrosActivos || [];
+        const selRubEd = document.getElementById('pe-ed-rubro');
+        const rowRubEd = document.getElementById('pe-ed-rubro-row');
+        window.peState.rubroEditadoManual = false;
+
+        if (selRubEd && rowRubEd) {
+            const rubroInicial = pedidoExistente
+                ? String(pedidoExistente.rubroId || '')
+                : obtenerRubroDefaultPe(cfgRub);
+
+            let optsRub = [];
+            activosRub.forEach(rId => {
+                const info = resolverInfoRubroPe(rId, '', cfgRub);
+                optsRub.push(`<option value="${escPe(rId)}">${escPe(info.label)}</option>`);
+            });
+            if (rubroInicial && !activosRub.includes(rubroInicial)) {
+                const infoArch = resolverInfoRubroPe(rubroInicial, pedidoExistente?.rubroNombre || '', cfgRub);
+                optsRub.push(`<option value="${escPe(rubroInicial)}">${escPe(infoArch.label)} (inactivo)</option>`);
+            }
+            if (activosRub.length === 0 || (pedidoExistente && !rubroInicial)) {
+                optsRub.unshift(`<option value="">📌 Sin rubro / General</option>`);
+            }
+
+            selRubEd.innerHTML = optsRub.join('');
+            selRubEd.value = rubroInicial;
+            const mostrarSelectorRubro = activosRub.length > 1 || (Boolean(pedidoExistente) && rubroInicial && !activosRub.includes(rubroInicial));
+            rowRubEd.style.display = mostrarSelectorRubro ? 'flex' : 'none';
         }
 
         poblarSelectMediosPagoPe(document.getElementById('pe-ed-sena-medio'), false);
@@ -1299,6 +1531,14 @@
         if (!val) return;
 
         const cfg = obtenerConfigPe();
+        const aplicarRubroSugerido = (rIdSug) => {
+            if (!rIdSug || window.peState.rubroEditadoManual) return;
+            const selR = document.getElementById('pe-ed-rubro');
+            if (selR && Array.from(selR.options).some(o => o.value === String(rIdSug))) {
+                selR.value = String(rIdSug);
+            }
+        };
+
         if (tipo === 'tarifa') {
             const t = cfg.tarifas.find(x => String(x.id) === String(val));
             if (!t) return;
@@ -1307,6 +1547,7 @@
                 unidad: t.unidad || 'u.', precioUnit: Number(t.precioUnit) || 0,
                 costoUnit: Number(t.costoUnit) || 0, subtotal: Math.round(cant * (Number(t.precioUnit) || 0) * 100) / 100
             });
+            aplicarRubroSugerido(t.rubroId);
         } else if (tipo === 'plantilla') {
             const pl = cfg.plantillas.find(x => String(x.id) === String(val));
             if (!pl) return;
@@ -1317,6 +1558,7 @@
             });
             const inpTit = document.getElementById('pe-ed-titulo');
             if (inpTit && !inpTit.value.trim()) inpTit.value = pl.nombre;
+            aplicarRubroSugerido(pl.rubroId);
         } else if (tipo === 'inventario') {
             const [pid, vKey] = val.split('::');
             const prod = leerJsonPe('cat_alogo_productos_v1', []).find(p => String(p.id) === String(pid));
@@ -1361,6 +1603,11 @@
         const fechaEntRaw = document.getElementById('pe-ed-fecha-entrega').value;
         const fechaEntrega = fechaEntRaw ? new Date(fechaEntRaw).toISOString() : null;
 
+        const cfgActual = obtenerConfigPe();
+        const selRubVal = document.getElementById('pe-ed-rubro')?.value;
+        const rubroIdFinal = selRubVal !== undefined ? String(selRubVal) : obtenerRubroDefaultPe(cfgActual);
+        const rubroNombreFinal = rubroIdFinal ? resolverInfoRubroPe(rubroIdFinal, '', cfgActual).label : '';
+
         const pedidos = obtenerPedidosEspeciales();
         const editId = window.peState.editandoId;
         const ahoraIso = new Date().toISOString();
@@ -1372,6 +1619,8 @@
             ped.clienteNombre = clienteNombre;
             ped.clienteWhatsapp = document.getElementById('pe-ed-cliente-wa').value.trim();
             ped.origen = document.getElementById('pe-ed-origen').value;
+            ped.rubroId = rubroIdFinal;
+            ped.rubroNombre = rubroNombreFinal;
             ped.titulo = titulo;
             ped.fechaEntrega = fechaEntrega;
             ped.estadoOperativo = document.getElementById('pe-ed-estado-ini').value;
@@ -1437,6 +1686,8 @@
             clienteNombre,
             clienteWhatsapp: document.getElementById('pe-ed-cliente-wa').value.trim(),
             origen: document.getElementById('pe-ed-origen').value || 'whatsapp',
+            rubroId: rubroIdFinal,
+            rubroNombre: rubroNombreFinal,
             responsable: document.getElementById('pe-ed-responsable').value.trim() || obtenerOperadorPe(),
             titulo,
             especificaciones: document.getElementById('pe-ed-especificaciones').value.trim(),
@@ -1518,6 +1769,7 @@
                 <div class="pe-badges-pair">
                     <span class="pe-badge pe-op-${escPe(ped.estadoOperativo)}">${opMeta.label}</span>
                     <span class="pe-badge pe-fin-${escPe(finKey)}">${finMeta.label}</span>
+                    ${ped.rubroId ? (() => { const rI = resolverInfoRubroPe(ped.rubroId, ped.rubroNombre); return `<span class="pe-rubro-pill" style="--pe-rubro-color:${escPe(rI.color)};">${escPe(rI.label)}</span>`; })() : ''}
                     <span class="pe-badge" style="background:#f1f5f9; color:#334155;">${urg.etiqueta}</span>
                 </div>
                 <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
@@ -1689,20 +1941,39 @@
             if (p) p.style.display = k === tab ? 'block' : 'none';
         });
 
+        // Selectores opcionales de rubro en Tarifas y Plantillas (solo si hay 2+ rubros activos)
+        const activosCfg = cfg.rubrosActivos || [];
+        const optsRubroOpcional = `<option value="">Sin rubro fijo</option>` +
+            activosCfg.map(id => {
+                const inf = resolverInfoRubroPe(id, '', cfg);
+                return `<option value="${escPe(id)}">${escPe(inf.label)}</option>`;
+            }).join('');
+        ['pe-tar-rubro', 'pe-tpl-rubro'].forEach(selId => {
+            const el = document.getElementById(selId);
+            if (!el) return;
+            const prev = el.value;
+            el.innerHTML = optsRubroOpcional;
+            if (prev && Array.from(el.options).some(o => o.value === prev)) el.value = prev;
+            el.style.display = activosCfg.length > 1 ? '' : 'none';
+        });
+
         // Tarifas
         const listTar = document.getElementById('pe-cfg-tarifas-list');
         if (listTar) {
             listTar.innerHTML = cfg.tarifas.length === 0
                 ? `<div class="pe-muted-hint" style="text-align:center; padding:1rem;">Sin tarifas cargadas aún.</div>`
-                : cfg.tarifas.map(t => `
+                : cfg.tarifas.map(t => {
+                    const rBadge = t.rubroId ? (() => { const r = resolverInfoRubroPe(t.rubroId, '', cfg); return `<span class="pe-rubro-pill" style="--pe-rubro-color:${escPe(r.color)}; margin-left:4px;">${escPe(r.label)}</span>`; })() : '';
+                    return `
                     <div class="pe-cfg-item">
                         <div>
-                            <strong>⚡ ${escPe(t.nombre)}</strong>
+                            <strong>⚡ ${escPe(t.nombre)}</strong>${rBadge}
                             <div class="pe-muted-hint">Precio: <strong>${fmtArsPe(t.precioUnit)}</strong> / ${escPe(t.unidad || 'u.')} • Costo est.: ${fmtArsPe(t.costoUnit || 0)}</div>
                         </div>
                         <button type="button" class="pe-btn pe-btn-danger pe-btn-xs" data-del-tar="${escPe(t.id)}">🗑️</button>
                     </div>
-                `).join('');
+                `;
+                }).join('');
         }
 
         // Etiqueta aclaratoria en el campo fecha de Plantillas Temporales
@@ -1727,10 +1998,12 @@
         if (listTpl) {
             listTpl.innerHTML = cfg.plantillas.length === 0
                 ? `<div class="pe-muted-hint" style="text-align:center; padding:1rem;">Sin plantillas temporales aún (ej: combos, menús, trabajos de temporada o encargos repetitivos).</div>`
-                : cfg.plantillas.map(pl => `
+                : cfg.plantillas.map(pl => {
+                    const rBadge = pl.rubroId ? (() => { const r = resolverInfoRubroPe(pl.rubroId, '', cfg); return `<span class="pe-rubro-pill" style="--pe-rubro-color:${escPe(r.color)}; margin-left:4px;">${escPe(r.label)}</span>`; })() : '';
+                    return `
                     <div class="pe-cfg-item ${pl.archivada ? 'is-archived' : ''}">
                         <div>
-                            <strong>📌 ${escPe(pl.nombre)} ${pl.publicarWeb ? '<span class="pe-badge pe-op-pendiente">🌐 Cat-Web</span>' : ''}</strong>
+                            <strong>📌 ${escPe(pl.nombre)} ${pl.publicarWeb ? '<span class="pe-badge pe-op-pendiente">🌐 Cat-Web</span>' : ''}</strong>${rBadge}
                             <div class="pe-muted-hint">
                                 ${escPe(pl.categoria || 'Temporal')} • <strong>${fmtArsPe(pl.precioUnit)}</strong>
                                 ${pl.vigenciaHasta ? ` • Vigente hasta ${escPe(fmtFechaCortaYmdPe(pl.vigenciaHasta))}` : ''}
@@ -1742,7 +2015,8 @@
                             <button type="button" class="pe-btn pe-btn-danger pe-btn-xs" data-del-tpl="${escPe(pl.id)}">🗑️</button>
                         </div>
                     </div>
-                `).join('');
+                `;
+                }).join('');
         }
 
         // Perfil de Rubro (Predefinidos + Personalizados)
@@ -1758,6 +2032,33 @@
             const existe = Array.from(selPerf.options).some(o => o.value === String(cfg.perfilRubro));
             selPerf.value = existe ? String(cfg.perfilRubro) : 'general';
             actualizarBotonesRubroPe();
+        }
+
+        // Grilla de Rubros Activos (activar/desactivar + principal ⭐)
+        const gridRub = document.getElementById('pe-rubros-toggle-grid');
+        const cntRub = document.getElementById('pe-rubros-activos-count');
+        if (gridRub) {
+            const catalogo = obtenerCatalogoRubrosPe(cfg);
+            const setActivos = new Set((cfg.rubrosActivos || []).map(String));
+            const defRub = obtenerRubroDefaultPe(cfg);
+            if (cntRub) {
+                cntRub.textContent = setActivos.size === 0
+                    ? '0 activos (General)'
+                    : `${setActivos.size} ${setActivos.size === 1 ? 'activo' : 'activos'}`;
+            }
+            gridRub.innerHTML = catalogo.map(r => {
+                const isAct = setActivos.has(r.id);
+                const isDef = isAct && r.id === defRub;
+                return `
+                    <div class="pe-rubro-toggle-card ${isAct ? 'is-active' : ''}" style="--pe-rubro-color:${escPe(r.color)};">
+                        <label class="pe-rubro-toggle-left" title="Activar o desactivar ${escPe(r.label)}">
+                            <input type="checkbox" data-pe-rubro-toggle="${escPe(r.id)}" ${isAct ? 'checked' : ''}>
+                            <span>${escPe(r.label)}</span>
+                        </label>
+                        ${isAct ? `<button type="button" class="pe-rubro-star-btn ${isDef ? 'is-default' : ''}" data-pe-rubro-default="${escPe(r.id)}" title="${isDef ? 'Rubro principal por defecto' : 'Marcar como rubro principal por defecto'}">⭐</button>` : ''}
+                    </div>
+                `;
+            }).join('');
         }
 
         // Editor visual de Plantillas WhatsApp
@@ -2008,10 +2309,30 @@
             window.peState.busqueda = '';
             window.peState.filtroOp = 'todos';
             window.peState.filtroFin = 'todos';
+            window.peState.filtroRubro = 'todos';
             document.getElementById('pe-search-input').value = '';
             document.getElementById('pe-filter-op').value = 'todos';
             document.getElementById('pe-filter-fin').value = 'todos';
             renderizarTodoPedidosEspeciales();
+        });
+
+        document.getElementById('pe-rubros-filter-bar')?.addEventListener('click', (e) => {
+            const btnChip = e.target.closest('[data-perubro]');
+            if (btnChip) {
+                window.peState.filtroRubro = btnChip.getAttribute('data-perubro') || 'todos';
+                renderizarTodoPedidosEspeciales();
+                return;
+            }
+            if (e.target.closest('#btn-pe-toggle-agrupar')) {
+                const cfg = obtenerConfigPe();
+                cfg.agruparPorRubro = !cfg.agruparPorRubro;
+                guardarConfigPe(cfg);
+                renderizarTodoPedidosEspeciales();
+            }
+        });
+
+        document.getElementById('pe-ed-rubro')?.addEventListener('change', () => {
+            window.peState.rubroEditadoManual = true;
         });
 
         // Acciones de tarjetas
@@ -2195,6 +2516,7 @@
                 unidad: document.getElementById('pe-tar-unidad').value.trim() || 'u.',
                 precioUnit: Math.max(0, parseFloat(document.getElementById('pe-tar-precio').value) || 0),
                 costoUnit: Math.max(0, parseFloat(document.getElementById('pe-tar-costo').value) || 0),
+                rubroId: document.getElementById('pe-tar-rubro')?.value || '',
                 activa: true
             });
             guardarConfigPe(cfg);
@@ -2223,6 +2545,7 @@
                 precioUnit: Math.max(0, parseFloat(document.getElementById('pe-tpl-precio').value) || 0),
                 costoUnit: Math.max(0, parseFloat(document.getElementById('pe-tpl-costo').value) || 0),
                 demoraTxt: document.getElementById('pe-tpl-demora').value.trim() || '',
+                rubroId: document.getElementById('pe-tpl-rubro')?.value || '',
                 publicarWeb: !!document.getElementById('pe-tpl-web').checked,
                 archivada: false
             });
@@ -2263,12 +2586,51 @@
 
         document.getElementById('pe-cfg-perfil-sel')?.addEventListener('change', actualizarBotonesRubroPe);
 
+        document.getElementById('pe-rubros-toggle-grid')?.addEventListener('change', (e) => {
+            const chk = e.target.closest('[data-pe-rubro-toggle]');
+            if (!chk) return;
+            const rId = String(chk.getAttribute('data-pe-rubro-toggle'));
+            const cfg = obtenerConfigPe();
+            const setAct = new Set((cfg.rubrosActivos || []).map(String));
+            if (chk.checked) {
+                setAct.add(rId);
+                if (!cfg.perfilRubro || !setAct.has(String(cfg.perfilRubro))) {
+                    cfg.perfilRubro = rId;
+                }
+            } else {
+                setAct.delete(rId);
+                if (String(cfg.perfilRubro) === rId) {
+                    cfg.perfilRubro = Array.from(setAct)[0] || 'general';
+                }
+            }
+            cfg.rubrosActivos = Array.from(setAct);
+            guardarConfigPe(cfg);
+            renderizarModalConfigPe();
+            renderizarTodoPedidosEspeciales();
+        });
+
+        document.getElementById('pe-rubros-toggle-grid')?.addEventListener('click', (e) => {
+            const btnDef = e.target.closest('[data-pe-rubro-default]');
+            if (!btnDef) return;
+            const rId = String(btnDef.getAttribute('data-pe-rubro-default'));
+            const cfg = obtenerConfigPe();
+            if (!(cfg.rubrosActivos || []).includes(rId)) {
+                cfg.rubrosActivos = [...(cfg.rubrosActivos || []), rId];
+            }
+            cfg.perfilRubro = rId;
+            guardarConfigPe(cfg);
+            renderizarModalConfigPe();
+            renderizarTodoPedidosEspeciales();
+        });
+
         document.getElementById('btn-pe-rubro-agregar')?.addEventListener('click', () => {
             const nombre = prompt('Nombre de tu nuevo rubro / actividad (podés incluir un emoji al inicio):', '🏷️ ');
             if (!nombre || !nombre.trim()) return;
             const cfg = obtenerConfigPe();
             const nuevoId = `rubro_${Date.now()}`;
-            cfg.rubrosPersonalizados.push({ id: nuevoId, label: nombre.trim() });
+            const color = COLORES_RUBRO_CUSTOM[cfg.rubrosPersonalizados.length % COLORES_RUBRO_CUSTOM.length];
+            cfg.rubrosPersonalizados.push({ id: nuevoId, label: nombre.trim(), color });
+            cfg.rubrosActivos = Array.from(new Set([...(cfg.rubrosActivos || []), nuevoId]));
             cfg.perfilRubro = nuevoId;
             guardarConfigPe(cfg);
             renderizarModalConfigPe();
@@ -2293,9 +2655,12 @@
             const cfg = obtenerConfigPe();
             const rub = cfg.rubrosPersonalizados.find(r => String(r.id) === String(selId));
             if (!rub) return;
-            if (!confirm(`¿Eliminar el rubro personalizado "${rub.label}"?`)) return;
+            if (!confirm(`¿Eliminar el rubro personalizado "${rub.label}"? Los pedidos históricos conservarán su etiqueta.`)) return;
             cfg.rubrosPersonalizados = cfg.rubrosPersonalizados.filter(r => String(r.id) !== String(selId));
-            cfg.perfilRubro = 'general';
+            cfg.rubrosActivos = (cfg.rubrosActivos || []).filter(id => String(id) !== String(selId));
+            if (String(cfg.perfilRubro) === String(selId)) {
+                cfg.perfilRubro = cfg.rubrosActivos[0] || 'general';
+            }
             guardarConfigPe(cfg);
             renderizarModalConfigPe();
             renderizarTodoPedidosEspeciales();
@@ -2352,7 +2717,11 @@
 
         document.getElementById('btn-pe-guardar-perfil-wa')?.addEventListener('click', () => {
             const cfg = obtenerConfigPe();
-            cfg.perfilRubro = document.getElementById('pe-cfg-perfil-sel').value;
+            const selVal = document.getElementById('pe-cfg-perfil-sel').value;
+            cfg.perfilRubro = selVal;
+            if ((cfg.rubrosActivos || []).length > 0 && !cfg.rubrosActivos.includes(selVal)) {
+                cfg.rubrosActivos = Array.from(new Set([...cfg.rubrosActivos, selVal]));
+            }
             const drafts = window.peState.waDrafts || {};
             ['listo', 'presupuesto', 'confirmacion', 'recordatorio'].forEach(k => {
                 cfg.plantillasWhatsapp[k] = String(drafts[k] || '').trim() || WA_TEMPLATES_DEFAULT[k];
@@ -2446,7 +2815,9 @@
         abrirSelectorServicioRapidoPos,
         sincronizarDetalleTicketsEspeciales,
         obtenerConfig: obtenerConfigPe,
-        obtenerPedidos: obtenerPedidosEspeciales
+        obtenerPedidos: obtenerPedidosEspeciales,
+        resolverInfoRubro: resolverInfoRubroPe,
+        obtenerRubroDefault: obtenerRubroDefaultPe
     };
 
     document.addEventListener('DOMContentLoaded', () => {

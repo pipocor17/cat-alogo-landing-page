@@ -758,3 +758,227 @@
     margin-top: 4px;
 }
 
+/* ==========================================================================
+   SISTEMA MULTI-RUBRO (ACTIVACIÓN, CHIPS, PASTILLAS Y GRUPOS)
+   ========================================================================== */
+.pe-rubros-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    padding-top: 0.55rem;
+    border-top: 1px dashed #e2e8f0;
+}
+.pe-rubros-chips {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+}
+.pe-rubro-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0.3rem 0.7rem;
+    border-radius: 999px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #334155;
+    font-size: 0.73rem;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.14s ease;
+}
+.pe-rubro-chip:hover { border-color: #94a3b8; background: #f8fafc; }
+.pe-rubro-chip.active {
+    background: var(--pe-rubro-color, #0f172a);
+    border-color: var(--pe-rubro-color, #0f172a);
+    color: #ffffff;
+}
+.pe-rubro-chip-cnt {
+    font-size: 0.66rem;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.22);
+}
+.pe-rubro-chip.active .pe-rubro-chip-cnt {
+    background: rgba(255, 255, 255, 0.24);
+}
+.pe-group-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0.32rem 0.75rem;
+    border-radius: 999px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #334155;
+    font-size: 0.73rem;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+}
+.pe-group-toggle-btn.active {
+    background: #ecfdf5;
+    border-color: #10b981;
+    color: #065f46;
+}
+.pe-agenda-priority-hint {
+    font-size: 0.71rem;
+    font-weight: 700;
+    color: #1d4ed8;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    padding: 3px 9px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.pe-card-top-left {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+}
+.pe-rubro-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.66rem;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #f8fafc;
+    color: var(--pe-rubro-color, #334155);
+    border: 1px solid color-mix(in srgb, var(--pe-rubro-color, #64748b) 35%, transparent);
+    white-space: nowrap;
+    max-width: 175px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.pe-rubro-pill.is-none {
+    color: #64748b;
+    border-style: dashed;
+    border-color: #cbd5e1;
+}
+
+.pe-rubro-group-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+.pe-rubro-group-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.42rem 0.75rem;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-left: 4px solid var(--pe-rubro-color, #047857);
+    border-radius: 10px;
+    font-size: 0.82rem;
+    font-weight: 800;
+    color: #0f172a;
+}
+.pe-rubro-group-meta {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #64748b;
+}
+
+.pe-rubro-editor-row {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+    padding: 0.55rem 0.75rem;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+}
+.pe-rubro-editor-row label {
+    font-size: 0.75rem;
+    font-weight: 800;
+    color: #1e293b;
+    white-space: nowrap;
+}
+.pe-rubro-editor-row select {
+    flex: 1;
+    min-width: 210px;
+}
+
+.pe-rubros-mgr-box {
+    margin-top: 0.75rem;
+    padding: 0.75rem 0.85rem;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+.pe-rubros-mgr-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+.pe-rubros-mgr-head strong { display: block; font-size: 0.82rem; color: #0f172a; }
+.pe-rubros-mgr-head small { display: block; font-size: 0.71rem; color: #64748b; margin-top: 2px; }
+.pe-rubros-toggle-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 0.45rem;
+    max-height: 200px;
+    overflow-y: auto;
+    padding-right: 2px;
+}
+.pe-rubro-toggle-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.42rem 0.6rem;
+    border-radius: 10px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    font-size: 0.75rem;
+    transition: all 0.14s ease;
+}
+.pe-rubro-toggle-card.is-active {
+    border-color: var(--pe-rubro-color, #10b981);
+    background: #f0fdf4;
+}
+.pe-rubro-toggle-left {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    flex: 1;
+    cursor: pointer;
+    font-weight: 700;
+    color: #0f172a;
+}
+.pe-rubro-toggle-left span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.pe-rubro-star-btn {
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    font-size: 0.85rem;
+    padding: 2px 4px;
+    border-radius: 6px;
+    opacity: 0.4;
+    transition: opacity 0.14s ease, transform 0.14s ease;
+}
+.pe-rubro-star-btn:hover { opacity: 0.85; transform: scale(1.1); }
+.pe-rubro-star-btn.is-default { opacity: 1; }
+
