@@ -278,7 +278,8 @@
 
         // Productos con nombre limpio y word-wrap prolijo
         v.items.forEach((it) => {
-            const nom = sanitizarParaPdfThermal(it.nombre || 'Producto');
+            const tagMay = it.tipoTarifa === 'mayorista' ? ' (May.)' : '';
+            const nom = sanitizarParaPdfThermal(`${it.nombre || 'Producto'}${tagMay}`);
             const cant = Number(it.cantidad) || 1;
             const pu = Number(it.precioUnit) || 0;
             const sub = Math.round(cant * pu * 100) / 100;
@@ -596,7 +597,8 @@
             const pu = Number(it.precioUnit) || 0;
             const sub = Math.round(cant * pu * 100) / 100;
             const abrev = abrevUnidad(it.unidadMedida);
-            lineas.push(`• ${clean(it.nombre || 'Producto')} (${cant} ${abrev}) — ${formatearDinero(sub)}`);
+            const tagMay = it.tipoTarifa === 'mayorista' ? ' *(May.)*' : '';
+            lineas.push(`• ${clean(it.nombre || 'Producto')}${tagMay} (${cant} ${abrev}) — ${formatearDinero(sub)}`);
         });
 
         lineas.push('');

@@ -70,6 +70,7 @@ function obtenerConfigCatWeb() {
         envioTipo: 'fijo', // 'gratis' | 'fijo' | 'porcentaje'
         envioValor: 0,
         ocultarSinStock: true,
+        activarMayoristaWeb: false,
         tiendaAbierta: true,
         mensajeCerrado: 'Estamos cerrados por el momento. ¡Volvemos pronto!',
         horarioAutoActivo: false,
@@ -649,6 +650,13 @@ function renderizarCardPreviewProductoCw(p) {
                     <span class="cw-sprod-price">${formatearArsCw(precioFinal)}</span>
                     ${hayOferta ? `<span class="cw-sprod-old">${formatearArsCw(pNorm)}</span>` : ''}
                 </div>
+                ${(() => {
+                    const cfgPrev = obtenerConfigCatWeb();
+                    const pMay = Number(p.precioMayorista) || 0;
+                    const minMay = Number(p.mayoristaMinCant) || 0;
+                    if (!cfgPrev.activarMayoristaWeb || pMay <= 0 || minMay < 2) return '';
+                    return `<div style="font-size:0.62rem; font-weight:800; color:#3730a3; background:#eef2ff; border:1px solid #c7d2fe; border-radius:5px; padding:1px 5px; width:fit-content; margin-top:2px;">🏷️ ${minMay}+: ${formatearArsCw(pMay)}</div>`;
+                })()}
                 <button type="button" class="cw-sprod-add" data-prev-add="${escaparHtmlCw(p.id)}" data-prev-name="${escaparHtmlCw(p.nombre)}" data-prev-encargo="0" data-prev-price="${precioFinal}">
                     ${cantVar > 0 ? '🧩 Ver talles' : '+ Agregar'}
                 </button>
@@ -1165,6 +1173,25 @@ function abrirModalPersonalizarCw() {
 
         document.getElementById('cw-marketing-box')?._renderCupones?.();
         setVal('cw-inp-meta-pixel', cfg.metaPixelId || '');
+
+        // Interruptor de privacidad para precios mayoristas por volumen en Cat-Web
+        if (!document.getElementById('cw-mayorista-web-box')) {
+            const boxMay = document.createElement('div');
+            boxMay.id = 'cw-mayorista-web-box';
+            boxMay.style.cssText = 'margin-top:0.75rem; padding:0.75rem; border-radius:12px; background:#eef2ff; border:1px solid #c7d2fe; display:flex; flex-direction:column; gap:0.35rem;';
+            boxMay.innerHTML = `
+                <label style="display:flex; align-items:center; gap:0.5rem; font-size:0.8rem; font-weight:800; color:#312e81; cursor:pointer;">
+                    <input type="checkbox" id="cw-chk-mayorista-web">
+                    <span>🏷️ Activar precios mayoristas por cantidad en Cat-Web</span>
+                </label>
+                <div style="font-size:0.7rem; color:#4338ca; line-height:1.35;">
+                    <strong>Privacidad protegida:</strong> apagado por defecto (no sube ningún precio mayorista a internet). Si lo encendés, solo se publican los productos que tengan un <strong>Mín. Mayorista ≥ 2</strong>; los mayoristas manuales siguen siendo privados de tu POS.
+                </div>
+            `;
+            document.getElementById('cw-marketing-box')?.insertAdjacentElement('afterend', boxMay);
+        }
+        const chkMayWeb = document.getElementById('cw-chk-mayorista-web');
+        if (chkMayWeb) chkMayWeb.checked = !!cfg.activarMayoristaWeb;
     }
 
     document.querySelectorAll('#cw-color-swatches .cw-swatch').forEach(btn => {
@@ -1244,6 +1271,7 @@ async function guardarPersonalizacionCw(e) {
         envioTipo: window.cwState.draftEnvioTipo,
         envioValor: window.cwState.draftEnvioTipo === 'gratis' ? 0 : Math.max(0, parseFloat(document.getElementById('cw-inp-envio-val')?.value) || 0),
         ocultarSinStock: !!document.getElementById('cw-chk-ocultar-sin-stock')?.checked,
+        activarMayoristaWeb: !!document.getElementById('cw-chk-mayorista-web')?.checked,
         tiendaAbierta: document.getElementById('cw-chk-tienda-abierta') ? !!document.getElementById('cw-chk-tienda-abierta').checked : (actual.tiendaAbierta !== false),
         horarioAutoActivo: !!document.getElementById('cw-chk-horario-auto')?.checked,
         horaApertura: document.getElementById('cw-inp-hora-ap')?.value || '09:00',
@@ -1265,7 +1293,9 @@ async function guardarPersonalizacionCw(e) {
     }
 
     try {
+        const cambioMayWeb = Boolean(actual.activarMayoristaWeb) !== Boolean(nuevo.activarMayoristaWeb);
         guardarConfigCatWeb(nuevo);
+        if (cambioMayWeb) window.marcarCambiosCatWebPendientes?.(true);
         const synced = await publicarPersonalizacionEnVendorsCw(nuevo);
         if (synced) {
             nuevo.ultimaSync = new Date().toISOString();
@@ -1758,7 +1788,7 @@ function abrirModalTicketWebCw(pedidoId) {
         return `
             <div style="padding:0.3rem 0; border-bottom:1px solid #e2e8f0;">
                 <div class="cw-order-item-line">
-                    <span><strong>${it.cantidad}</strong> ${escaparHtmlCw(it.nombre)}</span>
+                    <span><strong>${it.cantidad}</strong> ${escaparHtmlCw(it.nombre)}${it.tipoTarifa === 'mayorista' ? ' <span style="display:inline-block;padding:1px 5px;border-radius:999px;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;font-size:0.65rem;font-weight:800;">🏷️ May.</span>' : ''}</span>
                     <strong>${formatearArsCw(it.precioUnit * it.cantidad)}</strong>
                 </div>
                 ${notaIt ? `<div style="margin-top:3px; padding:3px 8px; border-radius:6px; background:#fffbeb; border:1px solid #fde68a; color:#92400e; font-size:0.74rem; font-weight:700;">📝 Aclaración: ${escaparHtmlCw(notaIt)}</div>` : ''}
@@ -1994,6 +2024,10 @@ async function facturarPedidoWebEnPosCw(pedidoId) {
         total: pedido.total,
         costoTotal: Math.round(costoTotal * 100) / 100,
         gananciaBruta: Math.round((pedido.total - costoTotal) * 100) / 100,
+        tieneItemsMayorista: (pedido.items || []).some(it => it.tipoTarifa === 'mayorista'),
+        totalMayorista: Math.round((pedido.items || []).filter(it => it.tipoTarifa === 'mayorista').reduce((a, it) => a + (Number(it.precioUnit) || 0) * (Number(it.cantidad) || 1), 0) * 100) / 100,
+        totalMinorista: Math.round((pedido.items || []).filter(it => it.tipoTarifa !== 'mayorista').reduce((a, it) => a + (Number(it.precioUnit) || 0) * (Number(it.cantidad) || 1), 0) * 100) / 100,
+        ahorroMayoristaTotal: Math.round((pedido.items || []).reduce((a, it) => a + (Number(it.ahorroMayorista) || 0), 0) * 100) / 100,
         pagos: [{ medio: medioFinal, monto: pedido.total, pagaCon: pedido.total, vuelto: 0, referencia: pedido.codigo }],
         vueltoTotal: 0,
         nota: `Pedido Cat-Web ${pedido.codigo}${pedido.costoEnvio > 0 ? ` (Envío ${formatearArsCw(pedido.costoEnvio)})` : ''}`,
@@ -2177,7 +2211,8 @@ function imprimirComandaDepositoCw(pedido) {
     if (!w) return;
     const filas = (pedido.items || []).map(i => {
         const notaIt = String(i.notaItem || i.nota || '').trim();
-        return `<li><strong>${i.cantidad}×</strong> ${escaparHtmlCw(i.nombre)} ${i.sku ? `(${escaparHtmlCw(i.sku)})` : ''}${notaIt ? `<div style="margin-top:3px;padding:2px 6px;border-left:3px solid #000;font-weight:bold;">↳ ACLARACIÓN: ${escaparHtmlCw(notaIt)}</div>` : ''}</li>`;
+        const tagMay = i.tipoTarifa === 'mayorista' ? ' [MAY.]' : '';
+        return `<li><strong>${i.cantidad}×</strong> ${escaparHtmlCw(i.nombre)}${tagMay} ${i.sku ? `(${escaparHtmlCw(i.sku)})` : ''}${notaIt ? `<div style="margin-top:3px;padding:2px 6px;border-left:3px solid #000;font-weight:bold;">↳ ACLARACIÓN: ${escaparHtmlCw(notaIt)}</div>` : ''}</li>`;
     }).join('');
     w.document.write(`
         <html><head><title>Comanda ${pedido.codigo}</title>
@@ -2597,6 +2632,7 @@ async function publicarPersonalizacionEnVendorsCw(cfgInput) {
         tipoEnvio,
         valorEnvio,
         ocultarSinStock: !!cfg.ocultarSinStock,
+        activarMayoristaWeb: !!cfg.activarMayoristaWeb,
         tiendaAbierta: cfg.tiendaAbierta !== false,
         mensajeCerrado: cfg.mensajeCerrado || 'Estamos cerrados por el momento. ¡Volvemos pronto!',
         horarioAutoActivo: !!cfg.horarioAutoActivo,
@@ -2625,6 +2661,7 @@ async function publicarPersonalizacionEnVendorsCw(cfgInput) {
             tipoEnvio,
             valorEnvio,
             ocultarSinStock: !!cfg.ocultarSinStock,
+            activarMayoristaWeb: !!cfg.activarMayoristaWeb,
             pagoAliasCbu: cfg.pagoAliasCbu || '',
             pagoTitular: cfg.pagoTitular || '',
             pagoLinkMp: cfg.pagoLinkMp || '',
@@ -2696,6 +2733,7 @@ function iniciarEscuchaVendorCatWebCw() {
             envioTipo: tipoEnvio || 'gratis',
             envioValor: valorEnvio,
             ocultarSinStock: (gen.ocultarSinStock !== undefined ? !!gen.ocultarSinStock : (d.ocultarSinStock !== undefined ? !!d.ocultarSinStock : actual.ocultarSinStock)),
+            activarMayoristaWeb: (gen.activarMayoristaWeb !== undefined ? !!gen.activarMayoristaWeb : (d.activarMayoristaWeb !== undefined ? !!d.activarMayoristaWeb : !!actual.activarMayoristaWeb)),
             pagoAliasCbu: (d.pagoAliasCbu ?? gen.pagoAliasCbu ?? actual.pagoAliasCbu ?? ''),
             pagoTitular: (d.pagoTitular ?? gen.pagoTitular ?? actual.pagoTitular ?? ''),
             pagoLinkMp: (d.pagoLinkMp ?? gen.pagoLinkMp ?? actual.pagoLinkMp ?? ''),
@@ -3313,7 +3351,7 @@ function renderizarRadarPedidosCw() {
             return `
                 <div class="cw-order-item-line">
                     <span>
-                        ${it.cantidad}× ${escaparHtmlCw(it.nombre)}
+                        ${it.cantidad}× ${escaparHtmlCw(it.nombre)}${it.tipoTarifa === 'mayorista' ? ' <span style="display:inline-block;padding:0px 5px;border-radius:999px;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;font-size:0.64rem;font-weight:800;">🏷️ May.</span>' : ''}
                         ${notaIt ? `<span style="display:block; margin-top:2px; padding:2px 7px; border-radius:6px; background:#fffbeb; border:1px solid #fde68a; color:#92400e; font-size:0.72rem; font-weight:700; width:fit-content;">📝 ${escaparHtmlCw(notaIt)}</span>` : ''}
                     </span>
                     <strong>${formatearArsCw(it.precioUnit * it.cantidad)}</strong>

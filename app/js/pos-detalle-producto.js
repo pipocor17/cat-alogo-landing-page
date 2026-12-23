@@ -108,6 +108,43 @@
             };
         }
 
+        function obtenerInfoActual(prod, varIdx) {
+        const fallback = window.CAT_PLACEHOLDER_PRODUCTO_SVG || '../img/producto.png';
+        const normP = Number(prod?.precioNormal ?? prod?.precio) || 0;
+        const ofP = Number(prod?.precioOferta) || 0;
+        const costoP = Math.max(0, Number(prod?.precioCosto ?? prod?.precio_costo) || 0);
+        const mayP = Math.max(0, Number(prod?.precioMayorista) || 0);
+        const mayMin = Math.max(0, Number(prod?.mayoristaMinCant) || 0);
+        const mayComb = prod?.mayoristaCombinarVariantes !== false;
+
+        if (varIdx !== null && varIdx !== undefined && Array.isArray(prod?.variantesDetalle) && prod.variantesDetalle[varIdx]) {
+            const v = prod.variantesDetalle[varIdx];
+            const pvNorm = (v.precio !== undefined && v.precio !== null && !isNaN(Number(v.precio)) && Number(v.precio) > 0)
+                ? Number(v.precio)
+                : normP;
+            const pvOf = Number(v.precioOferta) || 0;
+            const tieneOferta = pvOf > 0 && pvOf < pvNorm;
+            const costoV = (v.precioCosto !== undefined && v.precioCosto !== null && Number(v.precioCosto) > 0)
+                ? Number(v.precioCosto)
+                : costoP;
+            const mayV = (Number(v.precioMayorista) > 0) ? Number(v.precioMayorista) : mayP;
+            return {
+                variante: v,
+                sku: v.sku || prod.sku || '—',
+                precioNormal: pvNorm,
+                precioOferta: pvOf,
+                tieneOferta,
+                precioFinal: tieneOferta ? pvOf : pvNorm,
+                precioMayorista: mayV,
+                mayoristaMinCant: mayMin,
+                mayoristaCombinarVariantes: mayComb,
+                costoUnit: costoV,
+                stock: Math.max(0, Number(v.stock) || 0),
+                imgPropia: (typeof v.imagen_url === 'string' && v.imagen_url.trim()) ? v.imagen_url.trim() : '',
+                fallback
+            };
+        }
+
         const tieneOfertaP = ofP > 0 && ofP < normP;
         return {
             variante: null,
@@ -116,11 +153,48 @@
             precioOferta: ofP,
             tieneOferta: tieneOfertaP,
             precioFinal: tieneOfertaP ? ofP : normP,
+            precioMayorista: mayP,
+            mayoristaMinCant: mayMin,
+            mayoristaCombinarVariantes: mayComb,
             costoUnit: costoP,
             stock: Math.max(0, Number(prod?.stock) || 0),
             imgPropia: '',
             fallback
         };
+    }
+
+    function obtenerClienteActualPos() {
+        const cid = window.posState?.clienteId;
+        if (!cid) return null;
+        try {
+            const lista = JSON.parse(localStorage.getItem('cat_alogo_clientes_v1') || '[]');
+            return Array.isArray(lista) ? (lista.find(c => String(c.id) === String(cid)) || null) : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function calcularSubtotalCta(prod, info) {
+        if (window.CatAlogoMayorista?.resolverTarifaItem) {
+            const res = window.CatAlogoMayorista.resolverTarifaItem({
+                prod,
+                varIdx: st.varIdx,
+                cantidad: st.cantidad,
+                cliente: obtenerClienteActualPos(),
+                modoManual: null
+            });
+            return {
+                precioUnit: res.precioFinal,
+                esMayorista: res.esMayorista,
+                subtotal: Math.round(res.precioFinal * st.cantidad * 100) / 100
+            };
+        }
+        return {
+            precioUnit: info.precioFinal,
+            esMayorista: false,
+            subtotal: Math.round(info.precioFinal * st.cantidad * 100) / 100
+        };
+        }
     }
 
     function construirListaImagenes(prod, varIdx) {
@@ -1020,7 +1094,9 @@
         } else {
             st.cantidad = Math.max(0.001, Math.round((st.cantidad || 0.5) * 1000) / 1000);
         }
-        const subtotalCta = Math.round(info.precioFinal * st.cantidad * 100) / 100;
+        const ctaCalc = calcularSubtotalCta(prod, info);
+        const subtotalCta = ctaCalc.subtotal;
+        const tagMayBtn = ctaCalc.esMayorista ? ' • 🏷️ May.' : '';
 
         const balPresetsHtml = balanza ? `
             <div class="pdet-balanza-presets">
@@ -1044,7 +1120,12 @@
                     <div class="pdet-acc-body">
                         <div class="pdet-spec-list">
                             <div><span>Costo Unit.:</span><strong>${info.costoUnit > 0 ? fmtMoneda(info.costoUnit) : 'Sin cargar'}</strong></div>
-                            <div><span>Margen Bruto:</span><strong>${margenPct !== null ? `${margenPct}% (${fmtMoneda(ganUnit)})` : '—'}</strong></div>
+                            ${(info.precioMayorista > 0 && info.costoUnit > 0) ? (() => {
+                                const evM = window.CatAlogoMayorista?.evaluarMargenMayorista?.(info.precioMayorista, info.costoUnit);
+                                if (!evM) return '';
+                                const colM = evM.estado === 'perdida' ? '#dc2626' : (evM.estado === 'bajo' ? '#d97706' : '#059669');
+                                return `<div><span>Margen May.:</span><strong style="color:${colM};">${evM.margenPct}% (${fmtMoneda(evM.ganancia)})</strong></div>`;
+                            })() : ''}
                             <div><span>Proveedor:</span><strong>${esc(prod.proveedor || 'Sin proveedor')}</strong></div>
                             <div><span>Umbral Crítico:</span><strong>${umbral} ${esc(abrev)}</strong></div>
                             <div><span>Catálogo Web:</span><strong>${prod.publicarWeb ? '👁️ Publicado' : '🚫 Oculto'}</strong></div>
@@ -1056,8 +1137,18 @@
         }
 
         const descTxt = String(prod.descripcion || '').trim();
-        const mayoristaHtml = Number(prod.precioMayorista) > 0
-            ? `<div class="pdet-mayorista-tag">📦 Precio Mayorista / Bulto: <strong>${fmtMoneda(prod.precioMayorista)}</strong></div>`
+        const condMayPartes = [];
+        if (info.mayoristaMinCant > 0) {
+            condMayPartes.push(`Desde ${info.mayoristaMinCant} ${abrev}`);
+            if (tieneVars && info.mayoristaCombinarVariantes) condMayPartes.push('combinable entre variantes');
+        } else {
+            condMayPartes.push('aplicación manual en POS');
+        }
+        const mayoristaHtml = info.precioMayorista > 0
+            ? `<div class="pdet-mayorista-tag" style="margin-top:0.4rem; padding:0.4rem 0.65rem; border-radius:8px; background:#eef2ff; border:1px solid #c7d2fe; color:#3730a3; display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
+                    <span>🏷️ Precio Mayorista: <strong>${fmtMoneda(info.precioMayorista)}</strong> / ${esc(abrev)}</span>
+                    <span style="font-size:0.7rem; font-weight:700; opacity:0.9;">${esc(condMayPartes.join(' • '))}</span>
+                </div>`
             : '';
 
         const infoCol = document.getElementById('pdet-info-col');
@@ -1089,7 +1180,7 @@
                     <button type="button" id="pdet-qty-plus">+</button>
                 </div>
                 <button type="button" class="pdet-add-btn" id="pdet-btn-add" ${sinStock ? 'disabled' : ''}>
-                    ${sinStock ? 'Sin Stock Disponible' : `🛒 Agregar al Ticket (${fmtMoneda(subtotalCta)})`}
+                    ${sinStock ? 'Sin Stock Disponible' : `🛒 Agregar al Ticket (${fmtMoneda(subtotalCta)}${tagMayBtn})`}
                 </button>
                 <button type="button" class="pdet-wa-btn" id="pdet-btn-wa" title="Enviar ficha del producto por WhatsApp">
                     💬 WhatsApp
@@ -1130,8 +1221,8 @@
         const info = obtenerInfoActual(prod, st.varIdx);
         const btnAdd = document.getElementById('pdet-btn-add');
         if (!btnAdd || info.stock <= 0) return;
-        const sub = Math.round(info.precioFinal * st.cantidad * 100) / 100;
-        btnAdd.textContent = `🛒 Agregar al Ticket (${fmtMoneda(sub)})`;
+        const calc = calcularSubtotalCta(prod, info);
+        btnAdd.textContent = `🛒 Agregar al Ticket (${fmtMoneda(calc.subtotal)}${calc.esMayorista ? ' • 🏷️ May.' : ''})`;
     }
 
     function compartirWhatsApp() {

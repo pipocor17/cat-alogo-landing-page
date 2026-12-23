@@ -734,6 +734,7 @@
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-finanzas" ${perms.verFinanzas ? 'checked' : ''}> Ver Hub Financiero</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-costos" ${perms.verCostos ? 'checked' : ''}> Ver precios de costo y márgenes</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-anular" ${perms.anularVentas ? 'checked' : ''}> Anular tickets sin supervisor</label>
+                            <label class="eq-perm-item"><input type="checkbox" id="eq-p-forzar-may" ${perms.forzarMayoristaPOS ? 'checked' : ''}> Forzar precio mayorista en POS sin mínimo</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-ciego" ${perms.forzarModoCiego ? 'checked' : ''}> Forzar Modo Ciego al hacer arqueo</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-caja" ${perms.abrirCerrarCaja ? 'checked' : ''}> Abrir y cerrar caja</label>
                             <label class="eq-perm-item"><input type="checkbox" id="eq-p-retiros" ${perms.registrarRetiros ? 'checked' : ''}> Registrar retiros / gastos de gaveta</label>
@@ -999,6 +1000,7 @@
             setChk('eq-p-finanzas', p.verFinanzas);
             setChk('eq-p-costos', p.verCostos);
             setChk('eq-p-anular', p.anularVentas);
+            setChk('eq-p-forzar-may', p.forzarMayoristaPOS);
             setChk('eq-p-ciego', p.forzarModoCiego);
             setChk('eq-p-caja', p.abrirCerrarCaja);
             setChk('eq-p-retiros', p.registrarRetiros);
@@ -1081,6 +1083,7 @@
             verFinanzas: getChk('eq-p-finanzas'),
             verCostos: getChk('eq-p-costos'),
             anularVentas: getChk('eq-p-anular'),
+            forzarMayoristaPOS: getChk('eq-p-forzar-may'),
             forzarModoCiego: getChk('eq-p-ciego'),
             abrirCerrarCaja: getChk('eq-p-caja'),
             registrarRetiros: getChk('eq-p-retiros'),

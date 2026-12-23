@@ -159,7 +159,7 @@
     }
 
     /* --- 2. PUBLICACIÓN ESPEJO PC -> NUBE (vendors/{uid} + products SIN COSTOS) --- */
-    function sanitizarVariantesPublicas(variantesDetalle, precioBase) {
+    function sanitizarVariantesPublicas(variantesDetalle, precioBase, incluirMayorista = false) {
         if (!Array.isArray(variantesDetalle) || variantesDetalle.length === 0) return [];
         return variantesDetalle
             .filter(v => v && String(v.nombre || '').trim() !== '')
@@ -168,13 +168,14 @@
                 sku: String(v.sku || '').trim(),
                 precio: (Number(v.precio) > 0) ? Number(v.precio) : precioBase,
                 precioOferta: Math.max(0, Number(v.precioOferta) || 0),
+                precioMayorista: incluirMayorista ? Math.max(0, Number(v.precioMayorista) || 0) : 0,
                 stock: Math.max(0, Math.round((Number(v.stock) || 0) * 1000) / 1000),
                 color: String(v.color || ''),
                 imagen_url: esImagenWebValida(v.imagen_url) ? v.imagen_url.trim() : ''
             }));
     }
 
-    function construirDocumentoPublicoProducto(prod, imagenesPublicas, variantesPublicas, ocultarSinStock, listaProductos) {
+    function construirDocumentoPublicoProducto(prod, imagenesPublicas, variantesPublicas, ocultarSinStock, listaProductos, activarMayoristaWeb = false) {
         const esCombo = Boolean(window.CatAlogoCombos?.esCombo?.(prod));
         const mCombo = esCombo ? window.CatAlogoCombos.calcularMetricasCombo(prod, listaProductos) : null;
         const tieneVariantes = !esCombo && Array.isArray(variantesPublicas) && variantesPublicas.length > 0;
@@ -212,6 +213,15 @@
             descripcionCorta: String(prod.descripcion || '').trim(),
             precio: Math.max(0, Number(prod.precioNormal) || 0),
             precioOferta: Math.max(0, Number(prod.precioOferta) || 0),
+            precioMayorista: (activarMayoristaWeb && (Number(prod.precioMayorista) || 0) > 0 && (Number(prod.mayoristaMinCant) || 0) >= 2)
+                ? Math.round(Number(prod.precioMayorista) * 100) / 100
+                : 0,
+            mayoristaMinCant: (activarMayoristaWeb && (Number(prod.precioMayorista) || 0) > 0 && (Number(prod.mayoristaMinCant) || 0) >= 2)
+                ? Math.round(Number(prod.mayoristaMinCant) * 1000) / 1000
+                : 0,
+            mayoristaCombinarVariantes: (activarMayoristaWeb && (Number(prod.precioMayorista) || 0) > 0 && (Number(prod.mayoristaMinCant) || 0) >= 2)
+                ? (prod.mayoristaCombinarVariantes !== false)
+                : false,
             precioSeparado: esCombo ? mCombo.precioSeparado : 0,
             esCombo,
             comboItems: comboItemsPublicos,
@@ -302,6 +312,7 @@
                 valorEnvio: String(envioValor),
                 envioValor,
                 ocultarSinStock: webCfg.ocultarSinStock !== false,
+                activarMayoristaWeb: !!webCfg.activarMayoristaWeb,
                 tiendaAbierta: webCfg.tiendaAbierta !== false,
                 mensajeCerrado: webCfg.mensajeCerrado || 'Estamos cerrados por el momento. ¡Volvemos pronto!',
                 horarioAutoActivo: !!webCfg.horarioAutoActivo,
@@ -372,9 +383,11 @@
                         );
                     }
                 }
-                const variantesPublicas = sanitizarVariantesPublicas(variantesRaw, precioBase);
+                const activarMayWeb = !!webCfg.activarMayoristaWeb;
+                const publicaMayProd = Boolean(activarMayWeb && (Number(p.precioMayorista) || 0) > 0 && (Number(p.mayoristaMinCant) || 0) >= 2);
+                const variantesPublicas = sanitizarVariantesPublicas(variantesRaw, precioBase, publicaMayProd);
 
-                const docPublico = construirDocumentoPublicoProducto(p, imagenesPublicas, variantesPublicas, ocultarSinStock, productos);
+                const docPublico = construirDocumentoPublicoProducto(p, imagenesPublicas, variantesPublicas, ocultarSinStock, productos, activarMayWeb);
                 idsPublicados.add(prodId);
                 operaciones.push({ tipo: 'set', ref: productsCol.doc(prodId), data: docPublico });
             }
@@ -535,6 +548,7 @@
             envioTipo,
             envioValor,
             ocultarSinStock: d.ocultarSinStock !== undefined ? !!d.ocultarSinStock : (actual.ocultarSinStock !== false),
+            activarMayoristaWeb: d.activarMayoristaWeb !== undefined ? !!d.activarMayoristaWeb : (d.general?.activarMayoristaWeb !== undefined ? !!d.general.activarMayoristaWeb : !!actual.activarMayoristaWeb),
             tiendaAbierta: d.tiendaAbierta !== undefined ? !!d.tiendaAbierta : (actual.tiendaAbierta !== false),
             mensajeCerrado: d.mensajeCerrado || actual.mensajeCerrado || 'Estamos cerrados por el momento. ¡Volvemos pronto!',
             horarioAutoActivo: d.horarioAutoActivo !== undefined ? !!d.horarioAutoActivo : !!actual.horarioAutoActivo,
@@ -593,6 +607,10 @@
             nombre: String(it.nombre || 'Producto'),
             cantidad: Number(it.cantidad) || 1,
             precioUnit: Number(it.precioUnit ?? it.precioFinal ?? it.precio) || 0,
+            tipoTarifa: String(it.tipoTarifa || 'normal'),
+            precioNormalRef: Number(it.precioNormalRef) || 0,
+            precioMayoristaRef: Number(it.precioMayoristaRef) || 0,
+            ahorroMayorista: Number(it.ahorroMayorista) || 0,
             unidadMedida: it.unidadMedida || it.unidadVenta || 'Unidad',
             esEncargo: Boolean(it.esEncargo || String(it.prodId || it.id || '').startsWith('pe_tpl_')),
             sinStock: Boolean(it.sinStock || it.esEncargo || String(it.prodId || it.id || '').startsWith('pe_tpl_')),
