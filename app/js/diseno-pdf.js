@@ -10,6 +10,7 @@ const ETIQUETAS_CAPAS_PDF = {
     titulo: '🏷️ Título y Código SKU',
     descripcion: '📝 Descripción Corta',
     precio: '💲 Precio y Oferta',
+    mayorista: '💼 Precio Mayorista',
     stock: '📦 Stock Disponible'
 };
 
@@ -164,8 +165,9 @@ const PDF_CONFIG_BASE = {
     showStock: true,
     showOferta: true,
     showUnitPrice: true,
+    showMayorista: false,
     showCondicionMayorista: true,
-    ordenCapas: ['imagen', 'titulo', 'descripcion', 'precio', 'stock'],
+    ordenCapas: ['imagen', 'titulo', 'descripcion', 'precio', 'mayorista', 'stock'],
     headerNombre: 'CAT-ALOGO STORE',
     headerSub: 'CATÁLOGO COMERCIAL & PRECIOS VIGENTES',
     headerContacto: 'WhatsApp: +54 9 351 000-0000 • Envíos a todo el país',
@@ -435,22 +437,54 @@ function inyectarControlesVariantesEnPanelContenidoPdf() {
         });
     }
 
-    // 3. Interruptor "Mostrar condición mayorista (Mín. X u.)" en pestaña Capas
+    // 3. Interruptores "Mostrar Precio Mayorista" y "Mostrar condición mayorista" en pestaña Capas
     const chkUnit = document.getElementById('pdf-show-unit-price');
-    if (chkUnit && !document.getElementById('pdf-show-cond-may')) {
+    if (chkUnit && !document.getElementById('pdf-show-mayorista')) {
         const rowUnit = chkUnit.closest('label, .pdf-switch-row, .pdf-check-row') || chkUnit.parentElement;
         if (rowUnit && rowUnit.parentElement) {
-            const clone = rowUnit.cloneNode(true);
-            const inp = clone.querySelector('input[type="checkbox"]');
-            if (inp) {
-                inp.id = 'pdf-show-cond-may';
-                inp.checked = window.pdfConfig.showCondicionMayorista !== false;
-            }
-            const spanTxt = clone.querySelector('span');
-            if (spanTxt) spanTxt.textContent = 'Mostrar condición mayorista (Mín. X u.)';
-            else clone.childNodes.forEach(n => { if (n.nodeType === 3 && n.textContent.trim()) n.textContent = ' Mostrar condición mayorista (Mín. X u.)'; });
-            rowUnit.insertAdjacentElement('afterend', clone);
-            clone.querySelector('#pdf-show-cond-may')?.addEventListener('change', (e) => {
+            const crearFilaSwitch = (idNuevo, textoNuevo, checkedInit) => {
+                const clone = rowUnit.cloneNode(true);
+                const inp = clone.querySelector('input[type="checkbox"]');
+                if (inp) {
+                    inp.id = idNuevo;
+                    inp.checked = !!checkedInit;
+                }
+                const spanTxt = clone.querySelector('span');
+                if (spanTxt) spanTxt.textContent = textoNuevo;
+                else clone.childNodes.forEach(n => { if (n.nodeType === 3 && n.textContent.trim()) n.textContent = ` ${textoNuevo}`; });
+                return clone;
+            };
+
+            const rowMay = crearFilaSwitch(
+                'pdf-show-mayorista',
+                'Mostrar Precio Mayorista',
+                window.pdfConfig.showMayorista || window.pdfConfig.precioModo === 'dual' || window.pdfConfig.precioModo === 'mayorista'
+            );
+            const rowCond = crearFilaSwitch(
+                'pdf-show-cond-may',
+                'Mostrar condición mayorista (Mín. X u.)',
+                window.pdfConfig.showCondicionMayorista !== false
+            );
+
+            rowUnit.insertAdjacentElement('afterend', rowMay);
+            rowMay.insertAdjacentElement('afterend', rowCond);
+
+            rowMay.querySelector('#pdf-show-mayorista')?.addEventListener('change', (e) => {
+                const activo = e.target.checked;
+                window.pdfConfig.showMayorista = activo;
+                const selP = document.getElementById('pdf-precio-modo');
+                if (activo && window.pdfConfig.precioModo === 'publico') {
+                    window.pdfConfig.precioModo = 'dual';
+                    if (selP) selP.value = 'dual';
+                } else if (!activo && window.pdfConfig.precioModo === 'dual') {
+                    window.pdfConfig.precioModo = 'publico';
+                    if (selP) selP.value = 'publico';
+                }
+                guardarConfigPdf(true);
+                renderizarVisorPdf();
+            });
+
+            rowCond.querySelector('#pdf-show-cond-may')?.addEventListener('change', (e) => {
                 window.pdfConfig.showCondicionMayorista = e.target.checked;
                 guardarConfigPdf(true);
                 renderizarVisorPdf();
@@ -575,8 +609,20 @@ function cargarConfigPdfGuardada() {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_PDF_CONFIG) || 'null');
         if (saved && typeof saved === 'object') {
             window.pdfConfig = { ...PDF_CONFIG_BASE, ...saved };
-            if (!Array.isArray(window.pdfConfig.ordenCapas) || window.pdfConfig.ordenCapas.length !== 5) {
+            if (!Array.isArray(window.pdfConfig.ordenCapas)) {
                 window.pdfConfig.ordenCapas = [...PDF_CONFIG_BASE.ordenCapas];
+            } else {
+                if (!window.pdfConfig.ordenCapas.includes('mayorista')) {
+                    const idxPrecio = window.pdfConfig.ordenCapas.indexOf('precio');
+                    if (idxPrecio >= 0) window.pdfConfig.ordenCapas.splice(idxPrecio + 1, 0, 'mayorista');
+                    else window.pdfConfig.ordenCapas.push('mayorista');
+                }
+                if (window.pdfConfig.ordenCapas.length !== 6) {
+                    window.pdfConfig.ordenCapas = [...PDF_CONFIG_BASE.ordenCapas];
+                }
+            }
+            if (window.pdfConfig.precioModo === 'dual') {
+                window.pdfConfig.showMayorista = true;
             }
             if (!Array.isArray(window.pdfConfig.categoriasExcluidas)) {
                 window.pdfConfig.categoriasExcluidas = [];
@@ -1137,6 +1183,7 @@ function sincronizarControlesDesdeConfig() {
     setChk('pdf-show-stock', c.showStock);
     setChk('pdf-show-oferta', c.showOferta);
     setChk('pdf-show-unit-price', c.showUnitPrice);
+    setChk('pdf-show-mayorista', c.showMayorista || c.precioModo === 'dual' || c.precioModo === 'mayorista');
     setChk('pdf-show-cond-may', c.showCondicionMayorista !== false);
     setVal('pdf-header-nombre', c.headerNombre);
     setVal('pdf-header-sub', c.headerSub);
@@ -1410,9 +1457,13 @@ function inicializarEventosDisenoPdf() {
     };
 
     document.getElementById('pdf-precio-modo')?.addEventListener('change', (e) => {
-        window.pdfConfig.precioModo = e.target.value;
+        const modo = e.target.value;
+        window.pdfConfig.precioModo = modo;
+        window.pdfConfig.showMayorista = (modo === 'dual' || modo === 'mayorista');
+        const chkMay = document.getElementById('pdf-show-mayorista');
+        if (chkMay) chkMay.checked = window.pdfConfig.showMayorista;
         const wrapSinMay = document.getElementById('pdf-wrap-ocultar-sin-may');
-        if (wrapSinMay) wrapSinMay.style.display = e.target.value === 'mayorista' ? 'flex' : 'none';
+        if (wrapSinMay) wrapSinMay.style.display = modo === 'mayorista' ? 'flex' : 'none';
         guardarConfigPdf(true);
         renderizarVisorPdf();
     });
@@ -2226,22 +2277,23 @@ function construirHtmlTarjetaA4(prod, esLista) {
             `;
         }
 
-        let dualMayHtml = '';
-        if (c.precioModo === 'dual' && precioMayProd > 0) {
-            const mayTxt = `$${precioMayProd.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
-            const condInline = (c.showCondicionMayorista !== false && minMayProd > 0)
-                ? ` (${minMayProd}+ ${escaparHtmlPdf(abrevUnidad)}${(tieneVarsCompact && combVarsMay) ? ' comb.' : ''})`
-                : '';
-            dualMayHtml = `
-                <div>
-                    <span class="a4-may-dual-pill" style="font-size: ${Math.max(7.2, Math.round(sizePrecioEsc * 0.62))}px;">
-                        🏷️ May.${condInline}: ${mayTxt}
-                    </span>
-                </div>
-            `;
-        }
+        precioHtml = `<div>${publicoInner}</div>`;
+    }
 
-        precioHtml = `<div>${publicoInner}${dualMayHtml}</div>`;
+    let bloqueMayorista = '';
+    const mostrarCapaMay = (c.precioModo === 'dual' || (c.precioModo === 'publico' && c.showMayorista)) && precioMayProd > 0;
+    if (mostrarCapaMay) {
+        const mayTxt = `$${precioMayProd.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+        const condInline = (c.showCondicionMayorista !== false && minMayProd > 0)
+            ? ` (${minMayProd}+ ${escaparHtmlPdf(abrevUnidad)}${(tieneVarsCompact && combVarsMay) ? ' comb.' : ''})`
+            : '';
+        bloqueMayorista = `
+            <div>
+                <span class="a4-may-dual-pill" style="font-size: ${Math.max(7.2, Math.round(sizePrecioEsc * 0.62))}px;">
+                    🏷️ May.${condInline}: ${mayTxt}
+                </span>
+            </div>
+        `;
     }
 
     const imgBoxStyle = esLateral
@@ -2292,7 +2344,10 @@ function construirHtmlTarjetaA4(prod, esLista) {
                         ${bloqueDesc}
                     </div>
                     <div style="display:flex; align-items:center; gap:10px; flex-shrink:0;">
-                        ${precioHtml}
+                        <div style="display:flex; flex-direction:column; align-items:flex-end; gap:2px;">
+                            ${precioHtml}
+                            ${bloqueMayorista}
+                        </div>
                         ${bloqueStock}
                     </div>
                 </div>
@@ -2305,6 +2360,7 @@ function construirHtmlTarjetaA4(prod, esLista) {
         titulo: bloqueTitulo,
         descripcion: bloqueDesc,
         precio: precioHtml,
+        mayorista: bloqueMayorista,
         stock: bloqueStock
     };
 
