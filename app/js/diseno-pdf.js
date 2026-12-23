@@ -133,12 +133,15 @@ const PDF_CONFIG_BASE = {
     sizeDesc: 10,
     sizeSku: 9,
     sizeStock: 9,
+    sizeMayorista: 10,
     colorTitulo: '#0f172a',
     colorPrecio: '#0f766e',
     colorDesc: '#64748b',
     colorSku: '#475569',
     colorStock: '#047857',
     colorStockBg: '#ecfdf5',
+    colorMayorista: '#3730a3',
+    colorMayoristaBg: '#eef2ff',
 
     // Branding, Fondos Avanzados y B&N
     modoGrises: false,
@@ -489,6 +492,70 @@ function inyectarControlesVariantesEnPanelContenidoPdf() {
                 guardarConfigPdf(true);
                 renderizarVisorPdf();
             });
+        }
+    }
+
+    // 4. Deslizador "Tamaño Precio Mayorista" y colores "Texto / Fondo Mayorista" en pestaña Textos
+    const reemplazarTextoNodo = (rootEl, buscar, nuevo) => {
+        const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
+        let n;
+        while ((n = walker.nextNode())) {
+            if (n.textContent.toLowerCase().includes(buscar.toLowerCase())) {
+                n.textContent = n.textContent.replace(new RegExp(buscar, 'i'), nuevo);
+                return;
+            }
+        }
+    };
+
+    const inpSizeStock = document.getElementById('pdf-size-stock');
+    if (inpSizeStock && !document.getElementById('pdf-size-mayorista')) {
+        const fieldStock = inpSizeStock.closest('.pdf-field, .pdf-range-group, .pdf-slider-field') || inpSizeStock.parentElement;
+        if (fieldStock && fieldStock.parentElement) {
+            const cloneSize = fieldStock.cloneNode(true);
+            const rangeInp = cloneSize.querySelector('input[type="range"]');
+            if (rangeInp) {
+                rangeInp.id = 'pdf-size-mayorista';
+                rangeInp.min = '7';
+                rangeInp.max = '22';
+                rangeInp.value = String(window.pdfConfig.sizeMayorista ?? 10);
+            }
+            const valSpan = cloneSize.querySelector('#val-size-stock');
+            if (valSpan) {
+                valSpan.id = 'val-size-mayorista';
+                valSpan.textContent = `${window.pdfConfig.sizeMayorista ?? 10} px`;
+            }
+            const lbl = cloneSize.querySelector('label[for="pdf-size-stock"]');
+            if (lbl) lbl.htmlFor = 'pdf-size-mayorista';
+            reemplazarTextoNodo(cloneSize, 'Tamaño Stock', 'Tamaño Precio Mayorista');
+            fieldStock.insertAdjacentElement('afterend', cloneSize);
+        }
+    }
+
+    const inpColStock = document.getElementById('pdf-color-stock');
+    const inpColStockBg = document.getElementById('pdf-color-stock-bg');
+    if (inpColStock && inpColStockBg && !document.getElementById('pdf-color-mayorista')) {
+        const boxStock = inpColStock.closest('label, .pdf-color-item, .pdf-color-pill, .pdf-color-field') || inpColStock.parentElement;
+        const boxStockBg = inpColStockBg.closest('label, .pdf-color-item, .pdf-color-pill, .pdf-color-field') || inpColStockBg.parentElement;
+        if (boxStock && boxStockBg && boxStockBg.parentElement) {
+            const clonarColor = (orig, idOrig, idNuevo, txtOrig, txtNuevo, valInit) => {
+                const cl = orig.cloneNode(true);
+                const inp = cl.querySelector(`#${idOrig}`) || cl.querySelector('input[type="color"]');
+                if (inp) {
+                    inp.id = idNuevo;
+                    inp.value = valInit;
+                }
+                if (cl.tagName === 'LABEL' && cl.htmlFor === idOrig) cl.htmlFor = idNuevo;
+                const lbl = cl.querySelector(`label[for="${idOrig}"]`);
+                if (lbl) lbl.htmlFor = idNuevo;
+                reemplazarTextoNodo(cl, txtOrig, txtNuevo);
+                return cl;
+            };
+
+            const boxMay = clonarColor(boxStock, 'pdf-color-stock', 'pdf-color-mayorista', 'Texto Stock', 'Texto Mayorista', window.pdfConfig.colorMayorista || '#3730a3');
+            const boxMayBg = clonarColor(boxStockBg, 'pdf-color-stock-bg', 'pdf-color-mayorista-bg', 'Fondo Stock', 'Fondo Mayorista', window.pdfConfig.colorMayoristaBg || '#eef2ff');
+
+            boxStockBg.insertAdjacentElement('afterend', boxMay);
+            boxMay.insertAdjacentElement('afterend', boxMayBg);
         }
     }
 }
@@ -1138,17 +1205,21 @@ function sincronizarControlesDesdeConfig() {
     setVal('pdf-size-desc', c.sizeDesc);
     setVal('pdf-size-sku', c.sizeSku);
     setVal('pdf-size-stock', c.sizeStock);
+    setVal('pdf-size-mayorista', c.sizeMayorista ?? 10);
     setTxt('val-size-titulo', `${c.sizeTitulo} px`);
     setTxt('val-size-precio', `${c.sizePrecio} px`);
     setTxt('val-size-desc', `${c.sizeDesc} px`);
     setTxt('val-size-sku', `${c.sizeSku} px`);
     setTxt('val-size-stock', `${c.sizeStock} px`);
+    setTxt('val-size-mayorista', `${c.sizeMayorista ?? 10} px`);
     setVal('pdf-color-titulo', c.colorTitulo);
     setVal('pdf-color-precio', c.colorPrecio);
     setVal('pdf-color-desc', c.colorDesc);
     setVal('pdf-color-sku', c.colorSku);
     setVal('pdf-color-stock', c.colorStock);
     setVal('pdf-color-stock-bg', c.colorStockBg);
+    setVal('pdf-color-mayorista', c.colorMayorista || '#3730a3');
+    setVal('pdf-color-mayorista-bg', c.colorMayoristaBg || '#eef2ff');
 
     // Estilo, Fondos Avanzados y B&N
     setChk('pdf-modo-grises', c.modoGrises);
@@ -1513,12 +1584,18 @@ function inicializarEventosDisenoPdf() {
     enlazarRange('pdf-size-desc', 'val-size-desc', 'sizeDesc', ' px');
     enlazarRange('pdf-size-sku', 'val-size-sku', 'sizeSku', ' px');
     enlazarRange('pdf-size-stock', 'val-size-stock', 'sizeStock', ' px');
+    enlazarRange('pdf-size-mayorista', 'val-size-mayorista', 'sizeMayorista', ' px');
     enlazarColor('pdf-color-titulo', 'colorTitulo');
     enlazarColor('pdf-color-precio', 'colorPrecio');
     enlazarColor('pdf-color-desc', 'colorDesc');
     enlazarColor('pdf-color-sku', 'colorSku');
     enlazarColor('pdf-color-stock', 'colorStock');
     enlazarColor('pdf-color-stock-bg', 'colorStockBg');
+    enlazarColor('pdf-color-mayorista', 'colorMayorista');
+    enlazarColor('pdf-color-mayorista-bg', 'colorMayoristaBg');const sizeStockEsc = Math.max(6.5, Math.round(c.sizeStock * esc * 10) / 10);
+    const sizeMayEsc = Math.max(6.5, Math.round((Number(c.sizeMayorista) || 10) * esc * 10) / 10);
+    const colMayTxt = c.colorMayorista || '#3730a3';
+    const colMayBg = c.colorMayoristaBg || '#eef2ff';
 
     enlazarCheckbox('pdf-modo-grises', 'modoGrises');
     enlazarColor('pdf-color-acento', 'colorAcento');
@@ -2248,7 +2325,7 @@ function construirHtmlTarjetaA4(prod, esLista) {
                     <span class="a4-price-main" style="font-size: ${sizePrecioEsc}px; color: ${c.colorPrecio};">${prefDesde}${txt}${unidadPrecioHtml}</span>
                     ${precioMayProd > 0 ? '<span class="a4-price-tag">MAYORISTA</span>' : ''}
                 </div>
-                ${condMayTxt ? `<div class="a4-may-cond" style="font-size: ${Math.max(7, Math.round(sizeDescEsc * 0.88))}px;">🏷️ ${escaparHtmlPdf(condMayTxt)}</div>` : ''}
+                ${condMayTxt ? `<div class="a4-may-cond" style="font-size: ${sizeMayEsc}px; color: ${colMayTxt};">🏷️ ${escaparHtmlPdf(condMayTxt)}</div>` : ''}
             </div>
         `;
     } else if (c.precioModo === 'publico' || c.precioModo === 'dual') {
@@ -2289,7 +2366,7 @@ function construirHtmlTarjetaA4(prod, esLista) {
             : '';
         bloqueMayorista = `
             <div>
-                <span class="a4-may-dual-pill" style="font-size: ${Math.max(7.2, Math.round(sizePrecioEsc * 0.62))}px;">
+                <span class="a4-may-dual-pill" style="font-size: ${sizeMayEsc}px; color: ${colMayTxt}; background: ${colMayBg}; border-color: ${colMayTxt}33;">
                     🏷️ May.${condInline}: ${mayTxt}
                 </span>
             </div>
