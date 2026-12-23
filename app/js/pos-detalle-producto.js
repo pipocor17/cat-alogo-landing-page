@@ -83,36 +83,6 @@
         const normP = Number(prod?.precioNormal ?? prod?.precio) || 0;
         const ofP = Number(prod?.precioOferta) || 0;
         const costoP = Math.max(0, Number(prod?.precioCosto ?? prod?.precio_costo) || 0);
-
-        if (varIdx !== null && varIdx !== undefined && Array.isArray(prod?.variantesDetalle) && prod.variantesDetalle[varIdx]) {
-            const v = prod.variantesDetalle[varIdx];
-            const pvNorm = (v.precio !== undefined && v.precio !== null && !isNaN(Number(v.precio)) && Number(v.precio) > 0)
-                ? Number(v.precio)
-                : normP;
-            const pvOf = Number(v.precioOferta) || 0;
-            const tieneOferta = pvOf > 0 && pvOf < pvNorm;
-            const costoV = (v.precioCosto !== undefined && v.precioCosto !== null && Number(v.precioCosto) > 0)
-                ? Number(v.precioCosto)
-                : costoP;
-            return {
-                variante: v,
-                sku: v.sku || prod.sku || '—',
-                precioNormal: pvNorm,
-                precioOferta: pvOf,
-                tieneOferta,
-                precioFinal: tieneOferta ? pvOf : pvNorm,
-                costoUnit: costoV,
-                stock: Math.max(0, Number(v.stock) || 0),
-                imgPropia: (typeof v.imagen_url === 'string' && v.imagen_url.trim()) ? v.imagen_url.trim() : '',
-                fallback
-            };
-        }
-
-        function obtenerInfoActual(prod, varIdx) {
-        const fallback = window.CAT_PLACEHOLDER_PRODUCTO_SVG || '../img/producto.png';
-        const normP = Number(prod?.precioNormal ?? prod?.precio) || 0;
-        const ofP = Number(prod?.precioOferta) || 0;
-        const costoP = Math.max(0, Number(prod?.precioCosto ?? prod?.precio_costo) || 0);
         const mayP = Math.max(0, Number(prod?.precioMayorista) || 0);
         const mayMin = Math.max(0, Number(prod?.mayoristaMinCant) || 0);
         const mayComb = prod?.mayoristaCombinarVariantes !== false;
@@ -194,7 +164,6 @@
             esMayorista: false,
             subtotal: Math.round(info.precioFinal * st.cantidad * 100) / 100
         };
-        }
     }
 
     function construirListaImagenes(prod, varIdx) {
@@ -1120,6 +1089,7 @@
                     <div class="pdet-acc-body">
                         <div class="pdet-spec-list">
                             <div><span>Costo Unit.:</span><strong>${info.costoUnit > 0 ? fmtMoneda(info.costoUnit) : 'Sin cargar'}</strong></div>
+                            <div><span>Margen Bruto:</span><strong>${margenPct !== null ? `${margenPct}% (${fmtMoneda(ganUnit)})` : '—'}</strong></div>
                             ${(info.precioMayorista > 0 && info.costoUnit > 0) ? (() => {
                                 const evM = window.CatAlogoMayorista?.evaluarMargenMayorista?.(info.precioMayorista, info.costoUnit);
                                 if (!evM) return '';
