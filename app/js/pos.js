@@ -48,6 +48,337 @@ window.posState = {
 
 let posShortcutsRegistrados = false;
 let posArqueoChartInstance = null;
+function asegurarEstilosMayoristaPos() {
+    if (document.getElementById('pos-mayorista-styles')) return;
+    const st = document.createElement('style');
+    st.id = 'pos-mayorista-styles';
+    st.textContent = `
+        .pos-tarifa-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            padding: 1px 7px;
+            border-radius: 999px;
+            font-size: 0.65rem;
+            font-weight: 800;
+            cursor: pointer;
+            border: 1px solid #cbd5e1;
+            background: #f8fafc;
+            color: #475569;
+            margin-left: 4px;
+            transition: all 0.15s ease;
+            vertical-align: middle;
+        }
+        .pos-tarifa-pill:hover { transform: translateY(-1px); border-color: #6366f1; color: #3730a3; }
+        .pos-tarifa-pill.is-may { background: #4f46e5; color: #ffffff; border-color: #4338ca; }
+        .pos-tarifa-pill.is-may:hover { background: #3730a3; color: #ffffff; }
+        .pos-tarifa-pill.is-oferta-win { background: #fef3c7; color: #92400e; border-color: #f59e0b; }
+        .pos-btn-todo-may {
+            display: none;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: 0.69rem;
+            font-weight: 800;
+            border: 1px solid #c7d2fe;
+            background: #eef2ff;
+            color: #3730a3;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .pos-btn-todo-may:hover { background: #e0e7ff; }
+        .pos-btn-todo-may.is-active { background: #4f46e5; color: #ffffff; border-color: #4338ca; }
+        .pos-cli-perfil-tag {
+            display: inline-flex;
+            align-items: center;
+            padding: 1px 6px;
+            border-radius: 999px;
+            font-size: 0.64rem;
+            font-weight: 800;
+            margin-left: 5px;
+            vertical-align: middle;
+        }
+        .pos-cli-perfil-tag.is-may { background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; }
+        .pos-cli-perfil-tag.is-mix { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+        .pos-card-may-hint {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            margin-top: 2px;
+            padding: 1px 6px;
+            border-radius: 6px;
+            background: #eef2ff;
+            color: #3730a3;
+            border: 1px solid #e0e7ff;
+            font-size: 0.65rem;
+            font-weight: 800;
+            width: fit-content;
+        }
+        #pos-toast-mayorista {
+            position: fixed;
+            right: 22px;
+            bottom: 22px;
+            z-index: 99999;
+            max-width: 380px;
+            padding: 0.65rem 0.95rem;
+            border-radius: 11px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+            opacity: 0;
+            transform: translateY(10px);
+            pointer-events: none;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+        }
+        #pos-toast-mayorista.show { opacity: 1; transform: translateY(0); }
+        #pos-toast-mayorista.t-may { background: #312e81; color: #ffffff; border: 1px solid #6366f1; }
+        #pos-toast-mayorista.t-info { background: #0f172a; color: #f8fafc; border: 1px solid #334155; }
+        #pos-toast-mayorista.t-warn { background: #92400e; color: #fffbeb; border: 1px solid #f59e0b; }
+    `;
+    document.head.appendChild(st);
+}
+
+function mostrarToastMayoristaPos(mensaje, tipo = 't-may') {
+    if (!mensaje) return;
+    asegurarEstilosMayoristaPos();
+    let el = document.getElementById('pos-toast-mayorista');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'pos-toast-mayorista';
+        document.body.appendChild(el);
+    }
+    el.className = `${tipo} show`;
+    el.textContent = mensaje;
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => { el.classList.remove('show'); }, 3300);
+}
+
+function obtenerBadgePerfilCliPos(cli) {
+    const perf = String(cli?.perfilComercial || 'minorista').toLowerCase();
+    if (perf === 'mayorista') return '<span class="pos-cli-perfil-tag is-may">🏢 Mayorista</span>';
+    if (perf === 'mixto') return '<span class="pos-cli-perfil-tag is-mix">🏷️ Mixto</span>';
+    return '';
+}
+
+function recalcularTarifasCarritoPos({ notificar = false, claveEditada = null } = {}) {
+    if (!window.CatAlogoMayorista) return false;
+    const st = window.posState;
+    const productos = obtenerProductosPos();
+    const cliente = obtenerClienteSeleccionadoPos();
+    const carrito = st.carrito || [];
+
+    const cantPorProd = new Map();
+    carrito.forEach(it => {
+        if (!it || it.sinStock || !it.prodId) return;
+        const pid = String(it.prodId);
+        cantPorProd.set(pid, Math.round(((cantPorProd.get(pid) || 0) + (Number(it.cantidad) || 0)) * 1000) / 1000);
+    });
+
+    let huboCambio = false;
+    let avisoToast = null;
+
+    carrito.forEach(it => {
+        if (!it || it.sinStock || !it.prodId) return;
+        const prod = productos.find(p => String(p.id) === String(it.prodId));
+        if (!prod) return;
+
+        const vIdxReal = resolverIndiceVarianteEnProductoPos(prod, it);
+        const varIdxUsar = vIdxReal !== -1 ? vIdxReal : it.varIdx;
+        const cantAcum = cantPorProd.get(String(it.prodId)) || it.cantidad;
+
+        const prevTarifa = it.tipoTarifa || null;
+        const prevPrecio = Number(it.precioUnit) || 0;
+
+        const res = window.CatAlogoMayorista.resolverTarifaItem({
+            prod,
+            varIdx: varIdxUsar,
+            cantidad: it.cantidad,
+            cantidadAcumuladaProducto: cantAcum,
+            cliente,
+            modoManual: it.modoTarifaManual || null
+        });
+
+        it.precioUnit = res.precioFinal;
+        it.precioNormalRef = res.precioNormalRef;
+        it.precioOfertaRef = res.precioOfertaRef;
+        it.precioMayoristaRef = res.precioMayoristaRef;
+        it.tieneMayorista = res.elegibleMayorista;
+        it.cumpleMayoristaAuto = res.cumpleAutomatico;
+        it.mayoristaMinCant = res.minCant;
+        it.mayoristaCombinarVariantes = res.combinarVariantes;
+        it.tieneOferta = res.tipoTarifa === 'oferta';
+        it.tipoTarifa = res.tipoTarifa;
+        it.motivoTarifa = res.motivo;
+        it.ganoOfertaSobreMayorista = res.ganoOferta;
+        it.ahorroMayorista = res.esMayorista ? Math.round(res.ahorroUnit * it.cantidad * 100) / 100 : 0;
+
+        if (prevTarifa !== it.tipoTarifa || Math.abs(prevPrecio - it.precioUnit) > 0.009) {
+            huboCambio = true;
+            if (notificar && (!claveEditada || it.key === claveEditada || res.combinarVariantes)) {
+                if (it.tipoTarifa === 'mayorista' && prevTarifa !== 'mayorista') {
+                    avisoToast = {
+                        tipo: 't-may',
+                        msg: `🏷️ Mayorista activado en ${it.nombre}${it.ahorroMayorista > 0 ? ` • Ahorro ${formatearMonedaPos(it.ahorroMayorista)}` : ''}`
+                    };
+                } else if (prevTarifa === 'mayorista' && it.tipoTarifa !== 'mayorista') {
+                    avisoToast = res.ganoOferta
+                        ? { tipo: 't-warn', msg: `🔥 ${it.nombre}: se mantiene Oferta (${formatearMonedaPos(res.precioFinal)}) porque es mejor que Mayorista` }
+                        : { tipo: 't-info', msg: `↩️ ${it.nombre} volvió a tarifa minorista${res.minCant > 0 ? ` (mín. ${res.minCant})` : ''}` };
+                } else if (res.ganoOferta && prevTarifa !== 'oferta') {
+                    avisoToast = {
+                        tipo: 't-warn',
+                        msg: `🔥 ${it.nombre}: aplica Oferta (${formatearMonedaPos(res.precioFinal)}) por ser mejor precio que Mayorista`
+                    };
+                }
+            }
+        }
+    });
+
+    if (avisoToast) {
+        mostrarToastMayoristaPos(avisoToast.msg, avisoToast.tipo);
+    }
+    return huboCambio;
+}
+
+function sincronizarBotonTodoMayoristaPos() {
+    asegurarEstilosMayoristaPos();
+    const btnVaciar = document.getElementById('btn-pos-vaciar-ticket');
+    if (!btnVaciar || !btnVaciar.parentElement) return;
+
+    let btnMay = document.getElementById('btn-pos-todo-mayorista');
+    if (!btnMay) {
+        btnMay = document.createElement('button');
+        btnMay.type = 'button';
+        btnMay.id = 'btn-pos-todo-mayorista';
+        btnMay.className = 'pos-btn-todo-may';
+        btnVaciar.parentElement.insertBefore(btnMay, btnVaciar);
+        btnMay.addEventListener('click', alternarTodoMayoristaTicketPos);
+    }
+
+    const elegibles = (window.posState.carrito || []).filter(it => it && it.tieneMayorista);
+    if (elegibles.length === 0) {
+        btnMay.style.display = 'none';
+        window.posState._todoMayActivo = false;
+        return;
+    }
+
+    const todosEnMay = elegibles.every(it => it.tipoTarifa === 'mayorista' || it.ganoOfertaSobreMayorista);
+    window.posState._todoMayActivo = todosEnMay;
+    btnMay.style.display = 'inline-flex';
+    btnMay.classList.toggle('is-active', todosEnMay);
+    btnMay.textContent = todosEnMay ? '↺ Volver a Min.' : `🏷️ Todo May. (${elegibles.length})`;
+    btnMay.title = todosEnMay
+        ? 'Restablecer tarifas minoristas / automáticas en los productos elegibles'
+        : 'Aplicar tarifa mayorista a todos los productos elegibles del ticket';
+}
+
+async function alternarTarifaManualItemPos(key) {
+    const item = (window.posState.carrito || []).find(it => it.key === key);
+    if (!item || !item.tieneMayorista) return;
+
+    if (item.tipoTarifa === 'mayorista') {
+        item.modoTarifaManual = 'minorista';
+        item.operadorCambioTarifa = '';
+    } else {
+        if (!item.cumpleMayoristaAuto && window.CatAlogoEquipo?.estaActivo?.() && !window.CatAlogoEquipo.tienePermiso('forzarMayoristaPOS')) {
+            const authSup = await window.CatAlogoEquipoPermisos?.solicitarPinSupervisor(
+                `forzar precio mayorista en "${item.nombre}" sin cumplir el mínimo`,
+                true
+            );
+            if (!authSup?.ok) return;
+            item.operadorCambioTarifa = authSup.operador?.nombre || 'Supervisor';
+        } else {
+            const opAct = window.CatAlogoEquipo?.obtenerOperadorActivo?.();
+            item.operadorCambioTarifa = opAct?.nombre || '';
+        }
+        item.modoTarifaManual = 'mayorista';
+    }
+
+    recalcularTarifasCarritoPos({ notificar: true, claveEditada: key });
+    renderizarTicketActivoPos(true);
+}
+
+async function alternarTodoMayoristaTicketPos() {
+    const st = window.posState;
+    const elegibles = (st.carrito || []).filter(it => it && it.tieneMayorista);
+    if (elegibles.length === 0) return;
+
+    if (st._todoMayActivo) {
+        const backup = st._backupModosTarifa || {};
+        elegibles.forEach(it => {
+            it.modoTarifaManual = (backup[it.key] !== undefined && backup[it.key] !== 'mayorista')
+                ? backup[it.key]
+                : 'minorista';
+        });
+        st._todoMayActivo = false;
+        st._backupModosTarifa = null;
+        recalcularTarifasCarritoPos({ notificar: false });
+        renderizarTicketActivoPos(true);
+        mostrarToastMayoristaPos('↩️ Tarifas mayoristas restablecidas en el ticket.', 't-info');
+        return;
+    }
+
+    const requiereForzar = elegibles.some(it => !it.cumpleMayoristaAuto && it.tipoTarifa !== 'mayorista');
+    let autorizador = '';
+    if (requiereForzar && window.CatAlogoEquipo?.estaActivo?.() && !window.CatAlogoEquipo.tienePermiso('forzarMayoristaPOS')) {
+        const authSup = await window.CatAlogoEquipoPermisos?.solicitarPinSupervisor(
+            'aplicar tarifa mayorista a todo el ticket sin cumplir mínimos',
+            true
+        );
+        if (!authSup?.ok) return;
+        autorizador = authSup.operador?.nombre || 'Supervisor';
+    }
+
+    const backup = {};
+    elegibles.forEach(it => {
+        backup[it.key] = it.modoTarifaManual || null;
+        it.modoTarifaManual = 'mayorista';
+        if (autorizador) it.operadorCambioTarifa = autorizador;
+    });
+    st._backupModosTarifa = backup;
+
+    recalcularTarifasCarritoPos({ notificar: false });
+    const aplicados = elegibles.filter(it => it.tipoTarifa === 'mayorista');
+    const ahorroTot = Math.round(aplicados.reduce((acc, it) => acc + (Number(it.ahorroMayorista) || 0), 0) * 100) / 100;
+
+    renderizarTicketActivoPos(true);
+    mostrarToastMayoristaPos(
+        `🏷️ Tarifa mayorista aplicada en ${aplicados.length} ítem(s)${ahorroTot > 0 ? ` • Ahorro total: ${formatearMonedaPos(ahorroTot)}` : ''}`,
+        't-may'
+    );
+}
+
+function actualizarFilasTicketEnVivoSinPerderFocoPos() {
+    const ticketList = document.getElementById('pos-ticket-items');
+    if (!ticketList) return;
+    (window.posState.carrito || []).forEach(it => {
+        const row = ticketList.querySelector(`.pos-ticket-row[data-key="${CSS.escape(it.key)}"]`);
+        if (!row) return;
+        const abrev = abrevUnidadPos(it.unidadMedida);
+        const sub = Math.round(it.precioUnit * it.cantidad * 100) / 100;
+        const subEl = row.querySelector('.pos-ticket-sub');
+        if (subEl) subEl.textContent = formatearMonedaPos(sub);
+
+        const unitEl = row.querySelector('.pos-ticket-unit-txt');
+        if (unitEl) unitEl.textContent = `${abrev} × ${formatearMonedaPos(it.precioUnit)}`;
+
+        const pill = row.querySelector('.pos-tarifa-pill');
+        if (pill && it.tieneMayorista) {
+            if (it.tipoTarifa === 'mayorista') {
+                pill.className = 'pos-tarifa-pill is-may';
+                pill.textContent = '🏷️ May.';
+            } else if (it.ganoOfertaSobreMayorista) {
+                pill.className = 'pos-tarifa-pill is-oferta-win';
+                pill.textContent = '🔥 Oferta';
+            } else {
+                pill.className = 'pos-tarifa-pill is-min';
+                pill.textContent = 'Min.';
+            }
+        }
+    });
+    sincronizarBotonTodoMayoristaPos();
+}
 
 /* ==========================================================================
    HELPERS DE BÓVEDA LOCAL Y FORMATO
@@ -1147,7 +1478,7 @@ function renderizarClienteAsignadoPos() {
 
     const iniciales = String(cli.nombre || 'CL').trim().split(/\s+/).map(p => p[0]).join('').slice(0, 2).toUpperCase();
     if (av) av.textContent = iniciales;
-    if (lblNom) lblNom.textContent = `${cli.nombre}${cli.vip ? ' ⭐' : ''}`;
+    if (lblNom) lblNom.innerHTML = `${escaparHtmlPos(cli.nombre)}${cli.vip ? ' ⭐' : ''}${obtenerBadgePerfilCliPos(cli)}`;
     if (lblSub) {
         lblSub.textContent = `Deuda: ${formatearMonedaPos(saldo)} • Disp: ${formatearMonedaPos(disp)} (Cupo ${formatearMonedaPos(cupo)})`;
     }
@@ -1203,7 +1534,7 @@ function renderizarListaSelectorClientesPos(filtro = '') {
         return `
             <button type="button" class="pos-cli-pick-item" data-pick-cli="${escaparHtmlPos(c.id)}">
                 <div>
-                    <strong>${escaparHtmlPos(c.nombre)} ${c.vip ? '⭐' : ''}</strong>
+                    <strong>${escaparHtmlPos(c.nombre)} ${c.vip ? '⭐' : ''}${obtenerBadgePerfilCliPos(c)}</strong>
                     <small>Cta. ${escaparHtmlPos(c.cuenta || '—')} • DNI ${escaparHtmlPos(c.dni || '—')}</small>
                 </div>
                 <div class="pos-cli-pick-right">
@@ -1287,8 +1618,13 @@ function agregarProductoAlTicketPos(prodId, cantidad = 1, varIdx = null) {
             sku: vSel ? (vSel.sku || prod.sku) : prod.sku,
             imagen: infoVar.imagen,
             precioUnit: infoVar.precioFinal,
+            precioNormalRef: infoVar.precioNormal,
+            precioOfertaRef: infoVar.precioOferta,
+            precioMayoristaRef: window.CatAlogoMayorista?.obtenerPrecioMayorista?.(prod, vIndex) || 0,
             costoUnit: esCombo ? mCombo.costoTotal : infoVar.costoUnit,
             tieneOferta: infoVar.tieneOferta,
+            tipoTarifa: null,
+            modoTarifaManual: null,
             cantidad: Math.min(stockDisp, cantAgregar),
             unidadMedida: prod.unidadMedida || (esCombo ? 'Pack' : 'Unidad'),
             familiaMedicion: esCombo ? 'combo' : (prod.familiaMedicion || prod.familia || 'unidad'),
@@ -1309,6 +1645,7 @@ function agregarProductoAlTicketPos(prodId, cantidad = 1, varIdx = null) {
     }
 
     window.posState.carrito = carritoPropuesto;
+    recalcularTarifasCarritoPos({ notificar: true, claveEditada: key });
     renderizarTicketActivoPos(true);
 }
 
@@ -1424,7 +1761,18 @@ function renderizarTicketActivoPos(autoSincronizarMonto1 = false) {
                         ${detalleComboTk}
                         <div class="pos-ticket-meta">
                             <input type="number" class="pos-mini-qty" min="${minQty}" max="${it.stockDisp}" step="${step}" value="${formatearValorInputCantPos(it.cantidad, esFraccionable)}">
-                            <span>${escaparHtmlPos(abrev)} × ${formatearMonedaPos(it.precioUnit)}</span>
+                            <span class="pos-ticket-unit-txt">${escaparHtmlPos(abrev)} × ${formatearMonedaPos(it.precioUnit)}</span>
+                            ${it.tieneMayorista ? `
+                                <button type="button" class="pos-tarifa-pill ${it.tipoTarifa === 'mayorista' ? 'is-may' : (it.ganoOfertaSobreMayorista ? 'is-oferta-win' : 'is-min')}"
+                                    data-tarifa-key="${escaparHtmlPos(it.key)}"
+                                    title="${it.tipoTarifa === 'mayorista'
+                                        ? 'Tarifa Mayorista activa (clic para cambiar a Minorista)'
+                                        : (it.ganoOfertaSobreMayorista
+                                            ? 'Oferta vigente más económica que Mayorista'
+                                            : `Tarifa Minorista • Clic para aplicar Mayorista (${formatearMonedaPos(it.precioMayoristaRef)})${it.mayoristaMinCant > 0 ? ` • Auto desde ${it.mayoristaMinCant}` : ''}`)}">
+                                    ${it.tipoTarifa === 'mayorista' ? '🏷️ May.' : (it.ganoOfertaSobreMayorista ? '🔥 Oferta' : 'Min.')}
+                                </button>
+                            ` : ''}
                         </div>
                     </div>
                     <strong class="pos-ticket-sub">${formatearMonedaPos(sub)}</strong>
@@ -1434,6 +1782,7 @@ function renderizarTicketActivoPos(autoSincronizarMonto1 = false) {
         }).join('');
     }
 
+    sincronizarBotonTodoMayoristaPos();
     actualizarCobroMixtoPos(autoSincronizarMonto1);
 }
 
@@ -1758,6 +2107,22 @@ function confirmarVentaPos() {
     const inpNotaEl = document.getElementById('pos-nota-ticket-input');
     const notaTicketTxt = (inpNotaEl?.value || '').trim();
 
+    let totalMayoristaVenta = 0;
+    let totalMinoristaVenta = 0;
+    let ahorroMayoristaVenta = 0;
+    st.carrito.forEach(it => {
+        const subIt = Math.round((Number(it.precioUnit) || 0) * (Number(it.cantidad) || 0) * 100) / 100;
+        if (it.tipoTarifa === 'mayorista') {
+            totalMayoristaVenta += subIt;
+            ahorroMayoristaVenta += Number(it.ahorroMayorista) || 0;
+        } else {
+            totalMinoristaVenta += subIt;
+        }
+    });
+    totalMayoristaVenta = Math.round(totalMayoristaVenta * 100) / 100;
+    totalMinoristaVenta = Math.round(totalMinoristaVenta * 100) / 100;
+    ahorroMayoristaVenta = Math.round(ahorroMayoristaVenta * 100) / 100;
+
     const nuevaVenta = {
         id: 'vta-' + Date.now(),
         numeroTicket: numTicket,
@@ -1777,6 +2142,10 @@ function confirmarVentaPos() {
         total,
         costoTotal: Math.round(costoTotalVenta * 100) / 100,
         gananciaBruta: Math.round((total - costoTotalVenta) * 100) / 100,
+        tieneItemsMayorista: totalMayoristaVenta > 0,
+        totalMayorista: totalMayoristaVenta,
+        totalMinorista: totalMinoristaVenta,
+        ahorroMayoristaTotal: ahorroMayoristaVenta,
         pagos,
         vueltoTotal,
         ...(notaTicketTxt ? { nota: notaTicketTxt } : {}),
@@ -1820,6 +2189,8 @@ function confirmarVentaPos() {
     st.m2Cuotas = 1;
     st.m2MarcaTarjeta = '';
     st.m2Ref = '';
+    st._todoMayActivo = false;
+    st._backupModosTarifa = null;
 
     const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
     setVal('pos-m1-tipo', 'Efectivo');
@@ -1865,7 +2236,8 @@ function enviarTicketVentaWhatsAppPos(venta) {
     (venta.items || []).forEach(it => {
         const abrev = abrevUnidadPos(it.unidadMedida);
         const sub = Math.round(it.precioUnit * it.cantidad * 100) / 100;
-        msg += `• ${it.nombre} (${formatearCantPos(it.cantidad, it.familiaMedicion, it.unidadMedida)} ${abrev}) — ${formatearMonedaPos(sub)}\n`;
+        const tagMayWa = it.tipoTarifa === 'mayorista' ? ' *(May.)*' : '';
+        msg += `• ${it.nombre}${tagMayWa} (${formatearCantPos(it.cantidad, it.familiaMedicion, it.unidadMedida)} ${abrev}) — ${formatearMonedaPos(sub)}\n`;
     });
     if (venta.descuentoMonto > 0) msg += `\n🏷️ Descuento (${venta.descuentoPct}%): -${formatearMonedaPos(venta.descuentoMonto)}`;
     if (venta.recargoMonto > 0) msg += `\n💳 Recargo Crédito (${venta.recargoPct}%): +${formatearMonedaPos(venta.recargoMonto)}`;
@@ -2716,7 +3088,8 @@ function construirTextoTicketVentaThermal(venta, anchoMm = 80) {
         const abrev = abrevUnidadPos(it.unidadMedida);
         const cantStr = `${formatearCantPos(it.cantidad, it.familiaMedicion, it.unidadMedida)}${abrev}`;
         const sub = Math.round(it.precioUnit * it.cantidad * 100) / 100;
-        const nombreLimpio = String(it.nombre || '').slice(0, cols);
+        const tagMay = it.tipoTarifa === 'mayorista' ? ' (May.)' : '';
+        const nombreLimpio = `${String(it.nombre || '')}${tagMay}`.slice(0, cols);
         lines.push(nombreLimpio);
         lines.push(padLineThermal(`  ${cantStr} x ${formatearMonedaPos(it.precioUnit)}`, formatearMonedaPos(sub), cols));
     });
@@ -3278,9 +3651,8 @@ function inicializarEventosPos() {
             }
 
             item.cantidad = cantPropuesta;
-
-            const subEl = row.querySelector('.pos-ticket-sub');
-            if (subEl) subEl.textContent = formatearMonedaPos(Math.round(item.precioUnit * item.cantidad * 100) / 100);
+            recalcularTarifasCarritoPos({ notificar: true, claveEditada: key });
+            actualizarFilasTicketEnVivoSinPerderFocoPos();
             actualizarCobroMixtoPos(!window.posState.pagoDividido);
         });
 
@@ -3295,10 +3667,18 @@ function inicializarEventosPos() {
         });
 
         ticketList.addEventListener('click', (e) => {
+            const btnTarifa = e.target.closest('.pos-tarifa-pill');
+            if (btnTarifa) {
+                const keyT = btnTarifa.getAttribute('data-tarifa-key');
+                if (keyT) alternarTarifaManualItemPos(keyT);
+                return;
+            }
+
             const btnDel = e.target.closest('.pos-ticket-del');
             if (!btnDel) return;
             const key = btnDel.closest('.pos-ticket-row')?.getAttribute('data-key');
             window.posState.carrito = window.posState.carrito.filter(it => it.key !== key);
+            recalcularTarifasCarritoPos({ notificar: true });
             renderizarTicketActivoPos(true);
         });
     }
@@ -3323,8 +3703,10 @@ function inicializarEventosPos() {
             window.posState.m2Tipo = 'Tarjeta Débito';
             document.getElementById('pos-m2-tipo').value = 'Tarjeta Débito';
         }
+        (window.posState.carrito || []).forEach(it => { it.modoTarifaManual = null; });
+        recalcularTarifasCarritoPos({ notificar: true });
         document.getElementById('modal-pos-cliente')?.classList.remove('active');
-        actualizarCobroMixtoPos(!window.posState.pagoDividido);
+        renderizarTicketActivoPos(!window.posState.pagoDividido);
     });
     document.getElementById('btn-pos-quitar-cliente')?.addEventListener('click', () => {
         document.getElementById('btn-pos-cli-cf')?.click();
@@ -3333,8 +3715,15 @@ function inicializarEventosPos() {
         const item = e.target.closest('.pos-cli-pick-item');
         if (!item) return;
         window.posState.clienteId = item.getAttribute('data-pick-cli');
+        (window.posState.carrito || []).forEach(it => { it.modoTarifaManual = null; });
+        const cliSel = obtenerClienteSeleccionadoPos();
+        const cambio = recalcularTarifasCarritoPos({ notificar: false });
+        if (cliSel && String(cliSel.perfilComercial || '').toLowerCase() === 'mayorista' && cambio) {
+            mostrarToastMayoristaPos(`🏢 Cliente Mayorista (${cliSel.nombre}): tarifas mayoristas activadas.`, 't-may');
+        }
         document.getElementById('modal-pos-cliente')?.classList.remove('active');
         renderizarClienteAsignadoPos();
+        renderizarTicketActivoPos(true);
     });
 
     document.getElementById('pos-chk-fiado')?.addEventListener('change', (e) => {
@@ -3792,7 +4181,8 @@ function calcularMontoElegibleSinOfertasPos() {
             const prod = productos.find(p => String(p.id) === String(it.prodId));
             tieneOferta = prod ? obtenerInfoVariantePos(prod, it.varIdx).tieneOferta : false;
         }
-        if (!tieneOferta) {
+        const esMayorista = it.tipoTarifa === 'mayorista';
+        if (!tieneOferta && !esMayorista) {
             elegible += (Number(it.precioUnit) || 0) * (Number(it.cantidad) || 0);
         }
     });
@@ -4108,7 +4498,8 @@ enviarTicketVentaWhatsAppPos = function (venta) {
     (venta.items || []).forEach(it => {
         const abrev = abrevUnidadPos(it.unidadMedida);
         const sub = Math.round(it.precioUnit * it.cantidad * 100) / 100;
-        msg += `• ${it.nombre} (${formatearCantPos(it.cantidad, it.familiaMedicion, it.unidadMedida)} ${abrev}) — ${formatearMonedaPos(sub)}\n`;
+        const tagMayWa = it.tipoTarifa === 'mayorista' ? ' *(May.)*' : '';
+        msg += `• ${it.nombre}${tagMayWa} (${formatearCantPos(it.cantidad, it.familiaMedicion, it.unidadMedida)} ${abrev}) — ${formatearMonedaPos(sub)}\n`;
     });
     if (venta.descuentoMonto > 0) msg += `\n🏷️ Descuento aplicado: -${formatearMonedaPos(venta.descuentoMonto)}`;
     if (venta.recargoMonto > 0) msg += `\n💳 Recargo por medio: +${formatearMonedaPos(venta.recargoMonto)}`;
@@ -4666,6 +5057,14 @@ if (!window._posNotaTicketHooked) {
                                 <span class="pos-prod-unit">/ ${escaparHtmlPos(abrev)}</span>
                                 ${tieneOferta ? `<span class="pos-prod-old">${formatearMonedaPos(infoVar.precioNormal)}</span>` : ''}
                                 <span class="pos-in-ticket-badge" style="display:${qtyEnTicket > 0 ? 'inline-flex' : 'none'};" title="Cantidad cargada en el ticket actual">✓ ${qtyTicketTxt}</span>
+                            </div>
+                            ${(() => {
+                                const cfgM = window.CatAlogoMayorista?.obtenerConfigMayorista?.(p, defaultVarIdx);
+                                if (!cfgM?.habilitado) return '';
+                                const pref = cfgM.minCant > 0 ? `${cfgM.minCant}+ ${escaparHtmlPos(abrev)}:` : 'May:';
+                                return `<span class="pos-card-may-hint" title="Precio mayorista disponible">🏷️ ${pref} ${formatearMonedaPos(cfgM.precioMayorista)}</span>`;
+                            })()}
+                        </div>
                             </div>
                         </div>
                         ${controlHtml}

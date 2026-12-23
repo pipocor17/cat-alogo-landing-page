@@ -214,6 +214,37 @@ function obtenerInicialesCli(nombre) {
     return (partes[0][0] + partes[1][0]).toUpperCase();
 }
 
+function obtenerBadgePerfilComercialCli(cli) {
+    const perf = String(cli?.perfilComercial || 'minorista').toLowerCase();
+    if (perf === 'mayorista') {
+        return '<span style="display:inline-flex; align-items:center; padding:1px 7px; border-radius:999px; font-size:0.65rem; font-weight:800; background:#eef2ff; color:#3730a3; border:1px solid #c7d2fe; margin-left:5px;">🏢 Mayorista</span>';
+    }
+    if (perf === 'mixto') {
+        return '<span style="display:inline-flex; align-items:center; padding:1px 7px; border-radius:999px; font-size:0.65rem; font-weight:800; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; margin-left:5px;">🏷️ Mixto</span>';
+    }
+    return '';
+}
+
+function asegurarSelectorPerfilComercialCli() {
+    if (document.getElementById('cli-inp-perfil-comercial')) return;
+    const chkVip = document.getElementById('cli-inp-vip');
+    const filaChks = chkVip?.closest('div');
+    const contenedorPadre = filaChks?.parentElement;
+    if (!filaChks || !contenedorPadre) return;
+
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex; flex-direction:column; gap:0.25rem; margin-bottom:0.65rem;';
+    wrap.innerHTML = `
+        <label for="cli-inp-perfil-comercial" style="font-size:0.78rem; font-weight:700; color:#334155;">🏷️ Perfil Comercial en POS</label>
+        <select id="cli-inp-perfil-comercial" style="width:100%; padding:0.5rem 0.65rem; border:1px solid #cbd5e1; border-radius:9px; background:#ffffff; font-size:0.82rem; font-weight:600; color:#0f172a;">
+            <option value="minorista">🛍️ Minorista — Precio público estándar (activa mayorista solo por cantidad mínima)</option>
+            <option value="mayorista">🏢 Mayorista — Prioriza automáticamente tarifa mayorista en el POS</option>
+            <option value="mixto">🏷️ Mixto / Revendedor — Respeta mínimos y avisa en mostrador</option>
+        </select>
+    `;
+    contenedorPadre.insertBefore(wrap, filaChks);
+}
+
 function evaluarEstadoCliente(cli) {
     const saldo = Math.max(0, Number(cli.saldoActual) || 0);
     const cupo = Math.max(0, Number(cli.cupoMaximo) || 0);
@@ -442,7 +473,7 @@ function renderizarDirectorioClientes() {
                     <div class="cli-item-identity">
                         <span class="cli-avatar ${est.claseAvatar}">${escaparHtmlCli(obtenerInicialesCli(cli.nombre))}</span>
                         <div style="min-width:0;">
-                            <div class="cli-item-name">${escaparHtmlCli(cli.nombre)}</div>
+                            <div class="cli-item-name">${escaparHtmlCli(cli.nombre)}${obtenerBadgePerfilComercialCli(cli)}</div>
                             <div class="cli-item-sub">DNI ${escaparHtmlCli(cli.dni || '—')} • ${escaparHtmlCli(cli.telefono || 'Sin tel.')}</div>
                         </div>
                     </div>
@@ -548,6 +579,7 @@ function renderizarDetalleCliente() {
                         <div class="cli-det-title-row">
                             <h3>${escaparHtmlCli(cli.nombre)}</h3>
                             ${cli.vip ? '<span class="cli-vip-tag">⭐ Cliente VIP</span>' : ''}
+                            ${obtenerBadgePerfilComercialCli(cli)}
                         </div>
                         <div class="cli-item-sub">
                             DNI ${escaparHtmlCli(cli.dni || '—')} • ${escaparHtmlCli(cli.domicilio || 'Sin domicilio')} • Cta. ${escaparHtmlCli(cli.cuenta || '—')}
@@ -1153,7 +1185,7 @@ function exportarListadoClientesCsv() {
     }
 
     const filas = [
-        ['Cuenta', 'Nombre', 'DNI / CUIT', 'Teléfono', 'Domicilio', 'VIP', 'Cupo Máximo (ARS)', 'Saldo Actual (ARS)', 'Disponible (ARS)', 'Estado']
+        ['Cuenta', 'Nombre', 'DNI / CUIT', 'Teléfono', 'Domicilio', 'Perfil Comercial', 'VIP', 'Cupo Máximo (ARS)', 'Saldo Actual (ARS)', 'Disponible (ARS)', 'Estado']
     ];
 
     lista.forEach(c => {
@@ -1167,6 +1199,7 @@ function exportarListadoClientesCsv() {
             c.dni || '',
             c.telefono || '',
             c.domicilio || '',
+            c.perfilComercial === 'mayorista' ? 'Mayorista' : (c.perfilComercial === 'mixto' ? 'Mixto' : 'Minorista'),
             c.vip ? 'Sí' : 'No',
             cupo,
             saldo,
@@ -1223,6 +1256,7 @@ function abrirModalCliente(clienteId = null) {
     window.clientesState.editandoClienteId = cli ? cli.id : null;
 
     document.getElementById('form-cli-ficha')?.reset();
+    asegurarSelectorPerfilComercialCli();
 
     const fieldSaldoIni = document.getElementById('cli-field-saldo-inicial');
     const deleteZone = document.getElementById('cli-delete-zone');
@@ -1238,8 +1272,8 @@ function abrirModalCliente(clienteId = null) {
         document.getElementById('cli-inp-domicilio').value = cli.domicilio || '';
         document.getElementById('cli-inp-cupo').value = cli.cupoMaximo ?? 20000;
         document.getElementById('cli-inp-cuenta').value = cli.cuenta || '';
-        document.getElementById('cli-inp-vip').checked = !!cli.vip;
-        document.getElementById('cli-inp-bloqueado').checked = !!cli.bloqueadoPos;
+        const selPerf = document.getElementById('cli-inp-perfil-comercial');
+        if (selPerf) selPerf.value = cli.perfilComercial || 'minorista';
 
         if (fieldSaldoIni) fieldSaldoIni.style.display = 'none';
 
@@ -1260,6 +1294,9 @@ function abrirModalCliente(clienteId = null) {
         document.getElementById('cli-inp-cupo').value = '20000';
         document.getElementById('cli-inp-cuenta').value = generarCodigoCuentaCliente();
         document.getElementById('cli-inp-saldo-inicial').value = '0';
+        
+        const selPerf = document.getElementById('cli-inp-perfil-comercial');
+        if (selPerf) selPerf.value = 'minorista';
 
         if (fieldSaldoIni) fieldSaldoIni.style.display = 'flex';
         if (deleteZone) deleteZone.innerHTML = '';
@@ -1290,6 +1327,7 @@ function guardarClienteFormulario(e) {
     const cuenta = document.getElementById('cli-inp-cuenta').value.trim() || generarCodigoCuentaCliente();
     const vip = document.getElementById('cli-inp-vip').checked;
     const bloqueadoPos = document.getElementById('cli-inp-bloqueado').checked;
+    const perfilComercial = document.getElementById('cli-inp-perfil-comercial')?.value || 'minorista';
 
     const clientes = obtenerClientesBoveda();
     const editId = window.clientesState.editandoClienteId;
@@ -1297,7 +1335,7 @@ function guardarClienteFormulario(e) {
     if (editId) {
         const idx = clientes.findIndex(c => c.id === editId);
         if (idx !== -1) {
-            clientes[idx] = { ...clientes[idx], nombre, dni, telefono, domicilio, cupoMaximo, cuenta, vip, bloqueadoPos };
+            clientes[idx] = { ...clientes[idx], nombre, dni, telefono, domicilio, cupoMaximo, cuenta, vip, bloqueadoPos, perfilComercial, updatedAtMs: Date.now() };
         }
         window.clientesState.clienteActivoId = editId;
     } else {
@@ -1323,8 +1361,10 @@ function guardarClienteFormulario(e) {
             telefono,
             domicilio,
             vip,
+            perfilComercial,
             cupoMaximo,
             bloqueadoPos,
+            updatedAtMs: Date.now(),
             saldoActual: saldoInicial,
             movimientos: movsIniciales
         });

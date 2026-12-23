@@ -200,6 +200,174 @@ window.CatAlogoCombos = (function () {
     return { esCombo, resolverComponente, calcularMetricasCombo, recalcularCombosEnBoveda, construirTextoDescripcion };
 })();
 
+/* ==========================================================================
+   MOTOR CENTRAL DE PRECIO MAYORISTA INTELIGENTE (INVENTARIO, POS, PDF Y WEB)
+   ========================================================================== */
+window.CatAlogoMayorista = (function () {
+    function obtenerPrecioMayorista(prod, varIdx = null) {
+        if (!prod) return 0;
+        const tieneVar = varIdx !== null && varIdx !== undefined
+            && Array.isArray(prod.variantesDetalle)
+            && prod.variantesDetalle[varIdx];
+        if (tieneVar) {
+            const pvMay = Number(prod.variantesDetalle[varIdx].precioMayorista) || 0;
+            if (pvMay > 0) return Math.round(pvMay * 100) / 100;
+        }
+        const pMay = Number(prod.precioMayorista) || 0;
+        return pMay > 0 ? Math.round(pMay * 100) / 100 : 0;
+    }
+
+    function obtenerConfigMayorista(prod, varIdx = null) {
+        const precioMayorista = obtenerPrecioMayorista(prod, varIdx);
+        const minCant = Math.max(0, Math.round((Number(prod?.mayoristaMinCant) || 0) * 1000) / 1000);
+        const combinarVariantes = prod?.mayoristaCombinarVariantes !== false;
+        return {
+            habilitado: precioMayorista > 0,
+            precioMayorista,
+            minCant,
+            combinarVariantes
+        };
+    }
+
+    function evaluarMargenMayorista(precioMayorista, precioCosto) {
+        const pMay = Math.max(0, Number(precioMayorista) || 0);
+        const pCos = Math.max(0, Number(precioCosto) || 0);
+        if (pMay <= 0 || pCos <= 0) {
+            return { ganancia: 0, margenPct: 0, estado: 'sin_costo' };
+        }
+        const ganancia = Math.round((pMay - pCos) * 100) / 100;
+        const margenPct = Math.round(((ganancia / pMay) * 100) * 10) / 10;
+        let estado = 'sano';
+        if (ganancia < 0) estado = 'perdida';
+        else if (margenPct < 15) estado = 'bajo';
+        return { ganancia, margenPct, estado };
+    }
+
+    function resolverTarifaItem({ prod, varIdx = null, cantidad = 1, cantidadAcumuladaProducto = null, cliente = null, modoManual = null }) {
+        const tieneVar = varIdx !== null && varIdx !== undefined
+            && Array.isArray(prod?.variantesDetalle)
+            && prod.variantesDetalle[varIdx];
+        const vObj = tieneVar ? prod.variantesDetalle[varIdx] : null;
+
+        const pNormPadre = Number(prod?.precioNormal ?? prod?.precio) || 0;
+        const pOfPadre = Number(prod?.precioOferta) || 0;
+        const precioNormal = (vObj && Number(vObj.precio) > 0) ? Number(vObj.precio) : pNormPadre;
+        const precioOferta = vObj ? (Number(vObj.precioOferta) || 0) : pOfPadre;
+        const tieneOferta = precioOferta > 0 && precioOferta < precioNormal;
+        const precioPublico = tieneOferta ? precioOferta : precioNormal;
+
+        const cfg = obtenerConfigMayorista(prod, varIdx);
+        if (!cfg.habilitado) {
+            return {
+                precioFinal: precioPublico,
+                tipoTarifa: tieneOferta ? 'oferta' : 'normal',
+                motivo: tieneOferta ? 'oferta' : 'normal',
+                esMayorista: false,
+                elegibleMayorista: false,
+                cumpleAutomatico: false,
+                ganoOferta: false,
+                precioNormalRef: precioNormal,
+                precioOfertaRef: precioOferta,
+                precioMayoristaRef: 0,
+                precioPublicoRef: precioPublico,
+                minCant: 0,
+                combinarVariantes: true,
+                ahorroUnit: 0
+            };
+        }
+
+        const esProdConVars = Array.isArray(prod?.variantesDetalle) && prod.variantesDetalle.length > 0;
+        const cantEval = (esProdConVars && cfg.combinarVariantes && cantidadAcumuladaProducto !== null)
+            ? Math.max(0, Number(cantidadAcumuladaProducto) || 0)
+            : Math.max(0, Number(cantidad) || 0);
+
+        const cumpleMinimo = cfg.minCant > 0 && (cantEval + 1e-6 >= cfg.minCant);
+        const esClienteMayorista = String(cliente?.perfilComercial || 'minorista').toLowerCase() === 'mayorista';
+        const cumpleAutomatico = cumpleMinimo || esClienteMayorista;
+
+        let quiereMayorista = false;
+        let motivo = tieneOferta ? 'oferta' : 'normal';
+
+        if (modoManual === 'mayorista') {
+            quiereMayorista = true;
+            motivo = cumpleAutomatico ? (esClienteMayorista ? 'cliente_mayorista' : 'cantidad_minima') : 'manual';
+        } else if (modoManual === 'minorista') {
+            quiereMayorista = false;
+            motivo = 'manual_minorista';
+        } else if (esClienteMayorista) {
+            quiereMayorista = true;
+            motivo = 'cliente_mayorista';
+        } else if (cumpleMinimo) {
+            quiereMayorista = true;
+            motivo = 'cantidad_minima';
+        }
+
+        // Regla "Mejor precio disponible": nunca cobrar mayorista más caro que una oferta activa
+        if (quiereMayorista && tieneOferta && precioOferta < cfg.precioMayorista) {
+            return {
+                precioFinal: precioOferta,
+                tipoTarifa: 'oferta',
+                motivo: 'mejor_precio_oferta',
+                esMayorista: false,
+                elegibleMayorista: true,
+                cumpleAutomatico,
+                ganoOferta: true,
+                precioNormalRef: precioNormal,
+                precioOfertaRef: precioOferta,
+                precioMayoristaRef: cfg.precioMayorista,
+                precioPublicoRef: precioPublico,
+                minCant: cfg.minCant,
+                combinarVariantes: cfg.combinarVariantes,
+                ahorroUnit: 0
+            };
+        }
+
+        if (quiereMayorista) {
+            const ahorroUnit = Math.max(0, Math.round((precioNormal - cfg.precioMayorista) * 100) / 100);
+            return {
+                precioFinal: cfg.precioMayorista,
+                tipoTarifa: 'mayorista',
+                motivo,
+                esMayorista: true,
+                elegibleMayorista: true,
+                cumpleAutomatico,
+                ganoOferta: false,
+                precioNormalRef: precioNormal,
+                precioOfertaRef: precioOferta,
+                precioMayoristaRef: cfg.precioMayorista,
+                precioPublicoRef: precioPublico,
+                minCant: cfg.minCant,
+                combinarVariantes: cfg.combinarVariantes,
+                ahorroUnit
+            };
+        }
+
+        return {
+            precioFinal: precioPublico,
+            tipoTarifa: tieneOferta ? 'oferta' : 'normal',
+            motivo,
+            esMayorista: false,
+            elegibleMayorista: true,
+            cumpleAutomatico,
+            ganoOferta: false,
+            precioNormalRef: precioNormal,
+            precioOfertaRef: precioOferta,
+            precioMayoristaRef: cfg.precioMayorista,
+            precioPublicoRef: precioPublico,
+            minCant: cfg.minCant,
+            combinarVariantes: cfg.combinarVariantes,
+            ahorroUnit: 0
+        };
+    }
+
+    return {
+        obtenerPrecioMayorista,
+        obtenerConfigMayorista,
+        evaluarMargenMayorista,
+        resolverTarifaItem
+    };
+})();
+
 function guardarBovedaLocal() {
     try {
         localStorage.setItem(STORAGE_KEY_PRODUCTOS, JSON.stringify(window.bovedaProductos));
@@ -626,6 +794,15 @@ async function abrirModalEditarVariante(prodId, varIdx) {
             : '';
     }
 
+    asegurarCampoMayoristaModalVariante();
+    const inpVarMay = document.getElementById('var-edit-precio-mayorista');
+    if (inpVarMay) {
+        inpVarMay.value = Number(variante.precioMayorista) > 0 ? Number(variante.precioMayorista) : '';
+        inpVarMay.placeholder = Number(prod.precioMayorista) > 0
+            ? `Hereda $${Number(prod.precioMayorista).toLocaleString('es-AR')}`
+            : 'Opcional (hereda del padre)';
+    }
+
     document.getElementById('var-edit-stock').value = variante.stock ?? 0;
 
     varianteImagenActual = typeof variante.imagen_url === 'string' ? variante.imagen_url.trim() : '';
@@ -789,6 +966,10 @@ function inicializarEventosModalVariante() {
         const precioCosto = (costoRaw !== undefined && costoRaw !== '' && !isNaN(parseFloat(costoRaw)))
             ? Math.max(0, parseFloat(costoRaw))
             : null;
+        const mayRaw = document.getElementById('var-edit-precio-mayorista')?.value;
+        const precioMayorista = (mayRaw !== undefined && mayRaw !== '' && !isNaN(parseFloat(mayRaw)))
+            ? Math.max(0, parseFloat(mayRaw))
+            : 0;
         const stock = Math.max(0, parseInt(document.getElementById('var-edit-stock').value, 10) || 0);
         const color = document.getElementById('var-edit-color').value || '#1e3a8a';
 
@@ -799,6 +980,7 @@ function inicializarEventosModalVariante() {
             precio,
             precioOferta,
             precioCosto,
+            precioMayorista,
             stock,
             color,
             imagen_url: varianteImagenActual || ''
@@ -828,6 +1010,63 @@ function inicializarEventosModalVariante() {
         renderizarProductosCreados();
         cerrarModalEditarVariante();
     });
+}
+
+function asegurarCampoMayoristaModalVariante() {
+    if (document.getElementById('var-edit-precio-mayorista')) return;
+    const inpOf = document.getElementById('var-edit-precio-oferta') || document.getElementById('var-edit-costo');
+    const grupo = inpOf?.closest('.form-group, .field-group, div');
+    if (!grupo) return;
+
+    const wrap = document.createElement('div');
+    wrap.className = grupo.className || 'form-group';
+    wrap.innerHTML = `
+        <label for="var-edit-precio-mayorista" style="font-size:0.75rem; font-weight:700; color:#4338ca;">🏷️ Precio Mayorista propio ($)</label>
+        <input type="number" id="var-edit-precio-mayorista" min="0" step="0.01" placeholder="Opcional (hereda del padre)">
+    `;
+    grupo.insertAdjacentElement('afterend', wrap);
+}
+
+function asegurarBloqueMayoristaModalProd() {
+    if (document.getElementById('box-reglas-mayorista')) return;
+    const inpMay = document.getElementById('prod-precio-mayorista');
+    const calcEl = document.getElementById('calc-ganancia');
+    if (!inpMay || !calcEl) return;
+
+    let barNode = calcEl;
+    while (barNode && barNode.parentElement && !barNode.parentElement.contains(inpMay)) {
+        barNode = barNode.parentElement;
+    }
+    if (!barNode || !barNode.parentElement) return;
+
+    const box = document.createElement('div');
+    box.id = 'box-reglas-mayorista';
+    box.style.cssText = 'display:none; flex-direction:column; gap:0.55rem; margin-top:0.65rem; padding:0.7rem 0.8rem; border-radius:10px; background:#eef2ff; border:1px solid #c7d2fe;';
+    box.innerHTML = `
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
+            <strong style="font-size:0.73rem; color:#3730a3; letter-spacing:0.02em;">🏷️ REGLAS DE PRECIO MAYORISTA</strong>
+            <span id="calc-may-margen-badge" style="font-size:0.7rem; font-weight:800; padding:2px 8px; border-radius:999px; background:#ffffff; color:#4338ca; border:1px solid #c7d2fe;">—</span>
+        </div>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.55rem; align-items:end;">
+            <div>
+                <label for="prod-mayorista-min" style="display:block; font-size:0.71rem; font-weight:700; color:#312e81; margin-bottom:0.2rem;">Mín. Mayorista (cant.)</label>
+                <input type="number" id="prod-mayorista-min" min="0" step="any" placeholder="Vacío = manual en POS" style="width:100%; padding:0.42rem 0.55rem; border:1px solid #a5b4fc; border-radius:8px; background:#ffffff; font-size:0.78rem; font-weight:700; color:#0f172a;">
+            </div>
+            <div style="background:#ffffff; border:1px solid #e0e7ff; border-radius:8px; padding:0.38rem 0.55rem; font-size:0.71rem; line-height:1.3;">
+                <div style="color:#64748b;">Ahorro vs Normal</div>
+                <strong id="calc-may-ahorro-txt" style="color:#3730a3; font-size:0.78rem;">—</strong>
+            </div>
+        </div>
+        <div style="font-size:0.69rem; color:#4338ca;">
+            Si ingresás un mínimo (ej: <strong>6</strong>), el POS activa Mayorista automáticamente al llegar a esa cantidad.
+        </div>
+        <label id="wrap-prod-may-combinar" style="display:none; align-items:center; gap:0.45rem; font-size:0.73rem; font-weight:700; color:#312e81; cursor:pointer; padding-top:0.2rem; border-top:1px dashed #c7d2fe;">
+            <input type="checkbox" id="prod-mayorista-combinar" checked>
+            <span>🧩 Sumar cantidades combinando variantes (ej: 2 S + 3 M + 1 L = 6)</span>
+        </label>
+    `;
+
+    barNode.insertAdjacentElement('afterend', box);
 }
 
     /* ==========================================================================
@@ -900,6 +1139,11 @@ async function abrirModalEditarProducto(idProducto) {
     document.getElementById('prod-precio-oferta').value = prod.precioOferta || '';
     document.getElementById('prod-precio-costo').value = prod.precioCosto || '';
     document.getElementById('prod-precio-mayorista').value = prod.precioMayorista || '';
+    asegurarBloqueMayoristaModalProd();
+    const inpMayMin = document.getElementById('prod-mayorista-min');
+    if (inpMayMin) inpMayMin.value = Number(prod.mayoristaMinCant) > 0 ? Number(prod.mayoristaMinCant) : '';
+    const chkMayComb = document.getElementById('prod-mayorista-combinar');
+    if (chkMayComb) chkMayComb.checked = prod.mayoristaCombinarVariantes !== false;
     document.getElementById('prod-unidad').value = prod.unidadMedida || 'Unidad';
 
     const proveedorActual = prod.proveedor === 'Sin proveedor' ? '' : (prod.proveedor || '');
@@ -1232,8 +1476,9 @@ function inicializarEventosModalProducto() {
         }
     });
 
-    ['prod-precio-normal', 'prod-precio-oferta', 'prod-precio-costo'].forEach(id => {
-        document.getElementById(id).addEventListener('input', () => {
+    asegurarBloqueMayoristaModalProd();
+    ['prod-precio-normal', 'prod-precio-oferta', 'prod-precio-costo', 'prod-precio-mayorista'].forEach(id => {
+        document.getElementById(id)?.addEventListener('input', () => {
             calcularRentabilidadEnVivo();
             if (familiaActiva === 'combo') actualizarResumenAhorroCombo();
         });
@@ -1558,6 +1803,9 @@ function actualizarSegunFamilia(familia) {
     boxVariantes.style.display = familia === 'variantes' ? 'flex' : 'none';
     if (boxCombo) boxCombo.style.display = familia === 'combo' ? 'flex' : 'none';
 
+    const wrapMayComb = document.getElementById('wrap-prod-may-combinar');
+    if (wrapMayComb) wrapMayComb.style.display = familia === 'variantes' ? 'flex' : 'none';
+
     if (familia === 'combo') {
         renderizarConstructorCombo();
     } else {
@@ -1727,6 +1975,56 @@ function calcularRentabilidadEnVivo() {
         elDescuento.textContent = '—';
         elDescuento.className = '';
     }
+
+    // Bloque en vivo de Rentabilidad Mayorista
+    const mayorista = parseFloat(document.getElementById('prod-precio-mayorista')?.value) || 0;
+    const boxMay = document.getElementById('box-reglas-mayorista');
+    if (boxMay) {
+        boxMay.style.display = mayorista > 0 ? 'flex' : 'none';
+        const wrapComb = document.getElementById('wrap-prod-may-combinar');
+        if (wrapComb) wrapComb.style.display = familiaActiva === 'variantes' ? 'flex' : 'none';
+
+        const elAhorro = document.getElementById('calc-may-ahorro-txt');
+        if (elAhorro) {
+            if (normal > 0 && mayorista > 0 && mayorista < normal) {
+                const dif = Math.round((normal - mayorista) * 100) / 100;
+                const pct = Math.round((dif / normal) * 100);
+                elAhorro.textContent = `-$${dif.toLocaleString('es-AR')} (-${pct}%)`;
+                elAhorro.style.color = '#3730a3';
+            } else if (mayorista >= normal && normal > 0) {
+                elAhorro.textContent = '⚠️ Mayor o igual al normal';
+                elAhorro.style.color = '#b45309';
+            } else {
+                elAhorro.textContent = '—';
+            }
+        }
+
+        const badgeMargen = document.getElementById('calc-may-margen-badge');
+        if (badgeMargen) {
+            const ev = window.CatAlogoMayorista.evaluarMargenMayorista(mayorista, costo);
+            if (ev.estado === 'sin_costo') {
+                badgeMargen.textContent = 'Sin costo cargado';
+                badgeMargen.style.background = '#ffffff';
+                badgeMargen.style.color = '#64748b';
+                badgeMargen.style.borderColor = '#cbd5e1';
+            } else if (ev.estado === 'perdida') {
+                badgeMargen.textContent = `🔴 PÉRDIDA (${ev.margenPct}%)`;
+                badgeMargen.style.background = '#fef2f2';
+                badgeMargen.style.color = '#b91c1c';
+                badgeMargen.style.borderColor = '#fca5a5';
+            } else if (ev.estado === 'bajo') {
+                badgeMargen.textContent = `⚠️ Margen bajo: ${ev.margenPct}% (+$${ev.ganancia.toLocaleString('es-AR')})`;
+                badgeMargen.style.background = '#fffbeb';
+                badgeMargen.style.color = '#b45309';
+                badgeMargen.style.borderColor = '#fcd34d';
+            } else {
+                badgeMargen.textContent = `✅ Margen May.: ${ev.margenPct}% (+$${ev.ganancia.toLocaleString('es-AR')})`;
+                badgeMargen.style.background = '#ecfdf5';
+                badgeMargen.style.color = '#047857';
+                badgeMargen.style.borderColor = '#a7f3d0';
+            }
+        }
+    }
 }
 
 function guardarProductoFormulario(e) {
@@ -1748,6 +2046,13 @@ function guardarProductoFormulario(e) {
     const precioOferta = parseFloat(document.getElementById('prod-precio-oferta').value) || 0;
     const precioCosto = parseFloat(document.getElementById('prod-precio-costo').value) || 0;
     const precioMayorista = parseFloat(document.getElementById('prod-precio-mayorista').value) || 0;
+    const mayoristaMinRaw = parseFloat(document.getElementById('prod-mayorista-min')?.value);
+    const mayoristaMinCant = (!isNaN(mayoristaMinRaw) && mayoristaMinRaw > 0)
+        ? Math.round(mayoristaMinRaw * 1000) / 1000
+        : 0;
+    const mayoristaCombinarVariantes = document.getElementById('prod-mayorista-combinar')
+        ? document.getElementById('prod-mayorista-combinar').checked
+        : true;
     const unidad = document.getElementById('prod-unidad').value;
     const proveedor = document.getElementById('prod-proveedor').value || 'Sin proveedor';
     const stockInput = Math.round((parseFloat(document.getElementById('prod-stock').value) || 0) * 1000) / 1000;
@@ -1793,6 +2098,15 @@ function guardarProductoFormulario(e) {
         precioCostoFinal = mCombo.costoTotal;
     }
 
+    if (precioMayorista > 0 && precioCostoFinal > 0 && precioMayorista < precioCostoFinal) {
+        const okPerdida = confirm(
+            `⚠️ ALERTA DE RENTABILIDAD\n\n` +
+            `El Precio Mayorista ($${precioMayorista.toLocaleString('es-AR')}) es menor al Precio de Costo ($${precioCostoFinal.toLocaleString('es-AR')}).\n\n` +
+            `¿Querés guardarlo igualmente?`
+        );
+        if (!okPerdida) return;
+    }
+
     const prodPrevio = productoEditandoId
         ? window.bovedaProductos.find(p => String(p.id) === String(productoEditandoId))
         : null;
@@ -1829,6 +2143,7 @@ function guardarProductoFormulario(e) {
                     ? precioOferta
                     : ((match && Number(match.precioOferta) > 0) ? Number(match.precioOferta) : 0),
                 precioCosto: (match && match.precioCosto !== undefined) ? match.precioCosto : (precioCosto > 0 ? precioCosto : null),
+                precioMayorista: (match && Number(match.precioMayorista) > 0) ? Number(match.precioMayorista) : 0,
                 color: (match && match.color) ? match.color : COLORES_VARIANTES_DEFAULT[idx % COLORES_VARIANTES_DEFAULT.length],
                 imagen_url: (match && typeof match.imagen_url === 'string') ? match.imagen_url : ''
             };
@@ -1849,6 +2164,8 @@ function guardarProductoFormulario(e) {
         precioOferta,
         precioCosto: precioCostoFinal,
         precioMayorista,
+        mayoristaMinCant,
+        mayoristaCombinarVariantes,
         precioSeparado: esCombo ? precioSeparadoFinal : 0,
         esCombo,
         comboItems: comboItemsFinal,
@@ -1900,6 +2217,11 @@ window.generarHtmlTarjetaProductoInv = function (prod) {
     const margenPct = prod.precioCosto > 0 && precioFinal > 0
         ? (((precioFinal - prod.precioCosto) / precioFinal) * 100).toFixed(1)
         : null;
+    const pMayCard = Number(prod.precioMayorista) || 0;
+    const minMayCard = Number(prod.mayoristaMinCant) || 0;
+    const badgeMayInv = pMayCard > 0
+        ? `<span class="sku-tag" style="background:#eef2ff; color:#3730a3; border-color:#c7d2fe;">🏷️ May: $${pMayCard.toLocaleString('es-AR')}${minMayCard > 0 ? ` (${minMayCard}+ ${escaparHtml(abrevUnidad)})` : ''}</span>`
+        : '';
 
     const badgeFotos = prod.imagenes && prod.imagenes.length > 1
         ? `<span class="sku-tag">📸 ${prod.imagenes.length} fotos</span>`
@@ -1977,6 +2299,7 @@ window.generarHtmlTarjetaProductoInv = function (prod) {
                                     <span class="sku-tag">${escaparHtml(prod.sku)}</span>
                                     ${badgeFotos}
                                     ${badgeSinStock}
+                                    ${badgeMayInv}
                                 </h3>
                                 <p class="prod-sub">🏷️ ${escaparHtml(prod.categoria)} • 🏭 ${escaparHtml(prod.proveedor || 'Sin proveedor')}</p>
                             </div>
@@ -2080,6 +2403,7 @@ window.generarHtmlTarjetaProductoInv = function (prod) {
                         <strong>${precioFinalTxt}${unidadPrecioHtml}</strong>
                         ${tieneOferta ? `<del>${precioNormalTxt}</del>` : (esComboCard && mComboCard.precioSeparado > precioFinal ? `<del title="Precio por separado">$${mComboCard.precioSeparado.toLocaleString('es-AR')}</del>` : '')}
                         <span class="cost-pill">${margenTxt}</span>
+                        ${badgeMayInv}
                     </div>
                     ${comboDetalleHtml}
                 </div>
@@ -2331,6 +2655,11 @@ function resetearFormularioProducto() {
     if (defaultFam) defaultFam.classList.add('active');
 
     document.getElementById('prod-sku').value = generarSkuAleatorio();
+    asegurarBloqueMayoristaModalProd();
+    const inpMayMin = document.getElementById('prod-mayorista-min');
+    if (inpMayMin) inpMayMin.value = '';
+    const chkMayComb = document.getElementById('prod-mayorista-combinar');
+    if (chkMayComb) chkMayComb.checked = true;
     actualizarSegunFamilia('unidad');
     renderizarGaleriaSlots();
     calcularRentabilidadEnVivo();
