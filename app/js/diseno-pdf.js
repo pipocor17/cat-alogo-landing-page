@@ -1592,10 +1592,7 @@ function inicializarEventosDisenoPdf() {
     enlazarColor('pdf-color-stock', 'colorStock');
     enlazarColor('pdf-color-stock-bg', 'colorStockBg');
     enlazarColor('pdf-color-mayorista', 'colorMayorista');
-    enlazarColor('pdf-color-mayorista-bg', 'colorMayoristaBg');const sizeStockEsc = Math.max(6.5, Math.round(c.sizeStock * esc * 10) / 10);
-    const sizeMayEsc = Math.max(6.5, Math.round((Number(c.sizeMayorista) || 10) * esc * 10) / 10);
-    const colMayTxt = c.colorMayorista || '#3730a3';
-    const colMayBg = c.colorMayoristaBg || '#eef2ff';
+    enlazarColor('pdf-color-mayorista-bg', 'colorMayoristaBg');
 
     enlazarCheckbox('pdf-modo-grises', 'modoGrises');
     enlazarColor('pdf-color-acento', 'colorAcento');
@@ -2292,6 +2289,9 @@ function construirHtmlTarjetaA4(prod, esLista) {
     const sizeDescEsc = Math.max(7, Math.round(c.sizeDesc * esc * 10) / 10);
     const sizeSkuEsc = Math.max(6.5, Math.round(c.sizeSku * esc * 10) / 10);
     const sizeStockEsc = Math.max(6.5, Math.round(c.sizeStock * esc * 10) / 10);
+    const sizeMayEsc = Math.max(6.5, Math.round((Number(c.sizeMayorista) || 10) * esc * 10) / 10);
+    const colMayTxt = c.colorMayorista || '#3730a3';
+    const colMayBg = c.colorMayoristaBg || '#eef2ff';
     const imgHeightEsc = Math.max(48, Math.round(c.imgHeightPx * esc));
     const imgRadius = Math.max(0, Number(c.imgRadiusPx ?? 6));
 
