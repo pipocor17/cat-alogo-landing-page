@@ -3671,10 +3671,28 @@ function calcularNuevoPrecioLoteFin(precioActual, modo, valor, regla) {
     return aplicarReglaRedondeoFin(calculado, regla);
 }
 
+function asegurarCheckboxMayoristaLoteFin() {
+    if (document.getElementById('fin-lote-chk-mayorista')) return;
+    const chkOf = document.getElementById('fin-lote-chk-oferta');
+    const lblOf = chkOf?.closest('label');
+    if (!lblOf || !lblOf.parentElement) return;
+
+    const lblMay = document.createElement('label');
+    lblMay.className = lblOf.className || '';
+    lblMay.style.cssText = 'display:inline-flex; align-items:center; gap:0.4rem; cursor:pointer; color:#3730a3; font-weight:700;';
+    lblMay.innerHTML = `
+        <input type="checkbox" id="fin-lote-chk-mayorista" checked>
+        <span>🏷️ Ajustar también <strong>Precio Mayorista</strong> (si está cargado)</span>
+    `;
+    lblOf.insertAdjacentElement('afterend', lblMay);
+    lblMay.querySelector('#fin-lote-chk-mayorista')?.addEventListener('change', renderizarVistaPreviaLotePrecios);
+}
+
 function abrirModalHerramientasMayoristas() {
     const modal = document.getElementById('modal-fin-herramientas');
     if (!modal) return;
 
+    asegurarCheckboxMayoristaLoteFin();
     poblarCategoriasLotePrecios();
     actualizarBannerDeshacerLote();
     renderizarVistaPreviaLotePrecios();
@@ -3790,6 +3808,9 @@ function renderizarVistaPreviaLotePrecios() {
         return;
     }
 
+    const ajustarMayPrev = document.getElementById('fin-lote-chk-mayorista')
+        ? !!document.getElementById('fin-lote-chk-mayorista').checked
+        : true;
     const muestra = alcanzados.slice(0, 6);
     tbody.innerHTML = muestra.map(p => {
         const actual = Number(p.precioNormal) || 0;
@@ -3797,11 +3818,17 @@ function renderizarVistaPreviaLotePrecios() {
         const diff = Math.round((nuevo - actual) * 100) / 100;
         const diffClase = diff > 0 ? 'text-emerald' : (diff < 0 ? 'text-danger' : '');
 
+        const mayAct = Number(p.precioMayorista) || 0;
+        const mayHtml = (ajustarMayPrev && mayAct > 0)
+            ? `<div style="font-size:0.67rem; color:#4338ca; font-weight:700;">🏷️ May: ${formatearArsFin(mayAct)} → ${formatearArsFin(calcularNuevoPrecioLoteFin(mayAct, modo, valor, regla))}</div>`
+            : '';
+
         return `
             <tr>
                 <td>
                     <strong>${escaparHtmlFin(p.nombre)}</strong>
                     <div style="font-size:0.68rem; color:#64748b;">${escaparHtmlFin(p.categoria || 'General')}</div>
+                    ${mayHtml}
                 </td>
                 <td style="text-align:right;">${formatearArsFin(actual)}</td>
                 <td style="text-align:center; color:#94a3b8;">→</td>
@@ -3821,6 +3848,9 @@ function aplicarActualizacionMasivaPrecios() {
     const regla = document.getElementById('fin-lote-redondeo')?.value || 'entero';
     const ajustarCosto = !!document.getElementById('fin-lote-chk-costo')?.checked;
     const ajustarOfertaVar = !!document.getElementById('fin-lote-chk-oferta')?.checked;
+    const ajustarMayorista = document.getElementById('fin-lote-chk-mayorista')
+        ? !!document.getElementById('fin-lote-chk-mayorista').checked
+        : true;
 
     const productos = leerArrayLocalFin('cat_alogo_productos_v1');
     const alcanzados = productos.filter(p => catSel === 'todas' || ((p.categoria || 'General').trim() || 'General') === catSel);
@@ -3856,6 +3886,10 @@ function aplicarActualizacionMasivaPrecios() {
             p.precioCosto = calcularNuevoPrecioLoteFin(p.precioCosto, modo, valor, regla);
         }
 
+        if (ajustarMayorista && (Number(p.precioMayorista) || 0) > 0) {
+            p.precioMayorista = calcularNuevoPrecioLoteFin(p.precioMayorista, modo, valor, regla);
+        }
+
         if (ajustarOfertaVar) {
             if ((Number(p.precioOferta) || 0) > 0) {
                 p.precioOferta = calcularNuevoPrecioLoteFin(p.precioOferta, modo, valor, regla);
@@ -3864,6 +3898,9 @@ function aplicarActualizacionMasivaPrecios() {
                 p.variantesDetalle.forEach(v => {
                     if ((Number(v.precio) || 0) > 0) {
                         v.precio = calcularNuevoPrecioLoteFin(v.precio, modo, valor, regla);
+                    }
+                    if (ajustarMayorista && (Number(v.precioMayorista) || 0) > 0) {
+                        v.precioMayorista = calcularNuevoPrecioLoteFin(v.precioMayorista, modo, valor, regla);
                     }
                 });
             }
@@ -4320,7 +4357,8 @@ function descargarPdfTicket80mmDesdeFinanzas(venta) {
     ];
     (venta.items || []).forEach(it => {
         const sub = Math.round((Number(it.cantidad) || 1) * (Number(it.precioUnit) || 0) * 100) / 100;
-        lineas.push(`${String(it.nombre || '').slice(0, 36)}`);
+        const tagMay = it.tipoTarifa === 'mayorista' ? ' (May.)' : '';
+        lineas.push(`${String(it.nombre || '')}${tagMay}`.slice(0, 36));
         lineas.push(`  ${it.cantidad} x ${formatearArsFin(it.precioUnit)} = ${formatearArsFin(sub)}`);
     });
     lineas.push('======================================');
@@ -4345,7 +4383,8 @@ function reenviarTicketWhatsAppDesdeFinanzas(venta) {
     msg += `📅 ${new Date(venta.fecha).toLocaleString('es-AR')}\n\n`;
     (venta.items || []).forEach(it => {
         const sub = Math.round((Number(it.cantidad) || 1) * (Number(it.precioUnit) || 0) * 100) / 100;
-        msg += `• ${it.nombre} (${it.cantidad} × ${formatearArsFin(it.precioUnit)}) — ${formatearArsFin(sub)}\n`;
+        const tagMayWa = it.tipoTarifa === 'mayorista' ? ' *(May.)*' : '';
+        msg += `• ${it.nombre}${tagMayWa} (${it.cantidad} × ${formatearArsFin(it.precioUnit)}) — ${formatearArsFin(sub)}\n`;
     });
     msg += `\n*TOTAL: ${formatearArsFin(venta.total)} ARS*\n¡Muchas gracias por tu compra!`;
     const tel = String(venta.clienteTelefono || '').replace(/[^\d]/g, '');
@@ -5227,10 +5266,13 @@ function abrirModalTicketFinanzas(venta) {
                 const pu = Number(it.precioUnit) || 0;
                 const sub = Math.round(cant * pu * 100) / 100;
                 const abrev = abrevUnidadFin(it.unidadMedida);
+                const badgeMayTk = it.tipoTarifa === 'mayorista'
+                    ? '<span style="display:inline-block; margin-left:5px; padding:1px 6px; border-radius:999px; background:#eef2ff; color:#3730a3; border:1px solid #c7d2fe; font-size:0.64rem; font-weight:800; vertical-align:middle;">🏷️ May.</span>'
+                    : '';
                 return `
                     <div class="fin-tk-item-row">
                         <div>
-                            <strong>${escaparHtmlFin(it.nombre || 'Producto')}</strong>
+                            <strong>${escaparHtmlFin(it.nombre || 'Producto')}${badgeMayTk}</strong>
                             <small>${cant} ${escaparHtmlFin(abrev)} × ${formatearArsFin(pu)}</small>
                         </div>
                         <span class="fin-tk-item-sub">${formatearArsFin(sub)}</span>

@@ -26,7 +26,8 @@
             operarCatWeb: true,
             abrirCerrarCaja: true,
             registrarRetiros: true,
-            accederAjustes: true
+            accederAjustes: true,
+            forzarMayoristaPOS: true
         },
         encargado: {
             verFinanzas: false,
@@ -43,7 +44,8 @@
             operarCatWeb: true,
             abrirCerrarCaja: true,
             registrarRetiros: true,
-            accederAjustes: false
+            accederAjustes: false,
+            forzarMayoristaPOS: true
         },
         cajero: {
             verFinanzas: false,
@@ -60,7 +62,8 @@
             operarCatWeb: true,
             abrirCerrarCaja: true,
             registrarRetiros: false,
-            accederAjustes: false
+            accederAjustes: false,
+            forzarMayoristaPOS: false
         }
     };
 

@@ -104,6 +104,7 @@ const PDF_CONFIG_BASE = {
     orden: 'categoria',
     ocultarSinStock: false,
     soloOfertas: false,
+    ocultarSinMayorista: false,
     showCatHeaders: false,
     categoriasExcluidas: [],
     modoVariantes: 'compacto',      // 'compacto' | 'expandido' | 'oculto'
@@ -163,6 +164,7 @@ const PDF_CONFIG_BASE = {
     showStock: true,
     showOferta: true,
     showUnitPrice: true,
+    showCondicionMayorista: true,
     ordenCapas: ['imagen', 'titulo', 'descripcion', 'precio', 'stock'],
     headerNombre: 'CAT-ALOGO STORE',
     headerSub: 'CATÁLOGO COMERCIAL & PRECIOS VIGENTES',
@@ -323,6 +325,19 @@ function asegurarEstilosVariantesPdf() {
             font-size: 0.7rem; font-weight: 600; color: #334155; cursor: pointer;
         }
         .pdf-var-chk-chip input { margin: 0; accent-color: #0f766e; }
+        .a4-may-dual-pill {
+            display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;
+            margin-top: 3px; padding: 2px 7px; border-radius: 6px;
+            background: #eef2ff; border: 1px solid #c7d2fe; color: #3730a3;
+            font-weight: 800; line-height: 1.25;
+        }
+        .a4-may-cond {
+            font-weight: 700; color: #4338ca; opacity: 0.9; margin-top: 2px; line-height: 1.2;
+        }
+        .grayscale-mode .a4-may-dual-pill {
+            background: #f1f5f9 !important; border-color: #475569 !important; color: #0f172a !important;
+        }
+        .grayscale-mode .a4-may-cond { color: #1e293b !important; }
     `;
     document.head.appendChild(st);
 }
@@ -340,7 +355,8 @@ function obtenerClaveVariantePdf(prodId, v, idx) {
 function obtenerPreciosVariantePdf(prod, v) {
     const c = window.pdfConfig;
     const pNormBase = Number(prod.precioNormal) || 0;
-    const pMayBase = Number(prod.precioMayorista) || 0;
+    const pMayVar = Number(v?.precioMayorista) || 0;
+    const pMayBase = pMayVar > 0 ? pMayVar : (Number(prod.precioMayorista) || 0);
 
     if (c.precioModo === 'mayorista') {
         const val = pMayBase > 0 ? pMayBase : ((Number(v?.precio) > 0) ? Number(v.precio) : pNormBase);
@@ -389,6 +405,58 @@ function inyectarControlesVariantesEnPanelContenidoPdf() {
         renderizarSelectorVariantesPdf();
         renderizarVisorPdf();
     });
+
+    // 1. Inyectar modo "Público + Mayorista (Dual)" en el selector de precio
+    const selPrecio = document.getElementById('pdf-precio-modo');
+    if (selPrecio && !selPrecio.querySelector('option[value="dual"]')) {
+        const optDual = document.createElement('option');
+        optDual.value = 'dual';
+        optDual.textContent = 'Público + Mayorista (Dual)';
+        const optMay = selPrecio.querySelector('option[value="mayorista"]');
+        if (optMay) optMay.insertAdjacentElement('afterend', optDual);
+        else selPrecio.appendChild(optDual);
+    }
+
+    // 2. Casilla "Ocultar productos sin precio mayorista" (visible en modo Solo Mayorista)
+    if (selPrecio && !document.getElementById('pdf-ocultar-sin-mayorista')) {
+        const campoSel = selPrecio.closest('.pdf-field') || selPrecio.parentElement;
+        const wrap = document.createElement('label');
+        wrap.id = 'pdf-wrap-ocultar-sin-may';
+        wrap.style.cssText = 'display:none; align-items:center; justify-content:space-between; gap:0.5rem; margin:0.45rem 0 0.6rem; padding:0.45rem 0.65rem; border-radius:9px; background:#eef2ff; border:1px solid #c7d2fe; font-size:0.74rem; font-weight:700; color:#3730a3; cursor:pointer;';
+        wrap.innerHTML = `
+            <span>🏷️ Ocultar productos sin precio mayorista</span>
+            <input type="checkbox" id="pdf-ocultar-sin-mayorista">
+        `;
+        campoSel?.insertAdjacentElement('afterend', wrap);
+        wrap.querySelector('#pdf-ocultar-sin-mayorista')?.addEventListener('change', (e) => {
+            window.pdfConfig.ocultarSinMayorista = e.target.checked;
+            guardarConfigPdf(true);
+            renderizarVisorPdf();
+        });
+    }
+
+    // 3. Interruptor "Mostrar condición mayorista (Mín. X u.)" en pestaña Capas
+    const chkUnit = document.getElementById('pdf-show-unit-price');
+    if (chkUnit && !document.getElementById('pdf-show-cond-may')) {
+        const rowUnit = chkUnit.closest('label, .pdf-switch-row, .pdf-check-row') || chkUnit.parentElement;
+        if (rowUnit && rowUnit.parentElement) {
+            const clone = rowUnit.cloneNode(true);
+            const inp = clone.querySelector('input[type="checkbox"]');
+            if (inp) {
+                inp.id = 'pdf-show-cond-may';
+                inp.checked = window.pdfConfig.showCondicionMayorista !== false;
+            }
+            const spanTxt = clone.querySelector('span');
+            if (spanTxt) spanTxt.textContent = 'Mostrar condición mayorista (Mín. X u.)';
+            else clone.childNodes.forEach(n => { if (n.nodeType === 3 && n.textContent.trim()) n.textContent = ' Mostrar condición mayorista (Mín. X u.)'; });
+            rowUnit.insertAdjacentElement('afterend', clone);
+            clone.querySelector('#pdf-show-cond-may')?.addEventListener('change', (e) => {
+                window.pdfConfig.showCondicionMayorista = e.target.checked;
+                guardarConfigPdf(true);
+                renderizarVisorPdf();
+            });
+        }
+    }
 }
 
 function renderizarSelectorVariantesPdf() {
@@ -806,6 +874,7 @@ function obtenerProductosFiltradosYOrdenadosPdf() {
         if (!tieneVariantes || modoVar === 'oculto') {
             if (c.ocultarSinStock && (Number(p.stock) || 0) <= 0) return;
             if (c.soloOfertas && !(Number(p.precioOferta) > 0 && Number(p.precioOferta) < Number(p.precioNormal))) return;
+            if (c.precioModo === 'mayorista' && c.ocultarSinMayorista && !(Number(p.precioMayorista) > 0)) return;
             lista.push(p);
             return;
         }
@@ -819,6 +888,7 @@ function obtenerProductosFiltradosYOrdenadosPdf() {
             if (c.ocultarSinStock && (Number(v.stock) || 0) <= 0) return;
             const pr = obtenerPreciosVariantePdf(p, v);
             if (c.soloOfertas && !pr.tieneOferta) return;
+            if (c.precioModo === 'mayorista' && c.ocultarSinMayorista && !pr.esMayorista) return;
             variantesActivas.push({ ...v, _varIdxOriginal: idx });
         });
 
@@ -841,6 +911,7 @@ function obtenerProductosFiltradosYOrdenadosPdf() {
                     sku: v.sku || p.sku,
                     precioNormal: pr.precioNormal,
                     precioOferta: pr.precioOferta,
+                    precioMayorista: Number(v.precioMayorista) > 0 ? Number(v.precioMayorista) : (Number(p.precioMayorista) || 0),
                     stock: Math.max(0, Number(v.stock) || 0),
                     imagenes: imagenesExp,
                     variantesDetalle: [],
@@ -990,6 +1061,9 @@ function sincronizarControlesDesdeConfig() {
     setChk('pdf-ocultar-sinstock', c.ocultarSinStock);
     setChk('pdf-solo-ofertas', c.soloOfertas);
     setChk('pdf-show-cat-headers', c.showCatHeaders);
+    setChk('pdf-ocultar-sin-mayorista', c.ocultarSinMayorista);
+    const wrapSinMay = document.getElementById('pdf-wrap-ocultar-sin-may');
+    if (wrapSinMay) wrapSinMay.style.display = c.precioModo === 'mayorista' ? 'flex' : 'none';
 
     // Layout e Imagen
     setVal('pdf-range-margen', c.margenMm);
@@ -1063,6 +1137,7 @@ function sincronizarControlesDesdeConfig() {
     setChk('pdf-show-stock', c.showStock);
     setChk('pdf-show-oferta', c.showOferta);
     setChk('pdf-show-unit-price', c.showUnitPrice);
+    setChk('pdf-show-cond-may', c.showCondicionMayorista !== false);
     setVal('pdf-header-nombre', c.headerNombre);
     setVal('pdf-header-sub', c.headerSub);
     setVal('pdf-header-contacto', c.headerContacto);
@@ -1334,7 +1409,13 @@ function inicializarEventosDisenoPdf() {
         });
     };
 
-    enlazarSelect('pdf-precio-modo', 'precioModo');
+    document.getElementById('pdf-precio-modo')?.addEventListener('change', (e) => {
+        window.pdfConfig.precioModo = e.target.value;
+        const wrapSinMay = document.getElementById('pdf-wrap-ocultar-sin-may');
+        if (wrapSinMay) wrapSinMay.style.display = e.target.value === 'mayorista' ? 'flex' : 'none';
+        guardarConfigPdf(true);
+        renderizarVisorPdf();
+    });
     enlazarSelect('pdf-orden-productos', 'orden');
     enlazarCheckbox('pdf-ocultar-sinstock', 'ocultarSinStock');
     enlazarCheckbox('pdf-solo-ofertas', 'soloOfertas');
@@ -2097,22 +2178,33 @@ function construirHtmlTarjetaA4(prod, esLista) {
         : '';
     const stockFormateado = formatearStockPdf(prod.stock, prod.familiaMedicion, prod.unidadMedida);
 
+    const precioMayProd = Number(prod.precioMayorista) || 0;
+    const minMayProd = Number(prod.mayoristaMinCant) || 0;
+    const tieneVarsCompact = Array.isArray(prod._variantesVisiblesPdf) && prod._variantesVisiblesPdf.length > 0;
+    const combVarsMay = prod.mayoristaCombinarVariantes !== false;
+    const condMayTxt = (c.showCondicionMayorista !== false && precioMayProd > 0 && minMayProd > 0)
+        ? `Mín. ${minMayProd} ${abrevUnidad}${(tieneVarsCompact && combVarsMay) ? ' • Combinable' : ''}`
+        : '';
+
     let precioHtml = '';
     if (c.precioModo === 'mayorista') {
-        const precioMay = Number(prod.precioMayorista) || 0;
-        const valor = precioMay > 0 ? precioMay : (varInfo.preciosDistintos ? varInfo.precioMin : (Number(prod.precioNormal) || 0));
-        const prefDesde = (precioMay <= 0 && varInfo.preciosDistintos) ? `<span style="font-size:${Math.max(7.5, Math.round(sizePrecioEsc * 0.58))}px; font-weight:700; opacity:0.78; margin-right:3px;">Desde</span>` : '';
+        const valor = precioMayProd > 0 ? precioMayProd : (varInfo.preciosDistintos ? varInfo.precioMin : (Number(prod.precioNormal) || 0));
+        const prefDesde = (precioMayProd <= 0 && varInfo.preciosDistintos) ? `<span style="font-size:${Math.max(7.5, Math.round(sizePrecioEsc * 0.58))}px; font-weight:700; opacity:0.78; margin-right:3px;">Desde</span>` : '';
         const txt = `$${valor.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
         precioHtml = `
-            <div class="a4-price-wrap">
-                <span class="a4-price-main" style="font-size: ${sizePrecioEsc}px; color: ${c.colorPrecio};">${prefDesde}${txt}${unidadPrecioHtml}</span>
-                ${precioMay > 0 ? '<span class="a4-price-tag">MAYORISTA</span>' : ''}
+            <div>
+                <div class="a4-price-wrap">
+                    <span class="a4-price-main" style="font-size: ${sizePrecioEsc}px; color: ${c.colorPrecio};">${prefDesde}${txt}${unidadPrecioHtml}</span>
+                    ${precioMayProd > 0 ? '<span class="a4-price-tag">MAYORISTA</span>' : ''}
+                </div>
+                ${condMayTxt ? `<div class="a4-may-cond" style="font-size: ${Math.max(7, Math.round(sizeDescEsc * 0.88))}px;">🏷️ ${escaparHtmlPdf(condMayTxt)}</div>` : ''}
             </div>
         `;
-    } else if (c.precioModo === 'publico') {
+    } else if (c.precioModo === 'publico' || c.precioModo === 'dual') {
+        let publicoInner = '';
         if (varInfo.preciosDistintos) {
             const txtMin = `$${varInfo.precioMin.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
-            precioHtml = `
+            publicoInner = `
                 <div class="a4-price-wrap">
                     <span class="a4-price-main" style="font-size: ${sizePrecioEsc}px; color: ${c.colorPrecio};">
                         <span style="font-size:${Math.max(7.5, Math.round(sizePrecioEsc * 0.58))}px; font-weight:700; opacity:0.78; margin-right:3px;">Desde</span>${txtMin}${unidadPrecioHtml}
@@ -2126,13 +2218,30 @@ function construirHtmlTarjetaA4(prod, esLista) {
             const precioTxt = `$${finalVal.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
             const oldTxt = `$${(Number(prod.precioNormal) || 0).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
             const hayOfSimple = Number(prod.precioOferta) > 0 && Number(prod.precioOferta) < Number(prod.precioNormal);
-            precioHtml = `
+            publicoInner = `
                 <div class="a4-price-wrap">
                     <span class="a4-price-main" style="font-size: ${sizePrecioEsc}px; color: ${c.colorPrecio};">${precioTxt}${unidadPrecioHtml}</span>
                     ${hayOfSimple ? `<span class="a4-price-old" style="font-size: ${Math.max(7, Math.round(sizePrecioEsc * 0.65))}px;">${oldTxt}</span>` : ''}
                 </div>
             `;
         }
+
+        let dualMayHtml = '';
+        if (c.precioModo === 'dual' && precioMayProd > 0) {
+            const mayTxt = `$${precioMayProd.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+            const condInline = (c.showCondicionMayorista !== false && minMayProd > 0)
+                ? ` (${minMayProd}+ ${escaparHtmlPdf(abrevUnidad)}${(tieneVarsCompact && combVarsMay) ? ' comb.' : ''})`
+                : '';
+            dualMayHtml = `
+                <div>
+                    <span class="a4-may-dual-pill" style="font-size: ${Math.max(7.2, Math.round(sizePrecioEsc * 0.62))}px;">
+                        🏷️ May.${condInline}: ${mayTxt}
+                    </span>
+                </div>
+            `;
+        }
+
+        precioHtml = `<div>${publicoInner}${dualMayHtml}</div>`;
     }
 
     const imgBoxStyle = esLateral
@@ -2143,7 +2252,7 @@ function construirHtmlTarjetaA4(prod, esLista) {
         ? ''
         : `
             <div class="a4-card-img-box" style="${imgBoxStyle}">
-                ${(tieneOferta && c.showOferta && c.precioModo === 'publico') ? '<span class="a4-badge-offer">OFERTA</span>' : ''}
+                ${(tieneOferta && c.showOferta && (c.precioModo === 'publico' || c.precioModo === 'dual')) ? '<span class="a4-badge-offer">OFERTA</span>' : ''}
                 <img src="${foto}" alt="${escaparHtmlPdf(prod.nombre)}" style="object-fit: ${c.aspectoFoto}; object-position: center center; border-radius: ${imgRadius}px;">
             </div>
         `;

@@ -2941,6 +2941,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 },
                 {
                     tipo: 'green',
+                    icono: '🏷️',
+                    titulo: 'Precio Mayorista Inteligente (Tickets Mixtos)',
+                    cuerpo: 'Si un producto tiene <strong>Precio Mayorista</strong>, el POS muestra la pastilla <strong>Min. / May.</strong> en su renglón para mezclar artículos mayoristas y minoristas en el mismo ticket. Cargando un <strong>Mín. Mayorista</strong> (incluso combinando variantes) o asignando un cliente con perfil <strong>🏢 Mayorista</strong>, la tarifa se activa sola y siempre respeta el mejor precio frente a ofertas.'
+                },
+                {
+                    tipo: 'green',
                     icono: '📒',
                     titulo: 'Ventas a Crédito / Cuenta Corriente (Fiado)',
                     cuerpo: 'Seleccioná un cliente en la parte superior del ticket para ver su deuda actual y cupo disponible. Al elegir <strong>Cuenta Corriente</strong> (total o parcial), el saldo se suma automáticamente a su ficha en <em>Clientes</em>.'
