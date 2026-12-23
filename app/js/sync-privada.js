@@ -398,6 +398,8 @@
             ...prodSinPdf,
             proveedor: provMatch ? provMatch.nombre : (prodSinPdf.proveedor || 'Sin proveedor'),
             proveedorId: proveedorIdSync,
+            precio: Number(prodSinPdf.precioNormal) || 0,
+            precio_costo: Number(prodSinPdf.precioCosto) || 0,
             precioMayorista: Math.max(0, Number(prodSinPdf.precioMayorista) || 0),
             mayoristaMinCant: Math.max(0, Math.round((Number(prodSinPdf.mayoristaMinCant) || 0) * 1000) / 1000),
             mayoristaCombinarVariantes: prodSinPdf.mayoristaCombinarVariantes !== false,
@@ -508,6 +510,9 @@
             descripcion: descVal,
             familia: familiaFinal,
             familiaMedicion: familiaFinal,
+            precioNormal: precioNorm,
+            precioOferta: precioOf,
+            precioCosto: precioCost,
             precioMayorista: Math.max(0, Number(remotoSinPdf.precioMayorista ?? base.precioMayorista) || 0),
             mayoristaMinCant: Math.max(0, Math.round((Number(remotoSinPdf.mayoristaMinCant ?? base.mayoristaMinCant) || 0) * 1000) / 1000),
             mayoristaCombinarVariantes: remotoSinPdf.mayoristaCombinarVariantes !== undefined
@@ -520,7 +525,22 @@
             stockMinimo: (remotoSinPdf.umbralCritico !== undefined && remotoSinPdf.umbralCritico !== '' && remotoSinPdf.umbralCritico !== null)
                 ? Number(remotoSinPdf.umbralCritico)
                 : (Number(remotoSinPdf.stockMinimo ?? base.stockMinimo ?? 5) || 5),
-            unidadMedida: String(remotoSinPdf.unidadMedida || remotoSinPdf.unidadVenta || base.unidadMedida || 'Unidad').trim(),
+            unidadMedida: (() => {
+                const rawU = String(remotoSinPdf.unidadMedida || remotoSinPdf.unidadVenta || base.unidadMedida || 'Unidad').trim();
+                const low = rawU.toLowerCase();
+                if (!rawU || low === 'u' || low === 'u.' || low === 'unidad') return 'Unidad';
+                if (low === 'pck' || low === 'pack') return 'Pack';
+                if (low === 'doc' || low === 'doc.' || low === 'docena') return 'Docena';
+                if (low === 'par') return 'Par';
+                if (low === 'kg' || low.includes('kilogramo')) return 'Kilogramo (Kg)';
+                if (low === 'g' || low === 'gr' || low.includes('gramo')) return 'Gramo (g)';
+                if (low === 'l' || low.includes('litro')) return 'Litro (L)';
+                if (low === 'ml' || low.includes('mililitro')) return 'Mililitro (ml)';
+                if (low === 'm' || low === 'metro' || low === 'metro (m)') return 'Metro (m)';
+                if (low === 'cm' || low.includes('centimetro') || low.includes('centímetro')) return 'Centímetro (cm)';
+                if (low === 'm2' || low === 'm²' || low.includes('cuadrado')) return 'Metro Cuadrado (m²)';
+                return rawU;
+            })(),
             esCombo,
             comboItems: comboItemsNorm,
             precioSeparado: esCombo ? Math.max(0, Number(remotoSinPdf.precioSeparado) || 0) : 0,
@@ -551,6 +571,8 @@
             telefono: String(cli.telefono || '').trim(),
             domicilio,
             direccion: domicilio,
+            notas: String(cli.notas || '').trim(),
+            saldoActual: saldo,
             perfilComercial: ['mayorista', 'mixto'].includes(String(cli.perfilComercial || '').toLowerCase())
                 ? String(cli.perfilComercial).toLowerCase()
                 : 'minorista',
@@ -650,6 +672,8 @@
             domicilio,
             direccion: domicilio,
             notas: String(remoto.notas ?? localPrev?.notas ?? '').trim(),
+            vip: remoto.vip !== undefined ? !!remoto.vip : !!localPrev?.vip,
+            cupoMaximo: remoto.cupoMaximo !== undefined ? (Number(remoto.cupoMaximo) || 0) : (localPrev?.cupoMaximo ?? 20000),
             perfilComercial: remoto.perfilComercial !== undefined
                 ? (['mayorista', 'mixto'].includes(String(remoto.perfilComercial || '').toLowerCase()) ? String(remoto.perfilComercial).toLowerCase() : 'minorista')
                 : (localPrev?.perfilComercial || 'minorista'),
