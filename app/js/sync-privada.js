@@ -34,6 +34,7 @@
     const DOCUMENTOS_CONFIG = {
         cat_alogo_categorias_v1:          { docId: 'categorias', isArray: true },
         cat_alogo_especiales_cfg_v1:      { docId: 'pedidos_especiales' },
+        cat_alogo_catweb_mensajes_v1:     { docId: 'catweb_mensajes' },
         cat_alogo_sistema_cfg_v1:         { docId: 'sistema' },
         cat_alogo_sistema_pro_v1:         { docId: 'sistema_pro' },
         cat_alogo_medios_pago_v1:         { docId: 'medios_pago' },

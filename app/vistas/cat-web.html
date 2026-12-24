@@ -113,6 +113,9 @@
                             <input type="checkbox" id="cw-chk-sonido" checked>
                             <span>🔔 Alerta sonora</span>
                         </label>
+                        <button type="button" class="cw-btn cw-btn-light cw-btn-sm" id="btn-cw-plantillas-wa" title="Personalizar los mensajes de WhatsApp por etapa (se sincronizan con la App)">
+                            💬 Plantillas WA
+                        </button>
                         <button type="button" class="cw-btn cw-btn-light cw-btn-sm" id="btn-cw-limpiar-cerrados" title="Eliminar en lote pedidos cancelados o despachados">
                             🧹 Limpiar cerrados
                         </button>
@@ -132,11 +135,12 @@
                     </select>
                 </div>
 
-                <!-- PESTAÑAS DE ESTADO (INCLUYE CANCELADOS) -->
+                <!-- PESTAÑAS DE ESTADO (LOGÍSTICA + AUDITORÍA SIN COBRAR) -->
                 <div class="cw-radar-tabs" id="cw-radar-tabs">
                     <button type="button" class="cw-rtab active" data-rtab="todos">Todos (<span id="cw-rcnt-todos">0</span>)</button>
                     <button type="button" class="cw-rtab" data-rtab="pendientes">Pendientes (<span id="cw-rcnt-pendientes">0</span>)</button>
-                    <button type="button" class="cw-rtab" data-rtab="facturados">Facturados POS (<span id="cw-rcnt-facturados">0</span>)</button>
+                    <button type="button" class="cw-rtab" data-rtab="listos">Listos / En camino (<span id="cw-rcnt-listos">0</span>)</button>
+                    <button type="button" class="cw-rtab" data-rtab="sin_cobrar">⏳ Sin cobrar (<span id="cw-rcnt-sincobrar">0</span>)</button>
                     <button type="button" class="cw-rtab" data-rtab="despachados">Despachados (<span id="cw-rcnt-despachados">0</span>)</button>
                     <button type="button" class="cw-rtab" data-rtab="cancelados">Cancelados (<span id="cw-rcnt-cancelados">0</span>)</button>
                 </div>
@@ -544,6 +548,90 @@
                 <button type="submit" class="cw-btn cw-btn-primary">💾 Guardar y Conectar Radar</button>
             </footer>
         </form>
+    </div>
+</div>
+
+<!-- ==========================================
+     MODAL 7: EDITOR DE PLANTILLAS DE MENSAJES (WHATSAPP CAT-WEB)
+     ========================================== -->
+<div class="cw-modal-overlay" id="modal-cw-wa-templates" aria-hidden="true">
+    <div class="cw-modal-box cw-modal-lg" role="dialog" aria-labelledby="cw-wa-tpl-title">
+        <header class="cw-modal-head">
+            <div>
+                <h3 id="cw-wa-tpl-title">💬 Plantillas de Mensajes (WhatsApp Cat-Web)</h3>
+                <p>Personalizá cada aviso con formato, variables y vista previa en vivo. Se sincronizan automáticamente con tu App Android.</p>
+            </div>
+            <button type="button" class="cw-close-btn" id="btn-cw-cerrar-wa-tpl">✕</button>
+        </header>
+
+        <div class="cw-modal-body">
+            <!-- TABS DE LAS 5 ETAPAS -->
+            <div class="cw-wa-editor-tabs" id="cw-wa-editor-tabs">
+                <button type="button" class="cw-wa-etab active" data-watab="preparando">🍳 Preparando</button>
+                <button type="button" class="cw-wa-etab" data-watab="listo">🏪 Listo Retiro</button>
+                <button type="button" class="cw-wa-etab" data-watab="en_camino">🛵 En Camino</button>
+                <button type="button" class="cw-wa-etab" data-watab="pago">💳 Pedir Pago / Alias</button>
+                <button type="button" class="cw-wa-etab" data-watab="entregado">✅ Entregado</button>
+            </div>
+
+            <!-- BARRA DE FORMATO, EMOJIS, PRESETS Y VARIABLES -->
+            <div class="cw-wa-toolbar-box">
+                <div class="cw-wa-toolbar-row">
+                    <div class="cw-wa-tool-group">
+                        <button type="button" class="cw-wa-tbtn" data-wafmt="*" title="Negrita (*texto*)"><strong>B</strong></button>
+                        <button type="button" class="cw-wa-tbtn" data-wafmt="_" title="Cursiva (_texto_)"><em>I</em></button>
+                        <button type="button" class="cw-wa-tbtn" data-wafmt="~" title="Tachado (~texto~)"><s>S</s></button>
+                        <button type="button" class="cw-wa-tbtn" data-wafmt="```" title="Monoespaciado">&lt;/&gt;</button>
+                    </div>
+                    <div class="cw-wa-tool-group">
+                        <button type="button" class="cw-wa-tbtn" data-waemoji="👋">👋</button>
+                        <button type="button" class="cw-wa-tbtn" data-waemoji="🍳">🍳</button>
+                        <button type="button" class="cw-wa-tbtn" data-waemoji="🏪">🏪</button>
+                        <button type="button" class="cw-wa-tbtn" data-waemoji="🛵">🛵</button>
+                        <button type="button" class="cw-wa-tbtn" data-waemoji="💳">💳</button>
+                        <button type="button" class="cw-wa-tbtn" data-waemoji="✅">✅</button>
+                        <button type="button" class="cw-wa-tbtn" data-waemoji="🙌">🙌</button>
+                    </div>
+                    <div class="cw-wa-tool-group" style="margin-left:auto;">
+                        <button type="button" class="cw-wa-preset-btn" data-wapreset="directo">Directo</button>
+                        <button type="button" class="cw-wa-preset-btn" data-wapreset="formal">Formal</button>
+                        <button type="button" class="cw-wa-preset-btn" data-wapreset="detallado">Detallado</button>
+                        <button type="button" class="cw-wa-tbtn" id="btn-cw-wa-reset" title="Restablecer plantilla actual">↺ Restablecer</button>
+                    </div>
+                </div>
+
+                <div class="cw-wa-vars-row">
+                    <span class="cw-wa-vars-lbl">Insertar variable:</span>
+                    <button type="button" class="cw-wa-var-chip" data-wavar="{cliente}">{cliente}</button>
+                    <button type="button" class="cw-wa-var-chip" data-wavar="{codigo}">{codigo}</button>
+                    <button type="button" class="cw-wa-var-chip" data-wavar="{comercio}">{comercio}</button>
+                    <button type="button" class="cw-wa-var-chip" data-wavar="{total}">{total}</button>
+                    <button type="button" class="cw-wa-var-chip" data-wavar="{medio_pago}">{medio_pago}</button>
+                    <button type="button" class="cw-wa-var-chip" data-wavar="{estado_pago}">{estado_pago}</button>
+                    <button type="button" class="cw-wa-var-chip" data-wavar="{direccion}">{direccion}</button>
+                    <button type="button" class="cw-wa-var-chip" data-wavar="{vuelto}">{vuelto}</button>
+                    <button type="button" class="cw-wa-var-chip" data-wavar="{alias}">{alias}</button>
+                    <button type="button" class="cw-wa-var-chip" data-wavar="{productos}">{productos}</button>
+                    <button type="button" class="cw-wa-var-chip" data-wavar="{link_tienda}">{link_tienda}</button>
+                </div>
+            </div>
+
+            <!-- EDITOR DE TEXTO -->
+            <textarea id="cw-wa-tpl-textarea" class="cw-input cw-mono" rows="5" placeholder="Escribí tu mensaje personalizado..."></textarea>
+
+            <!-- VISTA PREVIA EN VIVO TIPO WHATSAPP -->
+            <div>
+                <span class="cw-wa-prev-lbl">💬 Vista previa en vivo (así llegará por WhatsApp)</span>
+                <div class="cw-wa-preview-stage">
+                    <div class="cw-wa-bubble" id="cw-wa-tpl-preview"></div>
+                </div>
+            </div>
+
+            <footer class="cw-modal-footer">
+                <button type="button" class="cw-btn cw-btn-light" id="btn-cw-cancelar-wa-tpl">Cerrar</button>
+                <button type="button" class="cw-btn cw-btn-primary" id="btn-cw-guardar-wa-tpl">💾 Guardar Plantillas (PC + App)</button>
+            </footer>
+        </div>
     </div>
 </div>
 

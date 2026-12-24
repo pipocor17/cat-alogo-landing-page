@@ -1678,3 +1678,218 @@
     font-weight: 800;
 }
 
+/* ==========================================================================
+   OMS PRO (OPCIÓN 3): LOGÍSTICA + COBRO DESACOPLADOS Y EDITOR PLANTILLAS WA
+   ========================================================================== */
+.cw-order-card.st-listo {
+    border-color: #34d399;
+    background: #f0fdf9;
+}
+
+.cw-order-card.st-en_camino {
+    border-color: #60a5fa;
+    background: #f5f9ff;
+}
+
+.cw-st-pill.st-listo     { background: #d1fae5; color: #065f46; }
+.cw-st-pill.st-en_camino { background: #e0f2fe; color: #0369a1; }
+
+/* Insignia independiente de Estado de Cobro */
+.cw-pay-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.66rem;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+}
+.cw-pay-pill.is-paid {
+    background: #ecfdf5;
+    color: #047857;
+    border-color: #a7f3d0;
+}
+.cw-pay-pill.is-unpaid {
+    background: #fffbeb;
+    color: #b45309;
+    border-color: #fde68a;
+}
+
+/* Botón dividido (Split) de WhatsApp con menú rápido */
+.cw-wa-split {
+    position: relative;
+    display: inline-flex;
+    align-items: stretch;
+}
+.cw-wa-split .cw-wa-main-btn {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    border-right: none;
+}
+.cw-wa-split .cw-wa-caret-btn {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    padding-left: 0.45rem;
+    padding-right: 0.45rem;
+}
+.cw-wa-menu {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 6px);
+    min-width: 220px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 11px;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+    padding: 0.35rem;
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 60;
+}
+.cw-wa-split.is-open .cw-wa-menu {
+    display: flex;
+}
+.cw-wa-menu-item {
+    border: none;
+    background: transparent;
+    text-align: left;
+    padding: 0.45rem 0.65rem;
+    border-radius: 8px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: #1e293b;
+    cursor: pointer;
+    font-family: inherit;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+.cw-wa-menu-item:hover {
+    background: #f1f5f9;
+    color: #047857;
+}
+
+/* Editor Pro de Plantillas WhatsApp */
+.cw-wa-editor-tabs {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+.cw-wa-etab {
+    border: 1.5px solid #cbd5e1;
+    background: #ffffff;
+    color: #334155;
+    padding: 0.42rem 0.8rem;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.14s ease;
+}
+.cw-wa-etab.active {
+    background: #0f172a;
+    border-color: #0f172a;
+    color: #ffffff;
+}
+
+.cw-wa-toolbar-box {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 0.65rem 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+.cw-wa-toolbar-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+.cw-wa-tool-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-wrap: wrap;
+}
+.cw-wa-tbtn {
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
+    padding: 0.28rem 0.52rem;
+    border-radius: 7px;
+    font-size: 0.74rem;
+    cursor: pointer;
+    font-family: inherit;
+}
+.cw-wa-tbtn:hover { background: #e2e8f0; }
+
+.cw-wa-preset-btn {
+    border: 1px solid #bfdbfe;
+    background: #eff6ff;
+    color: #1d4ed8;
+    padding: 0.28rem 0.62rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: inherit;
+}
+.cw-wa-preset-btn:hover { background: #dbeafe; }
+
+.cw-wa-vars-row {
+    display: flex;
+    align-items: center;
+    gap: 0.32rem;
+    flex-wrap: wrap;
+}
+.cw-wa-vars-lbl {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #475569;
+    margin-right: 0.2rem;
+}
+.cw-wa-var-chip {
+    border: 1px solid #c7d2fe;
+    background: #ffffff;
+    color: #3730a3;
+    padding: 0.2rem 0.52rem;
+    border-radius: 999px;
+    font-size: 0.71rem;
+    font-weight: 700;
+    font-family: ui-monospace, monospace;
+    cursor: pointer;
+}
+.cw-wa-var-chip:hover {
+    background: #eef2ff;
+    border-color: #818cf8;
+}
+
+.cw-wa-prev-lbl {
+    display: block;
+    font-size: 0.74rem;
+    font-weight: 800;
+    color: #334155;
+    margin-bottom: 0.35rem;
+}
+.cw-wa-preview-stage {
+    background: #efeae2;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    padding: 0.9rem;
+}
+.cw-wa-bubble {
+    background: #d9fdd3;
+    color: #111b21;
+    border-radius: 12px;
+    padding: 0.85rem 1rem;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+

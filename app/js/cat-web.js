@@ -492,7 +492,7 @@ function renderizarTodoCatWeb() {
     const hoyStr = new Date().toISOString().slice(0, 10);
     const pedidosHoy = pedidos.filter(p => String(p.fecha || '').slice(0, 10) === hoyStr && p.estado !== 'cancelado');
     const montoHoy = pedidosHoy.reduce((a, p) => a + (Number(p.total) || 0), 0);
-    const pendientes = pedidos.filter(p => p.estado === 'nuevo' || p.estado === 'preparando');
+    const pendientes = pedidos.filter(p => ['nuevo', 'preparando', 'listo', 'en_camino'].includes(obtenerEstadoLogisticoPedidoCw(p)));
     const montoPend = pendientes.reduce((a, p) => a + (Number(p.total) || 0), 0);
 
     const setTxt = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
@@ -1775,6 +1775,116 @@ function simularPedidoWebPruebaCw() {
     renderizarTodoCatWeb();
 }
 
+const STORAGE_KEY_CW_WA_TEMPLATES = 'cat_alogo_catweb_mensajes_v1';
+
+const CW_WA_PRESETS = {
+    directo: {
+        preparando: '¡Hola {cliente}! 👋 Recibimos tu pedido *{codigo}* en *{comercio}* por *{total}*. Ya lo estamos preparando 🙌',
+        listo: '¡Hola {cliente}! 🏪 Tu pedido *{codigo}* de *{comercio}* ya está *LISTO para retirar* por el local.\nTotal: *{total}* ({estado_pago}) 👍',
+        en_camino: '¡Hola {cliente}! 🛵 Tu pedido *{codigo}* de *{comercio}* ya *salió en camino* hacia *{direccion}*.\nTotal: *{total}* ({estado_pago}).',
+        pago: '¡Hola {cliente}! 💳 Te pasamos los datos para abonar tu pedido *{codigo}* en *{comercio}*:\nTotal: *{total}*\nAlias / CBU: *{alias}*\nCuando transfieras, envianos el comprobante por acá 🙌',
+        entregado: '¡Hola {cliente}! ✅ Gracias por tu compra en *{comercio}* (Pedido *{codigo}*). ¡Esperamos volver a verte pronto!\nCatálogo: {link_tienda}'
+    },
+    formal: {
+        preparando: 'Estimado/a {cliente}, confirmamos la recepción de su pedido *{codigo}* en *{comercio}* por un total de *{total}*. Actualmente se encuentra en preparación.',
+        listo: 'Estimado/a {cliente}, le informamos que su pedido *{codigo}* de *{comercio}* ya se encuentra disponible para retirar en nuestro local. Importe: *{total}* ({estado_pago}).',
+        en_camino: 'Estimado/a {cliente}, su pedido *{codigo}* de *{comercio}* ya fue despachado hacia *{direccion}*. Importe: *{total}* ({estado_pago}).',
+        pago: 'Estimado/a {cliente}, para confirmar su pedido *{codigo}* en *{comercio}* por *{total}*, puede realizar la transferencia a:\n*{alias}*\nAguardamos su comprobante. Muchas gracias.',
+        entregado: 'Estimado/a {cliente}, agradecemos su compra en *{comercio}* (Pedido *{codigo}*). Quedamos a su disposición en {link_tienda}.'
+    },
+    detallado: {
+        preparando: '¡Hola {cliente}! 👋 Confirmamos tu pedido *{codigo}* en *{comercio}*.\n\n*Detalle:*\n{productos}\n\n💰 Total: *{total}* • Medio: {medio_pago}\n🍳 Ya lo estamos preparando 🙌',
+        listo: '¡Hola {cliente}! 🏪 Tu pedido *{codigo}* en *{comercio}* ya está *LISTO PARA RETIRAR*.\n\n*Resumen:*\n{productos}\n\n💰 Total: *{total}*\n📌 Estado: {estado_pago}{vuelto}\n¡Te esperamos!',
+        en_camino: '¡Hola {cliente}! 🛵 Tu pedido *{codigo}* de *{comercio}* ya *salió en camino*.\n📍 Destino: *{direccion}*\n💰 Total: *{total}* ({estado_pago}){vuelto}\n¡En minutos llega!',
+        pago: '¡Hola {cliente}! 💳 Para avanzar con tu pedido *{codigo}* en *{comercio}*:\n\n{productos}\n\n💰 Total a abonar: *{total}*\n🏦 Alias / CBU: *{alias}*\nEnvianos el comprobante por este chat 🙌',
+        entregado: '¡Hola {cliente}! ✅ Tu pedido *{codigo}* de *{comercio}* fue entregado.\n¡Muchas gracias por elegirnos! 🙌\nPodés ver novedades y hacer nuevos pedidos en: {link_tienda}'
+    }
+};
+
+function obtenerPlantillasWaCatWeb() {
+    const base = { ...CW_WA_PRESETS.directo };
+    try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_CW_WA_TEMPLATES) || 'null');
+        if (raw && typeof raw === 'object') {
+            Object.keys(base).forEach(k => {
+                if (typeof raw[k] === 'string' && raw[k].trim()) base[k] = raw[k];
+            });
+        }
+    } catch { /* defaults */ }
+    return base;
+}
+
+function guardarPlantillasWaCatWeb(tpls) {
+    const clean = {
+        ...CW_WA_PRESETS.directo,
+        ...(tpls || {}),
+        updatedAtMs: Date.now()
+    };
+    localStorage.setItem(STORAGE_KEY_CW_WA_TEMPLATES, JSON.stringify(clean));
+    return clean;
+}
+
+function obtenerEstadoCobroPedidoCw(p) {
+    if (!p) return 'pendiente';
+    if (p.estadoCobro === 'cobrado') return 'cobrado';
+    if (p.ticketPosNumero) return 'cobrado';
+    if (p.estado === 'facturado') return 'cobrado';
+    return 'pendiente';
+}
+
+function obtenerEstadoLogisticoPedidoCw(p) {
+    if (!p) return 'nuevo';
+    const est = String(p.estado || 'nuevo').toLowerCase();
+    if (est === 'facturado') return p.estadoLogistico || 'listo';
+    if (['nuevo', 'preparando', 'listo', 'en_camino', 'despachado', 'cancelado'].includes(est)) return est;
+    return 'nuevo';
+}
+
+function renderizarMensajeWaCatWeb(clave, pedido) {
+    const cfg = obtenerConfigCatWeb();
+    const tpls = obtenerPlantillasWaCatWeb();
+    const raw = tpls[clave] || CW_WA_PRESETS.directo[clave] || CW_WA_PRESETS.directo.preparando;
+
+    const cobrado = obtenerEstadoCobroPedidoCw(pedido) === 'cobrado';
+    const estadoPagoTxt = cobrado
+        ? 'Pagado ✅'
+        : (pedido.modalidad === 'envio' ? 'A abonar al recibir' : 'A abonar al retirar');
+
+    const pagaCon = Number(pedido.pagaCon ?? pedido.pagoCon) || 0;
+    const totalNum = Number(pedido.total) || 0;
+    const vueltoTxt = (pagaCon > totalNum && String(pedido.medioPago || '').toLowerCase().includes('efectivo'))
+        ? `\n💵 Paga con ${formatearArsCw(pagaCon)} • Vuelto: ${formatearArsCw(pagaCon - totalNum)}`
+        : '';
+
+    const productosTxt = (pedido.items || [])
+        .map(it => `• ${it.cantidad}× ${it.nombre}`)
+        .join('\n') || '• Pedido Cat-Web';
+
+    const aliasTxt = cfg.pagoAliasCbu
+        ? `${cfg.pagoAliasCbu}${cfg.pagoTitular ? ` (${cfg.pagoTitular})` : ''}`
+        : 'Consultar alias en este chat';
+
+    const mapa = {
+        '{cliente}': pedido.clienteNombre || 'Cliente',
+        '{codigo}': pedido.codigo || '#WEB',
+        '{comercio}': cfg.nombre || 'Nuestra Tienda',
+        '{total}': formatearArsCw(totalNum),
+        '{medio_pago}': pedido.medioPago || 'Efectivo',
+        '{estado_pago}': estadoPagoTxt,
+        '{direccion}': pedido.direccion || 'tu domicilio',
+        '{vuelto}': vueltoTxt,
+        '{alias}': aliasTxt,
+        '{productos}': productosTxt,
+        '{link_tienda}': obtenerUrlPublicaCatWeb(cfg)
+    };
+
+    let salida = raw;
+    Object.entries(mapa).forEach(([k, v]) => {
+        salida = salida.split(k).join(String(v));
+    });
+    return salida;
+}
+
 function abrirModalTicketWebCw(pedidoId) {
     const pedido = obtenerPedidosCatWeb().find(p => p.id === pedidoId);
     const modal = document.getElementById('modal-cw-ticket');
@@ -1834,15 +1944,21 @@ function abrirModalTicketWebCw(pedidoId) {
         </div>
     `;
 
-    const yaFact = pedido.estado === 'facturado' || pedido.estado === 'despachado';
-    const canc = pedido.estado === 'cancelado';
+    const estLog = obtenerEstadoLogisticoPedidoCw(pedido);
+    const cobrado = obtenerEstadoCobroPedidoCw(pedido) === 'cobrado';
+    const cerrado = estLog === 'despachado' || estLog === 'cancelado';
+    const lblListo = pedido.modalidad === 'envio' ? '🛵 Salió en Camino' : '🔔 Listo para Retirar';
+    const actListo = pedido.modalidad === 'envio' ? 'en_camino' : 'listo';
+
     document.getElementById('cw-tk-footer').innerHTML = `
-        ${!yaFact && !canc ? `<button type="button" class="cw-btn cw-btn-danger-soft" data-tk-act="cancelar">✕ Cancelar</button>` : ''}
-        <button type="button" class="cw-btn cw-btn-light" data-tk-act="wa-smart">${yaFact ? '💬 Avisar Envío / Listo' : '💬 Avisar Preparando'}</button>
-        ${pedido.estado === 'nuevo' ? `<button type="button" class="cw-btn cw-btn-light" data-tk-act="preparar">👍 Preparar</button>` : ''}
-        ${!yaFact && !canc && !pedido.pedidoEspecialCodigo ? `<button type="button" class="cw-btn cw-btn-indigo" data-tk-act="a-especiales">📋 A Especiales</button>` : ''}
-        ${!yaFact && !canc ? `<button type="button" class="cw-btn cw-btn-primary" data-tk-act="facturar">🏪 Facturar en POS</button>` : ''}
-        ${pedido.estado === 'facturado' ? `<button type="button" class="cw-btn cw-btn-indigo" data-tk-act="despachar">📦 Despachado</button>` : ''}
+        ${!cerrado ? `<button type="button" class="cw-btn cw-btn-danger-soft" data-tk-act="cancelar">✕ Cancelar</button>` : ''}
+        <button type="button" class="cw-btn cw-btn-light" data-tk-act="wa-smart">💬 Avisar WhatsApp</button>
+        ${estLog === 'nuevo' ? `<button type="button" class="cw-btn cw-btn-light" data-tk-act="preparar">👍 Preparar</button>` : ''}
+        ${estLog === 'preparando' ? `<button type="button" class="cw-btn cw-btn-blue" data-tk-act="${actListo}">${lblListo}</button>` : ''}
+        ${!cerrado && !pedido.pedidoEspecialCodigo ? `<button type="button" class="cw-btn cw-btn-light" data-tk-act="a-especiales">📋 A Especiales</button>` : ''}
+        ${!cerrado && !cobrado && (estLog === 'nuevo' || estLog === 'preparando') ? `<button type="button" class="cw-btn cw-btn-primary" data-tk-act="facturar">🏪 Facturar en POS</button>` : ''}
+        ${(estLog === 'listo' || estLog === 'en_camino') && !cobrado ? `<button type="button" class="cw-btn cw-btn-primary" data-tk-act="cobrar_despachar">🏪 Cobrar y Despachar</button>` : ''}
+        ${(estLog === 'listo' || estLog === 'en_camino') && cobrado ? `<button type="button" class="cw-btn cw-btn-indigo" data-tk-act="despachar">📦 Marcar Despachado</button>` : ''}
     `;
 
     modal.classList.add('active');
@@ -1871,32 +1987,73 @@ function exigirCajaAbiertaCw(accionTexto, codigoPedido = '') {
     }
 }
 
-function despacharPedidoWebCw(pedidoId, cerrarModal = false) {
+function avanzarEstadoLogisticoCw(pedidoId, nuevoEstado, cerrarModal = false) {
     const pedidos = obtenerPedidosCatWeb();
     const ped = pedidos.find(p => p.id === pedidoId);
     if (!ped) return;
 
-    if (!obtenerTurnoActivoCw()) {
-        exigirCajaAbiertaCw('despachar', ped.codigo);
+    ped.estado = nuevoEstado;
+    ped.estadoLogistico = nuevoEstado;
+    guardarPedidosCatWeb(pedidos);
+    window.sincronizarEstadoPedidoEnNubeCw?.(ped);
+
+    if (cerrarModal) document.getElementById('modal-cw-ticket')?.classList.remove('active');
+    else if (window.cwState.ticketActivoId === pedidoId && document.getElementById('modal-cw-ticket')?.classList.contains('active')) {
+        abrirModalTicketWebCw(pedidoId);
+    }
+    renderizarTodoCatWeb();
+}
+
+async function despacharPedidoWebCw(pedidoId, cerrarModal = false) {
+    const pedidos = obtenerPedidosCatWeb();
+    const ped = pedidos.find(p => p.id === pedidoId);
+    if (!ped) return;
+
+    const yaCobrado = obtenerEstadoCobroPedidoCw(ped) === 'cobrado';
+    if (!yaCobrado) {
+        const cobrarAhora = confirm(
+            `⏳ El pedido ${ped.codigo} (${formatearArsCw(ped.total)}) todavía figura SIN COBRAR en POS.\n\n` +
+            `• Aceptar: Cobrar en POS, descontar stock y marcar Despachado ahora.\n` +
+            `• Cancelar: No hacer cambios.`
+        );
+        if (cobrarAhora) {
+            await facturarPedidoWebEnPosCw(pedidoId, { despacharAlTerminar: true, cerrarModal });
+        }
         return;
     }
 
-    if (ped.estado !== 'facturado') {
-        alert(`⚠️ Primero debes confirmar y facturar ${ped.codigo} en el POS antes de marcarlo como despachado.`);
-        return;
+    avanzarEstadoLogisticoCw(pedidoId, 'despachado', cerrarModal);
+}
+
+function cancelarPedidoWebSeguroCw(pedidoId, cerrarModal = false) {
+    const pedidos = obtenerPedidosCatWeb();
+    const ped = pedidos.find(p => p.id === pedidoId);
+    if (!ped) return;
+
+    const yaCobrado = obtenerEstadoCobroPedidoCw(ped) === 'cobrado';
+    if (yaCobrado) {
+        const okCob = confirm(
+            `⚠️ ATENCIÓN: El pedido ${ped.codigo} ya fue COBRADO en POS (${ped.ticketPosNumero || 'Ticket emitido'}).\n\n` +
+            `Cancelarlo aquí solo lo marcará como cancelado en el Radar, pero NO anula el ticket ni devuelve el dinero en Finanzas.\n` +
+            `Recordá anular el ticket ${ped.ticketPosNumero || ''} desde Finanzas si corresponde.\n\n¿Continuar y marcarlo como cancelado en el Radar?`
+        );
+        if (!okCob) return;
+    } else {
+        if (!confirm(`¿Cancelar el pedido ${ped.codigo}?\n(No se descontó stock ni se sumó dinero a la caja).`)) return;
     }
 
-    ped.estado = 'despachado';
+    ped.estado = 'cancelado';
+    ped.estadoLogistico = 'cancelado';
     guardarPedidosCatWeb(pedidos);
     window.sincronizarEstadoPedidoEnNubeCw?.(ped);
     if (cerrarModal) document.getElementById('modal-cw-ticket')?.classList.remove('active');
     renderizarTodoCatWeb();
 }
 
-async function facturarPedidoWebEnPosCw(pedidoId) {
+async function facturarPedidoWebEnPosCw(pedidoId, opciones = {}) {
     const pedidos = obtenerPedidosCatWeb();
     const pedido = pedidos.find(p => p.id === pedidoId);
-    if (!pedido || pedido.estado === 'facturado' || pedido.estado === 'despachado') return;
+    if (!pedido || obtenerEstadoCobroPedidoCw(pedido) === 'cobrado') return;
 
     const turnoActivo = obtenerTurnoActivoCw();
     if (!turnoActivo) {
@@ -2036,17 +2193,28 @@ async function facturarPedidoWebEnPosCw(pedidoId) {
     ventas.unshift(nuevaVenta);
     localStorage.setItem('cat_alogo_pos_ventas_v1', JSON.stringify(ventas));
 
-    pedido.estado = 'facturado';
+    const estLogPrevio = obtenerEstadoLogisticoPedidoCw(pedido);
+    pedido.estadoCobro = 'cobrado';
     pedido.ticketPosNumero = numTicket;
+    pedido.facturadoEn = new Date().toISOString();
+    pedido.estado = opciones.despacharAlTerminar ? 'despachado' : estLogPrevio;
+    pedido.estadoLogistico = pedido.estado;
     guardarPedidosCatWeb(pedidos);
+    window.sincronizarEstadoPedidoEnNubeCw?.(pedido);
 
     if (window.CatWebMirror?.descontarStockPublicoAtomico) {
         window.CatWebMirror.descontarStockPublicoAtomico(pedido.items);
     }
 
-    document.getElementById('modal-cw-ticket')?.classList.remove('active');
+    if (opciones.cerrarModal !== false) {
+        document.getElementById('modal-cw-ticket')?.classList.remove('active');
+    }
     renderizarTodoCatWeb();
-    alert(`✅ Pedido ${pedido.codigo} facturado como Ticket ${numTicket}.\nStock descontado y registrado en POS y Finanzas (🌐 Ventas Cat-Web).`);
+    alert(
+        opciones.despacharAlTerminar
+            ? `✅ Pedido ${pedido.codigo} cobrado (${numTicket}) y marcado como DESPACHADO.\nStock descontado y registrado en POS y Finanzas.`
+            : `✅ Pedido ${pedido.codigo} cobrado en POS como Ticket ${numTicket}.\nEl estado logístico continúa en "${pedido.estado.toUpperCase()}" para que lo despaches cuando corresponda.`
+    );
 }
 
 function enviarPedidoWebAPedidosEspecialesCw(pedidoId) {
@@ -2231,19 +2399,25 @@ function imprimirComandaDepositoCw(pedido) {
     w.document.close();
 }
 
-function enviarAvisoWhatsAppPedidoCw(pedido, tipo = 'camino') {
+function enviarAvisoWhatsAppPedidoCw(pedido, tipo = 'auto') {
     if (!pedido) return;
-    const cfg = obtenerConfigCatWeb();
-    let texto = '';
-    if (tipo === 'prep') {
-        texto = `¡Hola ${pedido.clienteNombre}! 👋 Recibimos tu pedido *${pedido.codigo}* en *${cfg.nombre}* por *${formatearArsCw(pedido.total)}*. Ya lo estamos preparando 🙌`;
-    } else if (pedido.modalidad === 'envio') {
-        texto = `¡Hola ${pedido.clienteNombre}! 🛵 Tu pedido *${pedido.codigo}* de *${cfg.nombre}* ya salió en camino hacia *${pedido.direccion}*. Total: *${formatearArsCw(pedido.total)}*.`;
-    } else {
-        texto = `¡Hola ${pedido.clienteNombre}! 🏪 Tu pedido *${pedido.codigo}* de *${cfg.nombre}* ya está listo para retirar por el local. Total: *${formatearArsCw(pedido.total)}*.`;
+    let clave = tipo;
+    if (!clave || clave === 'auto') {
+        const estLog = obtenerEstadoLogisticoPedidoCw(pedido);
+        if (estLog === 'nuevo' || estLog === 'preparando') clave = 'preparando';
+        else if (estLog === 'listo') clave = 'listo';
+        else if (estLog === 'en_camino') clave = 'en_camino';
+        else if (estLog === 'despachado') clave = 'entregado';
+        else clave = pedido.modalidad === 'envio' ? 'en_camino' : 'listo';
+    } else if (clave === 'prep') {
+        clave = 'preparando';
+    } else if (clave === 'camino') {
+        clave = pedido.modalidad === 'envio' ? 'en_camino' : 'listo';
     }
+
+    const texto = renderizarMensajeWaCatWeb(clave, pedido);
     const tel = String(pedido.clienteTelefono || '').replace(/[^\d]/g, '');
-    const url = tel ? `https://wa.me/${tel}?text=${encodeURIComponent(texto)}` : `https://wa.me/?text=${encodeURIComponent(texto)}`;
+    const url = tel ? `[https://wa.me/$](https://wa.me/$){tel}?text=${encodeURIComponent(texto)}` : `[https://wa.me/?text=$](https://wa.me/?text=$){encodeURIComponent(texto)}`;
     window.open(url, '_blank', 'noopener');
 }
 
@@ -2324,24 +2498,24 @@ function enlazarEventosCatWebEtapa2() {
 
         if (act === 'ticket') abrirModalTicketWebCw(oid);
         else if (act === 'comanda') imprimirComandaDepositoCw(ped);
-        else if (act === 'wa-camino') {
-            const tipoWa = (ped.estado === 'nuevo' || ped.estado === 'preparando') ? 'prep' : 'camino';
-            enviarAvisoWhatsAppPedidoCw(ped, tipoWa);
-        } else if (act === 'preparar') {
-            ped.estado = 'preparando';
-            guardarPedidosCatWeb(pedidos);
-            window.sincronizarEstadoPedidoEnNubeCw?.(ped);
-            renderizarTodoCatWeb();
-        } else if (act === 'a-especiales') enviarPedidoWebAPedidosEspecialesCw(oid);
-        else if (act === 'facturar') facturarPedidoWebEnPosCw(oid);
+        else if (act === 'wa-auto') enviarAvisoWhatsAppPedidoCw(ped, 'auto');
+        else if (act === 'wa-menu-toggle') {
+            const wrap = btn.closest('.cw-wa-split');
+            const estabaAbierto = wrap?.classList.contains('is-open');
+            document.querySelectorAll('.cw-wa-split.is-open').forEach(el => el.classList.remove('is-open'));
+            if (wrap && !estabaAbierto) wrap.classList.add('is-open');
+            return;
+        } else if (act.startsWith('wa-tpl:')) {
+            document.querySelectorAll('.cw-wa-split.is-open').forEach(el => el.classList.remove('is-open'));
+            enviarAvisoWhatsAppPedidoCw(ped, act.slice(7));
+        } else if (act === 'preparar') avanzarEstadoLogisticoCw(oid, 'preparando');
+        else if (act === 'listo') avanzarEstadoLogisticoCw(oid, 'listo');
+        else if (act === 'en_camino') avanzarEstadoLogisticoCw(oid, 'en_camino');
+        else if (act === 'a-especiales') enviarPedidoWebAPedidosEspecialesCw(oid);
+        else if (act === 'facturar') facturarPedidoWebEnPosCw(oid, { despacharAlTerminar: false });
+        else if (act === 'cobrar_despachar') facturarPedidoWebEnPosCw(oid, { despacharAlTerminar: true });
         else if (act === 'despachar') despacharPedidoWebCw(oid, false);
-        else if (act === 'cancelar') {
-            if (!confirm(`¿Cancelar el pedido ${ped.codigo}?`)) return;
-            ped.estado = 'cancelado';
-            guardarPedidosCatWeb(pedidos);
-            window.sincronizarEstadoPedidoEnNubeCw?.(ped);
-            renderizarTodoCatWeb();
-        }
+        else if (act === 'cancelar') cancelarPedidoWebSeguroCw(oid, false);
     });
 
     const modalVis = document.getElementById('modal-cw-visibilidad');
@@ -2461,26 +2635,14 @@ function enlazarEventosCatWebEtapa2() {
         if (!ped) return;
 
         if (act === 'a-especiales') enviarPedidoWebAPedidosEspecialesCw(ped.id);
-        else if (act === 'facturar') facturarPedidoWebEnPosCw(ped.id);
-        else if (act === 'preparar') {
-            ped.estado = 'preparando';
-            guardarPedidosCatWeb(pedidos);
-            window.sincronizarEstadoPedidoEnNubeCw?.(ped);
-            abrirModalTicketWebCw(ped.id);
-            renderizarTodoCatWeb();
-        } else if (act === 'wa-smart' || act === 'wa-prep') {
-            const tipoWa = (ped.estado === 'facturado' || ped.estado === 'despachado') ? 'camino' : 'prep';
-            enviarAvisoWhatsAppPedidoCw(ped, tipoWa);
-        } else if (act === 'despachar') {
-            despacharPedidoWebCw(ped.id, true);
-        } else if (act === 'cancelar') {
-            if (!confirm(`¿Cancelar el pedido ${ped.codigo}?`)) return;
-            ped.estado = 'cancelado';
-            guardarPedidosCatWeb(pedidos);
-            window.sincronizarEstadoPedidoEnNubeCw?.(ped);
-            cerrarTk();
-            renderizarTodoCatWeb();
-        }
+        else if (act === 'facturar') facturarPedidoWebEnPosCw(ped.id, { despacharAlTerminar: false, cerrarModal: true });
+        else if (act === 'cobrar_despachar') facturarPedidoWebEnPosCw(ped.id, { despacharAlTerminar: true, cerrarModal: true });
+        else if (act === 'preparar') avanzarEstadoLogisticoCw(ped.id, 'preparando', false);
+        else if (act === 'listo') avanzarEstadoLogisticoCw(ped.id, 'listo', false);
+        else if (act === 'en_camino') avanzarEstadoLogisticoCw(ped.id, 'en_camino', false);
+        else if (act === 'wa-smart' || act === 'wa-prep') enviarAvisoWhatsAppPedidoCw(ped, 'auto');
+        else if (act === 'despachar') despacharPedidoWebCw(ped.id, true);
+        else if (act === 'cancelar') cancelarPedidoWebSeguroCw(ped.id, true);
     });
 }
 
@@ -2913,8 +3075,10 @@ async function sincronizarEstadoPedidoEnNubeCw(pedido) {
             .collection(fbCfg.colPedidos || 'orders')
             .doc(pedido.id)
             .set({
-                estado: pedido.estado,
+                estado: obtenerEstadoLogisticoPedidoCw(pedido),
+                estadoCobro: obtenerEstadoCobroPedidoCw(pedido),
                 ticketPosNumero: pedido.ticketPosNumero || null,
+                facturadoEn: pedido.facturadoEn || null,
                 actualizadoEn: new Date().toISOString()
             }, { merge: true });
     } catch (err) {
@@ -3150,7 +3314,9 @@ function fechaLocalYmdCw(isoStr) {
 }
 
 function esPedidoActivoProtegidoCw(pedido) {
-    return pedido && (pedido.estado === 'nuevo' || pedido.estado === 'preparando' || pedido.estado === 'facturado');
+    if (!pedido) return false;
+    const est = obtenerEstadoLogisticoPedidoCw(pedido);
+    return est !== 'despachado' && est !== 'cancelado';
 }
 
 function puedeEliminarPedidoCw(pedido) {
@@ -3279,23 +3445,36 @@ function renderizarRadarPedidosCw() {
         return true;
     });
 
-    const cntPend = base.filter(p => p.estado === 'nuevo' || p.estado === 'preparando').length;
-    const cntFact = base.filter(p => p.estado === 'facturado').length;
-    const cntDesp = base.filter(p => p.estado === 'despachado').length;
-    const cntCanc = base.filter(p => p.estado === 'cancelado').length;
+    const cntPend = base.filter(p => {
+        const e = obtenerEstadoLogisticoPedidoCw(p);
+        return e === 'nuevo' || e === 'preparando';
+    }).length;
+    const cntListos = base.filter(p => {
+        const e = obtenerEstadoLogisticoPedidoCw(p);
+        return e === 'listo' || e === 'en_camino';
+    }).length;
+    const cntSinCobrar = base.filter(p => {
+        const e = obtenerEstadoLogisticoPedidoCw(p);
+        return e !== 'cancelado' && obtenerEstadoCobroPedidoCw(p) !== 'cobrado';
+    }).length;
+    const cntDesp = base.filter(p => obtenerEstadoLogisticoPedidoCw(p) === 'despachado').length;
+    const cntCanc = base.filter(p => obtenerEstadoLogisticoPedidoCw(p) === 'cancelado').length;
 
     const setTxt = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
     setTxt('cw-rcnt-todos', base.length);
     setTxt('cw-rcnt-pendientes', cntPend);
-    setTxt('cw-rcnt-facturados', cntFact);
+    setTxt('cw-rcnt-listos', cntListos);
+    setTxt('cw-rcnt-sincobrar', cntSinCobrar);
     setTxt('cw-rcnt-despachados', cntDesp);
     setTxt('cw-rcnt-cancelados', cntCanc);
 
     const filtrados = base.filter(p => {
-        if (tab === 'pendientes') return p.estado === 'nuevo' || p.estado === 'preparando';
-        if (tab === 'facturados') return p.estado === 'facturado';
-        if (tab === 'despachados') return p.estado === 'despachado';
-        if (tab === 'cancelados') return p.estado === 'cancelado';
+        const e = obtenerEstadoLogisticoPedidoCw(p);
+        if (tab === 'pendientes') return e === 'nuevo' || e === 'preparando';
+        if (tab === 'listos') return e === 'listo' || e === 'en_camino';
+        if (tab === 'sin_cobrar') return e !== 'cancelado' && obtenerEstadoCobroPedidoCw(p) !== 'cobrado';
+        if (tab === 'despachados') return e === 'despachado';
+        if (tab === 'cancelados') return e === 'cancelado';
         return true;
     });
 
@@ -3313,7 +3492,9 @@ function renderizarRadarPedidosCw() {
     const etiquetasEstado = {
         nuevo: 'NUEVO',
         preparando: 'PREPARANDO',
-        facturado: 'FACTURADO POS',
+        listo: 'LISTO PARA RETIRAR',
+        en_camino: 'EN CAMINO',
+        facturado: 'COBRADO POS',
         despachado: 'DESPACHADO',
         cancelado: 'CANCELADO'
     };
@@ -3345,7 +3526,17 @@ function renderizarRadarPedidosCw() {
             `;
         }
 
-        const yaFacturado = p.estado === 'facturado';
+        const estLog = obtenerEstadoLogisticoPedidoCw(p);
+        const cobrado = obtenerEstadoCobroPedidoCw(p) === 'cobrado';
+        const lblSiguienteLog = estLog === 'nuevo'
+            ? '👍 Preparar'
+            : (estLog === 'preparando'
+                ? (p.modalidad === 'envio' ? '🛵 Salió en Camino' : '🔔 Listo para Retirar')
+                : '');
+        const actSiguienteLog = estLog === 'nuevo'
+            ? 'preparar'
+            : (estLog === 'preparando' ? (p.modalidad === 'envio' ? 'en_camino' : 'listo') : '');
+
         const itemsHtml = (p.items || []).map(it => {
             const notaIt = String(it.notaItem || it.nota || '').trim();
             return `
@@ -3360,12 +3551,14 @@ function renderizarRadarPedidosCw() {
         }).join('');
 
         return `
-            <article class="cw-order-card st-${escaparHtmlCw(p.estado)}" data-oid="${escaparHtmlCw(p.id)}">
+            <article class="cw-order-card st-${escaparHtmlCw(estLog)}" data-oid="${escaparHtmlCw(p.id)}">
                 <div class="cw-order-top">
                     <div class="cw-order-id-group">
                         <strong>${escaparHtmlCw(p.codigo)}</strong>
-                        <span class="cw-st-pill st-${escaparHtmlCw(p.estado)}">${etiquetasEstado[p.estado] || p.estado}</span>
-                        ${p.ticketPosNumero ? `<span class="cw-soft-pill">🧾 ${escaparHtmlCw(p.ticketPosNumero)}</span>` : ''}
+                        <span class="cw-st-pill st-${escaparHtmlCw(estLog)}">${etiquetasEstado[estLog] || estLog}</span>
+                        <span class="cw-pay-pill ${cobrado ? 'is-paid' : 'is-unpaid'}">
+                            ${cobrado ? `✅ Cobrado ${escaparHtmlCw(p.ticketPosNumero || 'POS')}` : '⏳ Sin cobrar'}
+                        </span>
                         ${p.pedidoEspecialCodigo ? `<span class="cw-soft-pill" style="background:#eef2ff;color:#4338ca;border-color:#c7d2fe;">📋 ${escaparHtmlCw(p.pedidoEspecialCodigo)}</span>` : ''}
                         ${(p.items || []).some(i => i.esEncargo || String(i.prodId || '').startsWith('pe_tpl_')) ? `<span class="cw-soft-pill" style="background:#faf5ff;color:#7e22ce;border-color:#e9d5ff;">📌 Incluye Encargo</span>` : ''}
                         <span style="font-size:0.71rem; color:#64748b;">🕒 ${horaTxt}</span>
@@ -3396,17 +3589,25 @@ function renderizarRadarPedidosCw() {
                     <div class="cw-order-actions-left">
                         <button type="button" class="cw-btn cw-btn-light cw-btn-sm" data-oact="ticket">🧾 Ver Ticket</button>
                         <button type="button" class="cw-btn cw-btn-light cw-btn-sm" data-oact="comanda">🖨️ Comanda</button>
-                        <button type="button" class="cw-btn cw-btn-light cw-btn-sm" data-oact="wa-camino">💬 Avisar WhatsApp</button>
+                        <div class="cw-wa-split">
+                            <button type="button" class="cw-btn cw-btn-light cw-btn-sm cw-wa-main-btn" data-oact="wa-auto">💬 Avisar WhatsApp</button>
+                            <button type="button" class="cw-btn cw-btn-light cw-btn-sm cw-wa-caret-btn" data-oact="wa-menu-toggle" title="Elegir plantilla de mensaje">▾</button>
+                            <div class="cw-wa-menu">
+                                <button type="button" class="cw-wa-menu-item" data-oact="wa-tpl:preparando">🍳 En preparación</button>
+                                <button type="button" class="cw-wa-menu-item" data-oact="wa-tpl:listo">🏪 Listo para retirar</button>
+                                <button type="button" class="cw-wa-menu-item" data-oact="wa-tpl:en_camino">🛵 Salió en camino</button>
+                                <button type="button" class="cw-wa-menu-item" data-oact="wa-tpl:pago">💳 Solicitar pago / Alias</button>
+                                <button type="button" class="cw-wa-menu-item" data-oact="wa-tpl:entregado">✅ Gracias / Entregado</button>
+                            </div>
+                        </div>
                     </div>
                     <div class="cw-order-actions-right">
-                        ${!yaFacturado ? `
-                            <button type="button" class="cw-btn cw-btn-danger-soft cw-btn-sm" data-oact="cancelar">✕ Cancelar</button>
-                            ${p.estado === 'nuevo' ? `<button type="button" class="cw-btn cw-btn-light cw-btn-sm" data-oact="preparar">👍 Preparar</button>` : ''}
-                            ${!p.pedidoEspecialCodigo ? `<button type="button" class="cw-btn cw-btn-indigo cw-btn-sm" data-oact="a-especiales" title="Gestionar con seña y fecha de entrega en Pedidos Especiales">📋 A Especiales</button>` : ''}
-                            <button type="button" class="cw-btn cw-btn-primary cw-btn-sm" data-oact="facturar">🏪 Confirmar y Facturar en POS</button>
-                        ` : `
-                            <button type="button" class="cw-btn cw-btn-indigo cw-btn-sm" data-oact="despachar">📦 Marcar Despachado</button>
-                        `}
+                        <button type="button" class="cw-btn cw-btn-danger-soft cw-btn-sm" data-oact="cancelar">✕ Cancelar</button>
+                        ${!p.pedidoEspecialCodigo ? `<button type="button" class="cw-btn cw-btn-light cw-btn-sm" data-oact="a-especiales" title="Gestionar con seña y fecha de entrega en Pedidos Especiales">📋 A Especiales</button>` : ''}
+                        ${lblSiguienteLog ? `<button type="button" class="cw-btn cw-btn-blue cw-btn-sm" data-oact="${actSiguienteLog}">${lblSiguienteLog}</button>` : ''}
+                        ${!cobrado && (estLog === 'nuevo' || estLog === 'preparando') ? `<button type="button" class="cw-btn cw-btn-primary cw-btn-sm" data-oact="facturar">🏪 Facturar en POS</button>` : ''}
+                        ${(estLog === 'listo' || estLog === 'en_camino') && !cobrado ? `<button type="button" class="cw-btn cw-btn-primary cw-btn-sm" data-oact="cobrar_despachar">🏪 Cobrar y Despachar</button>` : ''}
+                        ${(estLog === 'listo' || estLog === 'en_camino') && cobrado ? `<button type="button" class="cw-btn cw-btn-indigo cw-btn-sm" data-oact="despachar">📦 Marcar Despachado</button>` : ''}
                     </div>
                 </div>
             </article>
@@ -3548,4 +3749,171 @@ if (!window._cwAuthVendorListener) {
 
     window._cwAuthVendorListener = true;
 }
+
+/* ==========================================================================
+   ETAPA 3 OMS PRO: EDITOR DE PLANTILLAS DE WHATSAPP (SOLO PC → SYNC A APP)
+   ========================================================================== */
+function inicializarEditorPlantillasWaCw() {
+    const root = document.getElementById('catweb-module-root');
+    if (!root || root.dataset.cwWaEditorBound) return;
+    root.dataset.cwWaEditorBound = '1';
+
+    let tabActiva = 'preparando';
+    let draftTpls = obtenerPlantillasWaCatWeb();
+
+    const modal = document.getElementById('modal-cw-wa-templates');
+    const txtArea = document.getElementById('cw-wa-tpl-textarea');
+    const previewEl = document.getElementById('cw-wa-tpl-preview');
+
+    const pedidoEjemplo = {
+        codigo: '#TBEF',
+        clienteNombre: 'María López',
+        modalidad: 'envio',
+        direccion: 'Av. Colón 1420',
+        medioPago: 'QR / Transferencia',
+        estadoCobro: 'pendiente',
+        total: 41500,
+        pagaCon: 50000,
+        items: [
+            { cantidad: 1, nombre: 'Lentes de sol SHOOTER' },
+            { cantidad: 2, nombre: 'Estuche rígido' }
+        ]
+    };
+
+    const formatearBurbujaWa = (texto) => {
+        return escaparHtmlCw(texto)
+            .replace(/```([^`]+)```/g, '<code>$1</code>')
+            .replace(/\*([^*\n]+)\*/g, '<strong>$1</strong>')
+            .replace(/_([^_\n]+)_/g, '<em>$1</em>')
+            .replace(/~([^~\n]+)~/g, '<s>$1</s>');
+    };
+
+    const actualizarVistaPrevia = () => {
+        if (!txtArea || !previewEl) return;
+        draftTpls[tabActiva] = txtArea.value;
+        const cfg = obtenerConfigCatWeb();
+        const aliasTxt = cfg.pagoAliasCbu
+            ? `${cfg.pagoAliasCbu}${cfg.pagoTitular ? ` (${cfg.pagoTitular})` : ''}`
+            : 'MiTienda.MP';
+
+        const mapaDemo = {
+            '{cliente}': pedidoEjemplo.clienteNombre,
+            '{codigo}': pedidoEjemplo.codigo,
+            '{comercio}': cfg.nombre || 'Mi Tienda',
+            '{total}': formatearArsCw(pedidoEjemplo.total),
+            '{medio_pago}': pedidoEjemplo.medioPago,
+            '{estado_pago}': tabActiva === 'entregado' ? 'Pagado ✅' : 'A abonar al retirar',
+            '{direccion}': pedidoEjemplo.direccion,
+            '{vuelto}': '\n💵 Paga con $50.000 • Vuelto: $8.500',
+            '{alias}': aliasTxt,
+            '{productos}': '• 1× Lentes de sol SHOOTER\n• 2× Estuche rígido',
+            '{link_tienda}': obtenerUrlPublicaCatWeb(cfg)
+        };
+
+        let render = draftTpls[tabActiva] || '';
+        Object.entries(mapaDemo).forEach(([k, v]) => { render = render.split(k).join(v); });
+        previewEl.innerHTML = formatearBurbujaWa(render);
+    };
+
+    const abrirModalWa = () => {
+        draftTpls = obtenerPlantillasWaCatWeb();
+        tabActiva = 'preparando';
+        document.querySelectorAll('#cw-wa-editor-tabs .cw-wa-etab').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-watab') === tabActiva);
+        });
+        if (txtArea) txtArea.value = draftTpls[tabActiva] || '';
+        actualizarVistaPrevia();
+        modal?.classList.add('active');
+    };
+
+    const cerrarModalWa = () => modal?.classList.remove('active');
+
+    document.getElementById('btn-cw-plantillas-wa')?.addEventListener('click', abrirModalWa);
+    document.getElementById('btn-cw-cerrar-wa-tpl')?.addEventListener('click', cerrarModalWa);
+    document.getElementById('btn-cw-cancelar-wa-tpl')?.addEventListener('click', cerrarModalWa);
+    modal?.addEventListener('click', (e) => { if (e.target === modal) cerrarModalWa(); });
+
+    document.getElementById('cw-wa-editor-tabs')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('.cw-wa-etab');
+        if (!btn) return;
+        if (txtArea) draftTpls[tabActiva] = txtArea.value;
+        tabActiva = btn.getAttribute('data-watab') || 'preparando';
+        document.querySelectorAll('#cw-wa-editor-tabs .cw-wa-etab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        if (txtArea) txtArea.value = draftTpls[tabActiva] || '';
+        actualizarVistaPrevia();
+    });
+
+    txtArea?.addEventListener('input', actualizarVistaPrevia);
+
+    const insertarEnCursor = (antes, despues = '') => {
+        if (!txtArea) return;
+        const start = txtArea.selectionStart ?? txtArea.value.length;
+        const end = txtArea.selectionEnd ?? txtArea.value.length;
+        const sel = txtArea.value.slice(start, end);
+        const nuevo = txtArea.value.slice(0, start) + antes + sel + despues + txtArea.value.slice(end);
+        txtArea.value = nuevo;
+        const pos = start + antes.length + sel.length + despues.length;
+        txtArea.focus();
+        txtArea.setSelectionRange(pos, pos);
+        actualizarVistaPrevia();
+    };
+
+    modal?.addEventListener('click', (e) => {
+        const btnFmt = e.target.closest('[data-wafmt]');
+        if (btnFmt) {
+            const sym = btnFmt.getAttribute('data-wafmt');
+            insertarEnCursor(sym, sym);
+            return;
+        }
+        const btnEmo = e.target.closest('[data-waemoji]');
+        if (btnEmo) {
+            insertarEnCursor(btnEmo.getAttribute('data-waemoji'));
+            return;
+        }
+        const btnVar = e.target.closest('[data-wavar]');
+        if (btnVar) {
+            insertarEnCursor(btnVar.getAttribute('data-wavar'));
+            return;
+        }
+        const btnPre = e.target.closest('[data-wapreset]');
+        if (btnPre) {
+            const estilo = btnPre.getAttribute('data-wapreset');
+            const textoPre = CW_WA_PRESETS[estilo]?.[tabActiva];
+            if (textoPre && txtArea) {
+                txtArea.value = textoPre;
+                actualizarVistaPrevia();
+            }
+        }
+    });
+
+    document.getElementById('btn-cw-wa-reset')?.addEventListener('click', () => {
+        if (!txtArea) return;
+        txtArea.value = CW_WA_PRESETS.directo[tabActiva] || '';
+        actualizarVistaPrevia();
+    });
+
+    document.getElementById('btn-cw-guardar-wa-tpl')?.addEventListener('click', () => {
+        if (txtArea) draftTpls[tabActiva] = txtArea.value;
+        guardarPlantillasWaCatWeb(draftTpls);
+        cerrarModalWa();
+        alert('✅ Plantillas de WhatsApp guardadas.\nSe sincronizan automáticamente con tu App Android.');
+    });
+
+    // Cerrar desplegable de WhatsApp al hacer clic fuera
+    if (!window._cwWaOutsideClickBound) {
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.cw-wa-split')) {
+                document.querySelectorAll('.cw-wa-split.is-open').forEach(el => el.classList.remove('is-open'));
+            }
+        });
+        window._cwWaOutsideClickBound = true;
+    }
+}
+
+const _inicializarCatWebConWa = inicializarCatWeb;
+inicializarCatWeb = function () {
+    _inicializarCatWebConWa();
+    inicializarEditorPlantillasWaCw();
+};
 
