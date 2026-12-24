@@ -637,6 +637,48 @@
             });
     }
 
+    function deduplicarMovimientosClienteSync(movsRaw) {
+        if (!Array.isArray(movsRaw) || movsRaw.length <= 1) return Array.isArray(movsRaw) ? movsRaw : [];
+        const porId = new Map();
+        movsRaw.forEach((m) => {
+            if (!m || typeof m !== 'object') return;
+            const key = String(m.id || `${m.fecha}_${m.tipo}_${m.monto}`);
+            if (!porId.has(key)) porId.set(key, m);
+        });
+
+        const lista = Array.from(porId.values());
+        const cobrosApp = lista.filter(m =>
+            m.tipo === 'credito' &&
+            String(m.id || '').startsWith('cobro_') &&
+            !String(m.id || '').startsWith('cobro_pc_')
+        );
+
+        const filtrados = lista.filter((m) => {
+            if (m.tipo !== 'credito') return true;
+            const idStr = String(m.id || '');
+            if (idStr.startsWith('cobro_')) return true;
+
+            const montoM = Number(m.monto) || 0;
+            const tsM = new Date(m.fecha || 0).getTime() || 0;
+            const medioM = m.medio ? normalizarMedioPagoSync(m.medio) : '';
+
+            // Si ya existe el mismo cobro inyectado desde finanzas_gastos (cobro_*), descartar el duplicado
+            const duplicadoDeCobroApp = cobrosApp.some((c) => {
+                const mismoMonto = Math.abs((Number(c.monto) || 0) - montoM) < 0.05;
+                const medioC = normalizarMedioPagoSync(c.medio || 'Efectivo');
+                const mismoMedio = !medioM || medioM === medioC;
+                const tsC = new Date(c.fecha || 0).getTime() || 0;
+                const cerca = Math.abs(tsC - tsM) < 180000;
+                return mismoMonto && mismoMedio && cerca;
+            });
+            return !duplicadoDeCobroApp;
+        });
+
+        return filtrados.sort(
+            (a, b) => (new Date(b.fecha || 0).getTime() || 0) - (new Date(a.fecha || 0).getTime() || 0)
+        );
+    }
+
     function normalizarClienteRemotoAPc(docId, remoto, localPrev = null) {
         const esDesdeApp = remoto.updatedBy === 'app_android';
         const nombre = String(remoto.nombre || remoto.nombre_apellido || localPrev?.nombre || 'Cliente').trim();
@@ -657,9 +699,7 @@
         (Array.isArray(localPrev?.movimientos) ? localPrev.movimientos : []).forEach(agregarMov);
         (Array.isArray(remoto.movimientos) ? remoto.movimientos : []).forEach(agregarMov);
 
-        const movs = Array.from(movsMap.values()).sort(
-            (a, b) => (new Date(b.fecha || 0).getTime() || 0) - (new Date(a.fecha || 0).getTime() || 0)
-        );
+        const movs = deduplicarMovimientosClienteSync(Array.from(movsMap.values()));
 
         return {
             ...(localPrev || {}),
@@ -1716,13 +1756,6 @@
         if (idxExist >= 0) {
             cli.movimientos[idxExist] = { ...cli.movimientos[idxExist], monto, medio, fecha, concepto: `Abono ${medio}` };
         } else {
-            cli.movimientos = cli.movimientos.filter(m => {
-                if (!String(m.id || '').startsWith('mov-app-')) return true;
-                const mismoMonto = Math.abs((Number(m.monto) || 0) - monto) < 0.05;
-                const cerca = Math.abs((new Date(m.fecha || 0).getTime() || 0) - tsNuevo) < 600000;
-                return !(mismoMonto && cerca);
-            });
-
             cli.movimientos.unshift({
                 id: movId,
                 fecha,
@@ -1731,6 +1764,7 @@
                 monto,
                 medio
             });
+            cli.movimientos = deduplicarMovimientosClienteSync(cli.movimientos);
         }
 
         escribirLocalSilencioso('cat_alogo_clientes_v1', clientes, 'id');
@@ -2640,6 +2674,24 @@
             if (resDedup.eliminadosCount > 0) {
                 escribirLocalSilencioso('cat_alogo_proveedores_v1', resDedup.listaLimpia, 'id');
             }
+
+            const clisLocales = leerJson('cat_alogo_clientes_v1', []);
+            if (Array.isArray(clisLocales) && clisLocales.length > 0) {
+                let huboLimpiezaCli = false;
+                const clisLimpios = clisLocales.map((cli) => {
+                    if (!cli || !Array.isArray(cli.movimientos) || cli.movimientos.length <= 1) return cli;
+                    const depurados = deduplicarMovimientosClienteSync(cli.movimientos);
+                    if (depurados.length !== cli.movimientos.length) {
+                        huboLimpiezaCli = true;
+                        return { ...cli, movimientos: depurados };
+                    }
+                    return cli;
+                });
+                if (huboLimpiezaCli) {
+                    escribirLocalSilencioso('cat_alogo_clientes_v1', clisLimpios, 'id');
+                }
+            }
+
             iniciarListenersRemotos();
             procesarColaPendiente();
         } else {
