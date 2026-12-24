@@ -74,11 +74,11 @@
     function normalizarMedioPagoSync(raw) {
         const s = String(raw || '').trim();
         const low = s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-        if (!low || low === 'efectivo') return 'Efectivo';
-        if (low === 'transferencia' || low === 'qr' || low === 'qr / transferencia') return 'QR / Transferencia';
+        if (!low || low.includes('efectivo')) return 'Efectivo';
+        if (low.includes('transfer') || low.includes('cbu') || low.includes('alias') || low === 'qr' || low.includes('qr /') || low.includes('mercado')) return 'QR / Transferencia';
         if (low === 'online' || low === 'pago online') return 'Pago Online';
-        if (low === 'debito' || low === 'tarjeta debito') return 'Tarjeta Débito';
-        if (low === 'credito' || low === 'tarjeta credito') return 'Tarjeta Crédito';
+        if (low.includes('debito')) return 'Tarjeta Débito';
+        if (low.includes('credito')) return 'Tarjeta Crédito';
         if (low.includes('corriente') || low.includes('fiado')) return 'Cuenta Corriente';
         return s;
     }
@@ -665,11 +665,14 @@
             // Si ya existe el mismo cobro inyectado desde finanzas_gastos (cobro_*), descartar el duplicado
             const duplicadoDeCobroApp = cobrosApp.some((c) => {
                 const mismoMonto = Math.abs((Number(c.monto) || 0) - montoM) < 0.05;
+                if (!mismoMonto) return false;
+                const tsC = new Date(c.fecha || 0).getTime() || 0;
+                const diffMs = Math.abs(tsC - tsM);
+                // Si el monto es idéntico y la diferencia es menor a 15 s, siempre es el mismo cobro espejo
+                if (diffMs < 15000) return true;
                 const medioC = normalizarMedioPagoSync(c.medio || 'Efectivo');
                 const mismoMedio = !medioM || medioM === medioC;
-                const tsC = new Date(c.fecha || 0).getTime() || 0;
-                const cerca = Math.abs(tsC - tsM) < 180000;
-                return mismoMonto && mismoMedio && cerca;
+                return mismoMedio && diffMs < 180000;
             });
             return !duplicadoDeCobroApp;
         });
