@@ -725,10 +725,19 @@
 
                         <div class="pdf-field">
                             <div class="pdf-range-head">
-                                <label for="pdf-portada-logo-size">Tamaño del Logo en Portada</label>
+                                <label for="pdf-portada-logo-size">Tamaño del Logo / Imagen en Portada</label>
                                 <strong id="val-pdf-portada-logo">110 px</strong>
                             </div>
-                            <input type="range" id="pdf-portada-logo-size" min="55" max="220" value="110">
+                            <input type="range" id="pdf-portada-logo-size" min="48" max="460" value="110">
+                        </div>
+
+                        <div class="pdf-field">
+                            <label>Presentación del Logo / Imagen</label>
+                            <div class="pdf-segmented" id="pdf-portada-logo-modo-group">
+                                <button type="button" class="seg-btn active" data-val="marco">Con Marco</button>
+                                <button type="button" class="seg-btn" data-val="libre">Sin Marco</button>
+                                <button type="button" class="seg-btn" data-val="banner">Ancho Full</button>
+                            </div>
                         </div>
 
                         <div class="pdf-field">
@@ -787,6 +796,75 @@
                         </label>
 
                         <div class="pdf-field">
+                            <label for="pdf-cierre-estilo">Estilo / Layout de Cierre (3 estilos)</label>
+                            <select id="pdf-cierre-estilo" class="pdf-input">
+                                <option value="tarjeta">Tarjeta Flotante Centrada</option>
+                                <option value="corporativa">Cabecera Marca + Grilla 2 Columnas</option>
+                                <option value="minimal">Minimalista a Página Completa</option>
+                            </select>
+                        </div>
+
+                        <!-- FONDO PROPIO DE CIERRE -->
+                        <div class="pdf-bg-group-box pdf-soft-box">
+                            <div class="pdf-field">
+                                <label for="pdf-cierre-bg-tipo">🎨 Fondo de Hoja de Cierre</label>
+                                <select id="pdf-cierre-bg-tipo" class="pdf-input">
+                                    <option value="inherit">Mismo fondo que el catálogo</option>
+                                    <option value="portada">Mismo fondo que la Portada</option>
+                                    <option value="solid">Color sólido exclusivo</option>
+                                    <option value="gradient">Degradado (2 colores)</option>
+                                    <option value="image">Foto / Imagen de fondo</option>
+                                </select>
+                            </div>
+
+                            <div class="pdf-colors-grid" id="pdf-cierre-bg-colors-wrap" style="display:none;">
+                                <div class="pdf-color-row">
+                                    <span>Color 1</span>
+                                    <input type="color" id="pdf-cierre-bg-c1" value="#0f172a">
+                                </div>
+                                <div class="pdf-color-row" id="pdf-cierre-bg-c2-wrap" style="display:none;">
+                                    <span>Color 2</span>
+                                    <input type="color" id="pdf-cierre-bg-c2" value="#0f766e">
+                                </div>
+                            </div>
+
+                            <div class="pdf-field" id="pdf-cierre-bg-dir-wrap" style="display:none; margin-top:0.45rem;">
+                                <label for="pdf-cierre-bg-dir">Dirección del Degradado</label>
+                                <select id="pdf-cierre-bg-dir" class="pdf-input">
+                                    <option value="135deg">Diagonal (↘)</option>
+                                    <option value="180deg">Vertical (Arriba → Abajo)</option>
+                                    <option value="90deg">Horizontal (Izq. → Der.)</option>
+                                    <option value="45deg">Diagonal (↗)</option>
+                                </select>
+                            </div>
+
+                            <div id="pdf-cierre-bg-img-wrap" style="display:none; margin-top:0.5rem;">
+                                <div class="pdf-bg-upload-row">
+                                    <label class="pdf-btn pdf-btn-light" for="pdf-input-cierre-bg-img" style="cursor:pointer; flex:1; text-align:center;">
+                                        🖼️ Subir Fondo de Cierre
+                                    </label>
+                                    <input type="file" id="pdf-input-cierre-bg-img" accept="image/*" hidden>
+                                    <button type="button" class="pdf-btn pdf-btn-light" id="btn-pdf-quitar-cierre-bg" style="display:none;">✕</button>
+                                </div>
+                                <div class="pdf-field" style="margin-top:0.5rem; margin-bottom:0;">
+                                    <div class="pdf-range-head">
+                                        <label for="pdf-cierre-bg-overlay">Oscurecimiento del Fondo</label>
+                                        <strong id="val-pdf-cierre-overlay">40%</strong>
+                                    </div>
+                                    <input type="range" id="pdf-cierre-bg-overlay" min="0" max="85" value="40">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="pdf-field">
+                            <div class="pdf-range-head">
+                                <label for="pdf-cierre-logo-size">Tamaño del Logo en Cierre</label>
+                                <strong id="val-pdf-cierre-logo">85 px</strong>
+                            </div>
+                            <input type="range" id="pdf-cierre-logo-size" min="45" max="220" value="85">
+                        </div>
+
+                        <div class="pdf-field">
                             <label>Colores de Hoja de Cierre</label>
                             <div class="pdf-colors-grid">
                                 <div class="pdf-color-row">
@@ -808,6 +886,32 @@
                             </div>
                         </div>
 
+                        <!-- CÓDIGOS QR AUTOMÁTICOS -->
+                        <div class="pdf-soft-box">
+                            <label style="display:block; font-size:0.75rem; font-weight:800; color:#0f172a; margin-bottom:0.45rem;">📱 Códigos QR Interactivos</label>
+
+                            <label class="pdf-switch-row">
+                                <span>💬 QR Pedido por WhatsApp</span>
+                                <input type="checkbox" id="pdf-cierre-qr-wa">
+                            </label>
+                            <div class="pdf-field" id="pdf-cierre-qr-wa-wrap" style="display:none; margin-top:-0.2rem;">
+                                <input type="text" id="pdf-cierre-qr-wa-num" class="pdf-input" placeholder="Ej: 5493516548996 (con cód. país)">
+                            </div>
+
+                            <label class="pdf-switch-row">
+                                <span>🌐 QR Tienda Online (Cat-Web)</span>
+                                <input type="checkbox" id="pdf-cierre-qr-web">
+                            </label>
+                            <div class="pdf-field" id="pdf-cierre-qr-web-wrap" style="display:none; margin-top:-0.2rem;">
+                                <input type="text" id="pdf-cierre-qr-web-url" class="pdf-input" placeholder="Ej: https://cat-alogo.com/tu-tienda">
+                            </div>
+
+                            <label class="pdf-switch-row" style="margin-bottom:0;">
+                                <span>💳 QR de Pago (desde Cat-Web)</span>
+                                <input type="checkbox" id="pdf-cierre-qr-pago">
+                            </label>
+                        </div>
+
                         <div class="pdf-field">
                             <label for="pdf-cierre-titulo">Título de Cierre</label>
                             <input type="text" id="pdf-cierre-titulo" class="pdf-input" value="¡Gracias por elegirnos!">
@@ -825,8 +929,25 @@
                             <input type="text" id="pdf-cierre-envios" class="pdf-input" placeholder="Ej: Envíos a domicilio en el día • Retiro en local">
                         </div>
                         <div class="pdf-field">
+                            <label for="pdf-cierre-horarios">🕒 Horarios de Atención (Opcional)</label>
+                            <input type="text" id="pdf-cierre-horarios" class="pdf-input" placeholder="Ej: Lunes a Sábados de 9:00 a 20:00 hs">
+                        </div>
+                        <div class="pdf-field">
+                            <label for="pdf-cierre-mayorista">🏷️ Condiciones Mayoristas (Opcional)</label>
+                            <input type="text" id="pdf-cierre-mayorista" class="pdf-input" placeholder="Ej: Compra mínima mayorista: 6 u. surtidas">
+                        </div>
+                        <div class="pdf-field">
                             <label for="pdf-cierre-redes">Redes / Web / Dirección</label>
                             <input type="text" id="pdf-cierre-redes" class="pdf-input" value="Instagram: @mitienda • Web: cat-alogo.store">
+                        </div>
+
+                        <label class="pdf-switch-row">
+                            <span>Mostrar Franja de Llamado a la Acción (CTA)</span>
+                            <input type="checkbox" id="pdf-cierre-show-cta" checked>
+                        </label>
+                        <div class="pdf-field" style="margin-bottom:0;">
+                            <label for="pdf-cierre-cta-texto">Texto del Botón / Franja CTA</label>
+                            <input type="text" id="pdf-cierre-cta-texto" class="pdf-input" value="💬 Hacé tu pedido directo por WhatsApp">
                         </div>
                     </div>
                 </section>

@@ -1806,3 +1806,152 @@
     object-fit: contain;
 }
 
+/* ==========================================
+   ETAPA 2 PRO: LOGO FLEXIBLE EN PORTADA + CIERRE PRO Y QRS
+   ========================================== */
+.a4-cover-logo {
+    max-width: 100% !important;
+    max-height: none !important;
+    width: auto;
+    object-fit: contain;
+}
+
+.a4-cover-logo.logo-modo-libre {
+    background: transparent !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+}
+
+.a4-cover-logo.logo-modo-banner {
+    width: 100% !important;
+    max-width: 100% !important;
+    object-fit: cover !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border-radius: 14px !important;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+}
+
+/* Capa overlay para cierre */
+.a4-closing-sheet > :not(.a4-bg-layer):not(.a4-cover-overlay) {
+    position: relative;
+    z-index: 2;
+}
+
+/* Layout Cierre 2: Corporativa (Cabecera Marca + Grilla 2 Columnas) */
+.a4-closing-sheet.closing-corporativa {
+    padding: 0 !important;
+    justify-content: flex-start;
+    align-items: stretch;
+    text-align: center;
+}
+
+.a4-closing-corp-hero {
+    background: var(--cover-accent, #0f766e);
+    color: #ffffff;
+    padding: 46px 48px 36px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+}
+
+.a4-closing-corp-hero h2 {
+    margin: 0;
+    font-size: 32px;
+    font-weight: 800;
+}
+
+.a4-closing-corp-hero p {
+    margin: 0;
+    font-size: 14px;
+    max-width: 560px;
+    line-height: 1.55;
+    opacity: 0.92;
+}
+
+.a4-closing-corp-body {
+    flex: 1;
+    padding: 36px 48px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+}
+
+.a4-closing-grid-2col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    width: 100%;
+    max-width: 660px;
+    text-align: left;
+}
+
+/* Layout Cierre 3: Minimalista a Página Completa */
+.a4-closing-sheet.closing-minimal .a4-closing-card {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    max-width: 620px;
+    padding: 20px;
+}
+
+/* Grilla de Códigos QR */
+.a4-closing-qr-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 16px;
+    margin-top: 6px;
+    width: 100%;
+}
+
+.a4-closing-qr-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+    min-width: 118px;
+}
+
+.a4-closing-qr-box img {
+    width: 96px;
+    height: 96px;
+    object-fit: contain;
+    display: block;
+}
+
+.a4-closing-qr-box span {
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #0f172a;
+}
+
+/* Franja CTA destacada */
+.a4-closing-cta-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 11px 24px;
+    border-radius: 999px;
+    background: var(--cover-accent, #0f766e);
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+    margin-top: 4px;
+}
+

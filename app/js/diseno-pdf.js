@@ -199,6 +199,7 @@ const PDF_CONFIG_BASE = {
     portadaAlign: 'auto',
     portadaValign: 'center',
     portadaLogoSize: 110,
+    portadaLogoModo: 'marco',
     portadaTitleSize: 46,
     portadaBgTipo: 'inherit',
     portadaBgColor1: '#0f172a',
@@ -209,6 +210,14 @@ const PDF_CONFIG_BASE = {
 
     // Hoja de Cierre
     incluirCierre: false,
+    cierreEstilo: 'tarjeta',
+    cierreBgTipo: 'inherit',
+    cierreBgColor1: '#0f172a',
+    cierreBgColor2: '#0f766e',
+    cierreBgGradDir: '135deg',
+    cierreBgImg: '',
+    cierreBgOverlay: 40,
+    cierreLogoSize: 85,
     colorCierreTitulo: '#0f172a',
     colorCierreTexto: '#475569',
     colorCierreCard: '#ffffff',
@@ -217,7 +226,16 @@ const PDF_CONFIG_BASE = {
     cierreMensaje: 'Consultá disponibilidad y realizá tu pedido directo por WhatsApp. Envíos rápidos y atención personalizada.',
     cierrePagos: 'Efectivo, Transferencia (Alias: MiTienda.OK) y Tarjetas',
     cierreEnvios: 'Envíos a domicilio en el día • Retiro por local sin cargo',
-    cierreRedes: 'Instagram: @mitienda • Web: cat-alogo.store'
+    cierreHorarios: '',
+    cierreMayorista: '',
+    cierreRedes: 'Instagram: @mitienda • Web: cat-alogo.store',
+    cierreShowCta: true,
+    cierreCtaTexto: '💬 Hacé tu pedido directo por WhatsApp',
+    cierreQrWa: false,
+    cierreQrWaNum: '',
+    cierreQrWeb: false,
+    cierreQrWebUrl: '',
+    cierreQrPago: false
 };
 
 const PLANTILLAS_PREDEFINIDAS_PDF = {
@@ -1311,7 +1329,20 @@ function sincronizarControlesDesdeConfig() {
         b.classList.toggle('active', b.getAttribute('data-val') === (c.portadaValign || 'center'));
     });
 
+    document.querySelectorAll('#pdf-portada-logo-modo-group .seg-btn').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-val') === (c.portadaLogoModo || 'marco'));
+    });
+
     setChk('pdf-incluir-cierre', c.incluirCierre);
+    setVal('pdf-cierre-estilo', c.cierreEstilo || 'tarjeta');
+    setVal('pdf-cierre-bg-tipo', c.cierreBgTipo || 'inherit');
+    setVal('pdf-cierre-bg-c1', c.cierreBgColor1 || '#0f172a');
+    setVal('pdf-cierre-bg-c2', c.cierreBgColor2 || '#0f766e');
+    setVal('pdf-cierre-bg-dir', c.cierreBgGradDir || '135deg');
+    setVal('pdf-cierre-bg-overlay', c.cierreBgOverlay ?? 40);
+    setTxt('val-pdf-cierre-overlay', `${c.cierreBgOverlay ?? 40}%`);
+    setVal('pdf-cierre-logo-size', c.cierreLogoSize ?? 85);
+    setTxt('val-pdf-cierre-logo', `${c.cierreLogoSize ?? 85} px`);
     setVal('pdf-color-cierre-titulo', c.colorCierreTitulo || '#0f172a');
     setVal('pdf-color-cierre-texto', c.colorCierreTexto || '#475569');
     setVal('pdf-color-cierre-card', c.colorCierreCard || '#ffffff');
@@ -1320,7 +1351,16 @@ function sincronizarControlesDesdeConfig() {
     setVal('pdf-cierre-mensaje', c.cierreMensaje);
     setVal('pdf-cierre-pagos', c.cierrePagos || '');
     setVal('pdf-cierre-envios', c.cierreEnvios || '');
+    setVal('pdf-cierre-horarios', c.cierreHorarios || '');
+    setVal('pdf-cierre-mayorista', c.cierreMayorista || '');
     setVal('pdf-cierre-redes', c.cierreRedes);
+    setChk('pdf-cierre-show-cta', c.cierreShowCta !== false);
+    setVal('pdf-cierre-cta-texto', c.cierreCtaTexto || '💬 Hacé tu pedido directo por WhatsApp');
+    setChk('pdf-cierre-qr-wa', c.cierreQrWa);
+    setVal('pdf-cierre-qr-wa-num', c.cierreQrWaNum || '');
+    setChk('pdf-cierre-qr-web', c.cierreQrWeb);
+    setVal('pdf-cierre-qr-web-url', c.cierreQrWebUrl || '');
+    setChk('pdf-cierre-qr-pago', c.cierreQrPago);
 
     actualizarVistaPreviaLogoPdf();
 
@@ -1369,6 +1409,16 @@ function actualizarVisibilidadControlesFondoPdf() {
     toggle('pdf-portada-bg-dir-wrap', pTipo === 'gradient');
     toggle('pdf-portada-bg-img-wrap', pTipo === 'image');
     toggle('btn-pdf-quitar-portada-bg', !!c.portadaBgImg);
+
+    const ciTipo = c.cierreBgTipo || 'inherit';
+    toggle('pdf-cierre-bg-colors-wrap', ciTipo === 'solid' || ciTipo === 'gradient');
+    toggle('pdf-cierre-bg-c2-wrap', ciTipo === 'gradient');
+    toggle('pdf-cierre-bg-dir-wrap', ciTipo === 'gradient');
+    toggle('pdf-cierre-bg-img-wrap', ciTipo === 'image');
+    toggle('btn-pdf-quitar-cierre-bg', !!c.cierreBgImg);
+
+    toggle('pdf-cierre-qr-wa-wrap', !!c.cierreQrWa);
+    toggle('pdf-cierre-qr-web-wrap', !!c.cierreQrWeb);
 }
 
 function comprimirFondoImagenPdf(file, maxLado = 1000, calidad = 0.8) {
@@ -1799,6 +1849,16 @@ function inicializarEventosDisenoPdf() {
             if (alias) {
                 window.pdfConfig.cierrePagos = `Efectivo, Transferencia (Alias: ${alias}) y Tarjetas`;
             }
+            if (wa) {
+                window.pdfConfig.cierreQrWaNum = wa.replace(/[^0-9]/g, '');
+            }
+            if (webUrl) {
+                window.pdfConfig.cierreQrWebUrl = webUrl;
+            }
+            const horariosAuto = String(web.horarios || web.horarioAtencion || (web.horarioAutoActivo && web.horaApertura && web.horaCierre ? `${web.horaApertura} a ${web.horaCierre} hs` : '')).trim();
+            if (horariosAuto) {
+                window.pdfConfig.cierreHorarios = horariosAuto;
+            }
             if (!window.pdfConfig.logoDataUrl && logoAuto && !logoAuto.startsWith('EMOJI:')) {
                 window.pdfConfig.logoDataUrl = logoAuto;
                 window.pdfConfig.logoOrigen = 'custom';
@@ -1833,6 +1893,7 @@ function inicializarEventosDisenoPdf() {
     enlazarSegmentado('pdf-portada-align-group', 'portadaAlign', false);
     enlazarSegmentado('pdf-portada-valign-group', 'portadaValign', false);
     enlazarRange('pdf-portada-logo-size', 'val-pdf-portada-logo', 'portadaLogoSize', ' px');
+    enlazarSegmentado('pdf-portada-logo-modo-group', 'portadaLogoModo', false);
     enlazarRange('pdf-portada-title-size', 'val-pdf-portada-title', 'portadaTitleSize', ' px');
     enlazarColor('pdf-portada-bg-c1', 'portadaBgColor1');
     enlazarColor('pdf-portada-bg-c2', 'portadaBgColor2');
@@ -1869,7 +1930,17 @@ function inicializarEventosDisenoPdf() {
         renderizarVisorPdf();
     });
 
-    enlazarCheckbox('pdf-incluir-cierre', 'incluirCierre');
+    document.getElementById('pdf-incluir-cierre')?.addEventListener('change', (e) => {
+        window.pdfConfig.incluirCierre = e.target.checked;
+        guardarConfigPdf(true);
+        if (e.target.checked) {
+            const { hojas } = construirListaCompletaHojasPdf();
+            window.pdfViewerState.paginaActual = Math.max(1, hojas.length);
+        }
+        renderizarVisorPdf();
+    });
+    enlazarSelect('pdf-cierre-estilo', 'cierreEstilo');
+    enlazarRange('pdf-cierre-logo-size', 'val-pdf-cierre-logo', 'cierreLogoSize', ' px');
     enlazarColor('pdf-color-cierre-titulo', 'colorCierreTitulo');
     enlazarColor('pdf-color-cierre-texto', 'colorCierreTexto');
     enlazarColor('pdf-color-cierre-card', 'colorCierreCard');
@@ -1878,7 +1949,60 @@ function inicializarEventosDisenoPdf() {
     enlazarTexto('pdf-cierre-mensaje', 'cierreMensaje');
     enlazarTexto('pdf-cierre-pagos', 'cierrePagos');
     enlazarTexto('pdf-cierre-envios', 'cierreEnvios');
+    enlazarTexto('pdf-cierre-horarios', 'cierreHorarios');
+    enlazarTexto('pdf-cierre-mayorista', 'cierreMayorista');
     enlazarTexto('pdf-cierre-redes', 'cierreRedes');
+    enlazarCheckbox('pdf-cierre-show-cta', 'cierreShowCta');
+    enlazarTexto('pdf-cierre-cta-texto', 'cierreCtaTexto');
+    enlazarTexto('pdf-cierre-qr-wa-num', 'cierreQrWaNum');
+    enlazarTexto('pdf-cierre-qr-web-url', 'cierreQrWebUrl');
+    enlazarCheckbox('pdf-cierre-qr-pago', 'cierreQrPago');
+    enlazarColor('pdf-cierre-bg-c1', 'cierreBgColor1');
+    enlazarColor('pdf-cierre-bg-c2', 'cierreBgColor2');
+    enlazarSelect('pdf-cierre-bg-dir', 'cierreBgGradDir');
+    enlazarRange('pdf-cierre-bg-overlay', 'val-pdf-cierre-overlay', 'cierreBgOverlay', '%');
+
+    document.getElementById('pdf-cierre-qr-wa')?.addEventListener('change', (e) => {
+        window.pdfConfig.cierreQrWa = e.target.checked;
+        actualizarVisibilidadControlesFondoPdf();
+        guardarConfigPdf(true);
+        renderizarVisorPdf();
+    });
+    document.getElementById('pdf-cierre-qr-web')?.addEventListener('change', (e) => {
+        window.pdfConfig.cierreQrWeb = e.target.checked;
+        actualizarVisibilidadControlesFondoPdf();
+        guardarConfigPdf(true);
+        renderizarVisorPdf();
+    });
+    document.getElementById('pdf-cierre-bg-tipo')?.addEventListener('change', (e) => {
+        window.pdfConfig.cierreBgTipo = e.target.value;
+        actualizarVisibilidadControlesFondoPdf();
+        guardarConfigPdf(true);
+        renderizarVisorPdf();
+    });
+
+    const inputCierreBg = document.getElementById('pdf-input-cierre-bg-img');
+    if (inputCierreBg) {
+        inputCierreBg.addEventListener('change', async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            try {
+                window.pdfConfig.cierreBgImg = await comprimirFondoImagenPdf(file, 1100, 0.82);
+                actualizarVisibilidadControlesFondoPdf();
+                guardarConfigPdf(true);
+                renderizarVisorPdf();
+            } catch (err) {
+                console.warn(err);
+            }
+            inputCierreBg.value = '';
+        });
+    }
+    document.getElementById('btn-pdf-quitar-cierre-bg')?.addEventListener('click', () => {
+        window.pdfConfig.cierreBgImg = '';
+        actualizarVisibilidadControlesFondoPdf();
+        guardarConfigPdf(true);
+        renderizarVisorPdf();
+    });
 
     const inputLogo = document.getElementById('pdf-input-logo');
     const btnQuitarLogo = document.getElementById('btn-pdf-quitar-logo');
@@ -2208,15 +2332,19 @@ function construirHtmlPortadaA4(numPagina, totalPaginas) {
     const colTit = c.colorPortadaTitulo || '#0f172a';
     const colTxt = c.colorPortadaTexto || '#475569';
     const estilo = c.portadaEstilo || 'moderna';
-    const logoSz = Math.max(55, Math.min(220, Number(c.portadaLogoSize) || 110));
+    const logoSz = Math.max(48, Math.min(460, Number(c.portadaLogoSize) || 110));
+    const logoModo = c.portadaLogoModo || 'marco';
     const titleSz = Math.max(24, Math.min(68, Number(c.portadaTitleSize) || 46));
     const alignCls = (c.portadaAlign && c.portadaAlign !== 'auto') ? `cover-align-${c.portadaAlign}` : '';
     const valign = c.portadaValign || 'center';
 
     const fondo = obtenerFondoPropioPortadaPdf();
 
+    const logoStyle = logoModo === 'banner'
+        ? `height:${logoSz}px; width:100%;`
+        : `height:${logoSz}px; width:auto;`;
     const logoHtml = c.logoDataUrl
-        ? `<img src="${c.logoDataUrl}" alt="Logo" class="a4-cover-logo" style="max-height:${logoSz}px; max-width:${Math.round(logoSz * 1.45)}px;">`
+        ? `<img src="${c.logoDataUrl}" alt="Logo" class="a4-cover-logo logo-modo-${logoModo}" style="${logoStyle}">`
         : '';
 
     const badgeHtml = (c.portadaShowBadge && String(c.portadaBadge || '').trim())
@@ -2337,64 +2465,221 @@ function construirHtmlPortadaA4(numPagina, totalPaginas) {
     `;
 }
 
+const _qrCachePdf = new Map();
+
+function generarQrDataUrlPdf(texto) {
+    const val = String(texto || '').trim();
+    if (!val || typeof window.qrcode !== 'function') return '';
+    if (_qrCachePdf.has(val)) return _qrCachePdf.get(val);
+    try {
+        const qr = window.qrcode(0, 'M');
+        qr.addData(val);
+        qr.make();
+        const count = qr.getModuleCount();
+        const cell = 6;
+        const margin = 12;
+        const size = count * cell + margin * 2;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, size, size);
+        ctx.fillStyle = '#0f172a';
+        for (let r = 0; r < count; r++) {
+            for (let col = 0; col < count; col++) {
+                if (qr.isDark(r, col)) {
+                    ctx.fillRect(margin + col * cell, margin + r * cell, cell, cell);
+                }
+            }
+        }
+        const url = canvas.toDataURL('image/png');
+        _qrCachePdf.set(val, url);
+        return url;
+    } catch (err) {
+        console.warn('No se pudo generar QR:', err);
+        return '';
+    }
+}
+
+function obtenerFondoPropioCierrePdf() {
+    const c = window.pdfConfig;
+    const tipo = c.cierreBgTipo || 'inherit';
+    if (tipo === 'portada') return obtenerFondoPropioPortadaPdf();
+    if (tipo === 'inherit') {
+        return { styleBg: obtenerEstiloFondoHojaPdf(), capaImg: obtenerCapaImagenFondoHojaPdf(), capaOverlay: '' };
+    }
+    if (tipo === 'solid') {
+        return { styleBg: `background: ${c.cierreBgColor1 || '#0f172a'};`, capaImg: '', capaOverlay: '' };
+    }
+    if (tipo === 'gradient') {
+        return {
+            styleBg: `background: linear-gradient(${c.cierreBgGradDir || '135deg'}, ${c.cierreBgColor1 || '#0f172a'}, ${c.cierreBgColor2 || '#0f766e'});`,
+            capaImg: '',
+            capaOverlay: ''
+        };
+    }
+    if (tipo === 'image') {
+        const ov = Math.max(0, Math.min(0.85, (Number(c.cierreBgOverlay ?? 40)) / 100));
+        return {
+            styleBg: `background: ${c.cierreBgColor1 || '#0f172a'};`,
+            capaImg: c.cierreBgImg
+                ? `<div class="a4-bg-layer" style="opacity:1;"><img src="${c.cierreBgImg}" alt="Fondo Cierre" style="object-fit:cover; object-position:center center;"></div>`
+                : '',
+            capaOverlay: c.cierreBgImg && ov > 0
+                ? `<div class="a4-cover-overlay" style="background: rgba(15, 23, 42, ${ov});"></div>`
+                : ''
+        };
+    }
+    return { styleBg: obtenerEstiloFondoHojaPdf(), capaImg: obtenerCapaImagenFondoHojaPdf(), capaOverlay: '' };
+}
+
+function construirBloqueQrsCierrePdf() {
+    const c = window.pdfConfig;
+    const qrs = [];
+
+    if (c.cierreQrWa) {
+        let num = String(c.cierreQrWaNum || '').replace(/[^0-9]/g, '');
+        if (!num) {
+            try {
+                const sis = JSON.parse(localStorage.getItem('cat_alogo_sistema_cfg_v1') || '{}');
+                const web = JSON.parse(localStorage.getItem('cat_alogo_web_config_v1') || '{}');
+                num = String(sis.negocio?.whatsapp || web.whatsapp || sis.negocio?.telefono || '').replace(/[^0-9]/g, '');
+            } catch { /* ignore */ }
+        }
+        if (num) {
+            const msg = `Hola! Vi el catálogo PDF de ${c.headerNombre || 'tu tienda'} y quiero hacer un pedido.`;
+            const dataUrl = generarQrDataUrlPdf(`https://wa.me/${num}?text=${encodeURIComponent(msg)}`);
+            if (dataUrl) qrs.push({ src: dataUrl, label: '💬 Pedir por WhatsApp' });
+        }
+    }
+
+    if (c.cierreQrWeb) {
+        let urlWeb = String(c.cierreQrWebUrl || '').trim();
+        if (!urlWeb) {
+            try {
+                const web = JSON.parse(localStorage.getItem('cat_alogo_web_config_v1') || '{}');
+                if (web.slug) urlWeb = `https://cat-alogo.com/${String(web.slug).trim()}`;
+            } catch { /* ignore */ }
+        }
+        if (urlWeb) {
+            if (!/^https?:\/\//i.test(urlWeb)) urlWeb = `https://${urlWeb}`;
+            const dataUrl = generarQrDataUrlPdf(urlWeb);
+            if (dataUrl) qrs.push({ src: dataUrl, label: '🌐 Tienda Online' });
+        }
+    }
+
+    if (c.cierreQrPago) {
+        try {
+            const web = JSON.parse(localStorage.getItem('cat_alogo_web_config_v1') || '{}');
+            const qrImg = String(web.pagoQrMpImg || '').trim();
+            if (qrImg) qrs.push({ src: qrImg, label: '💳 QR de Pago' });
+        } catch { /* ignore */ }
+    }
+
+    if (qrs.length === 0) return '';
+    return `
+        <div class="a4-closing-qr-row">
+            ${qrs.map(q => `
+                <div class="a4-closing-qr-box">
+                    <img src="${q.src}" alt="${escaparHtmlPdf(q.label)}">
+                    <span>${escaparHtmlPdf(q.label)}</span>
+                </div>
+            `).join('')}
+        </div>
+    `;
+}
+
 function construirHtmlCierreA4(numPagina, totalPaginas) {
     const c = window.pdfConfig;
     const padPx = Math.round(c.margenMm * 3.2);
+    const estilo = c.cierreEstilo || 'tarjeta';
     const colTit = c.colorCierreTitulo || '#0f172a';
     const colTxt = c.colorCierreTexto || '#475569';
     const colCardBg = c.colorCierreCard || '#ffffff';
     const colCardBorder = c.colorCierreBorde || '#e2e8f0';
+    const logoSz = Math.max(45, Math.min(220, Number(c.cierreLogoSize) || 85));
 
-    const cardEsOscura = esColorOscuroPdf(colCardBg);
-    const subBoxBg = cardEsOscura ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.04)';
+    const fondo = obtenerFondoPropioCierrePdf();
+    const cardEsOscura = estilo === 'tarjeta' ? esColorOscuroPdf(colCardBg) : false;
+    const subBoxBg = cardEsOscura ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.045)';
     const contactBoxBorder = cardEsOscura ? 'rgba(255, 255, 255, 0.16)' : 'rgba(15, 23, 42, 0.1)';
 
     const logoHtml = c.logoDataUrl
-        ? `<img src="${c.logoDataUrl}" alt="Logo" class="a4-cover-logo" style="max-height: 85px;">`
-        : `<div class="a4-brand-icon" style="width:56px; height:56px; font-size:1.6rem; background: ${c.colorAcento};">📦</div>`;
+        ? `<img src="${c.logoDataUrl}" alt="Logo" class="a4-cover-logo" style="height:${logoSz}px; width:auto;">`
+        : `<div class="a4-brand-icon" style="width:${Math.min(72, logoSz)}px; height:${Math.min(72, logoSz)}px; font-size:1.6rem; background: ${c.colorAcento};">📦</div>`;
 
-    const bloqueComercial = (c.cierrePagos || c.cierreEnvios)
-        ? `
-            <div class="a4-closing-commercial-grid" style="color: ${colTxt};">
-                ${c.cierrePagos ? `
-                    <div class="a4-closing-info-item" style="background: ${subBoxBg}; border-left-color: ${c.colorAcento};">
-                        <span>💳</span>
-                        <div>
-                            <strong style="color: ${colTit};">Medios de Pago</strong>
-                            <span>${escaparHtmlPdf(c.cierrePagos)}</span>
-                        </div>
-                    </div>
-                ` : ''}
-                ${c.cierreEnvios ? `
-                    <div class="a4-closing-info-item" style="background: ${subBoxBg}; border-left-color: ${c.colorAcento};">
-                        <span>🚚</span>
-                        <div>
-                            <strong style="color: ${colTit};">Métodos de Envío</strong>
-                            <span>${escaparHtmlPdf(c.cierreEnvios)}</span>
-                        </div>
-                    </div>
-                ` : ''}
+    const bloquesInfo = [];
+    if (c.cierrePagos) bloquesInfo.push({ icon: '💳', titulo: 'Medios de Pago', txt: c.cierrePagos });
+    if (c.cierreEnvios) bloquesInfo.push({ icon: '🚚', titulo: 'Métodos de Envío', txt: c.cierreEnvios });
+    if (c.cierreHorarios) bloquesInfo.push({ icon: '🕒', titulo: 'Horarios de Atención', txt: c.cierreHorarios });
+    if (c.cierreMayorista) bloquesInfo.push({ icon: '🏷️', titulo: 'Condiciones Mayoristas', txt: c.cierreMayorista });
+
+    const itemsInfoHtml = bloquesInfo.map(b => `
+        <div class="a4-closing-info-item" style="background: ${subBoxBg}; border-left-color: ${c.colorAcento};">
+            <span>${b.icon}</span>
+            <div>
+                <strong style="color: ${colTit};">${b.titulo}</strong>
+                <span>${escaparHtmlPdf(b.txt)}</span>
             </div>
-        `
+        </div>
+    `).join('');
+
+    const bloqueComercial = bloquesInfo.length > 0
+        ? `<div class="${estilo === 'corporativa' ? 'a4-closing-grid-2col' : 'a4-closing-commercial-grid'}" style="color: ${colTxt};">${itemsInfoHtml}</div>`
+        : '';
+
+    const qrsHtml = construirBloqueQrsCierrePdf();
+    const ctaHtml = (c.cierreShowCta !== false && String(c.cierreCtaTexto || '').trim())
+        ? `<div class="a4-closing-cta-pill">${escaparHtmlPdf(c.cierreCtaTexto)}</div>`
         : '';
 
     const fechasTxt = obtenerTextoFechasCabeceraPdf();
 
+    // Layout 2: Corporativa (Cabecera Marca + Grilla 2 Columnas)
+    if (estilo === 'corporativa') {
+        return `
+            <article class="${obtenerClasesBaseHojaA4('a4-closing-sheet closing-corporativa')}"
+                style="${fondo.styleBg} font-family: ${c.fontFamily}; --cover-accent: ${c.colorAcento};">
+                ${fondo.capaImg}${fondo.capaOverlay}
+                <div class="a4-closing-corp-hero">
+                    ${logoHtml}
+                    <h2>${escaparHtmlPdf(c.cierreTitulo)}</h2>
+                    <p>${escaparHtmlPdf(c.cierreMensaje)}</p>
+                </div>
+                <div class="a4-closing-corp-body">
+                    ${bloqueComercial}
+                    ${qrsHtml}
+                    ${ctaHtml}
+                    <div class="a4-closing-contact-box" style="max-width:660px; background: rgba(255,255,255,0.86); border-color: ${colCardBorder}; color: ${colTxt};">
+                        <span style="color: ${colTit}; font-weight: 700;">${escaparHtmlPdf(c.headerNombre)}</span>
+                        <span>${escaparHtmlPdf(c.headerContacto)}</span>
+                        <span>${escaparHtmlPdf(c.cierreRedes)}</span>
+                    </div>
+                    <small style="color: ${colTxt}; opacity: 0.78;">${escaparHtmlPdf(fechasTxt)} • Página ${numPagina} de ${totalPaginas}</small>
+                </div>
+            </article>
+        `;
+    }
+
+    // Layout 1 (Tarjeta) y Layout 3 (Minimalista)
     return `
-        <article class="${obtenerClasesBaseHojaA4('a4-closing-sheet')}"
-            style="padding: ${padPx}px; ${obtenerEstiloFondoHojaPdf()} font-family: ${c.fontFamily}; --cover-accent: ${c.colorAcento};">
-            ${obtenerCapaImagenFondoHojaPdf()}
+        <article class="${obtenerClasesBaseHojaA4(`a4-closing-sheet closing-${estilo}`)}"
+            style="padding: ${padPx}px; ${fondo.styleBg} font-family: ${c.fontFamily}; --cover-accent: ${c.colorAcento};">
+            ${fondo.capaImg}${fondo.capaOverlay}
             <div class="a4-closing-card" style="background: ${colCardBg}; border-color: ${colCardBorder};">
                 ${logoHtml}
                 <h2 style="color: ${colTit};">${escaparHtmlPdf(c.cierreTitulo)}</h2>
                 <p style="color: ${colTxt};">${escaparHtmlPdf(c.cierreMensaje)}</p>
                 ${bloqueComercial}
+                ${qrsHtml}
+                ${ctaHtml}
                 <div class="a4-closing-contact-box" style="background: ${subBoxBg}; border-color: ${contactBoxBorder}; color: ${colTxt};">
                     <span style="color: ${colTit}; font-weight: 700;">${escaparHtmlPdf(c.headerNombre)}</span>
                     <span>${escaparHtmlPdf(c.headerContacto)}</span>
                     <span>${escaparHtmlPdf(c.cierreRedes)}</span>
                 </div>
-                <small style="color: ${colTxt}; opacity: 0.78; margin-top:6px;">${escaparHtmlPdf(fechasTxt)} • Página ${numPagina} de ${totalPaginas}</small>
+                <small style="color: ${colTxt}; opacity: 0.78; margin-top:4px;">${escaparHtmlPdf(fechasTxt)} • Página ${numPagina} de ${totalPaginas}</small>
             </div>
         </article>
     `;
