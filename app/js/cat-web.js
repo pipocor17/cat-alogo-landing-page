@@ -2076,7 +2076,9 @@ async function facturarPedidoWebEnPosCw(pedidoId, opciones = {}) {
 
     // 🛡️ Escudo anti-doble cobro en Firestore (evita cobrar 2 veces entre App y PC)
     if (pedido.origenNube && window.CatWebMirror?.reservarFacturacionPedido) {
-        const resReserva = await window.CatWebMirror.reservarFacturacionPedido(pedido.id, numTicket);
+        const resReserva = await window.CatWebMirror.reservarFacturacionPedido(pedido.id, numTicket, {
+            despacharAlTerminar: Boolean(opciones.despacharAlTerminar)
+        });
         if (!resReserva.ok) {
             const msg = resReserva.motivo === 'ya_facturado'
                 ? '⚠️ Este pedido ya fue cobrado desde la App Android. No se descontó stock ni se duplicó el cobro.'
@@ -2417,8 +2419,11 @@ function enviarAvisoWhatsAppPedidoCw(pedido, tipo = 'auto') {
 
     const texto = renderizarMensajeWaCatWeb(clave, pedido);
     const tel = String(pedido.clienteTelefono || '').replace(/[^\d]/g, '');
-    const url = tel ? `[https://wa.me/$](https://wa.me/$){tel}?text=${encodeURIComponent(texto)}` : `[https://wa.me/?text=$](https://wa.me/?text=$){encodeURIComponent(texto)}`;
-    window.open(url, '_blank', 'noopener');
+    const waUrl = tel
+        ? `https://api.whatsapp.com/send?phone=${tel}&text=${encodeURIComponent(texto)}`
+        : `https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`;
+
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
 }
 
 const _renderizarVistaPreviaE1 = renderizarVistaPreviaTiendaCw;

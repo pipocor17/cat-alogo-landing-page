@@ -587,6 +587,8 @@
         const s = String(estRaw || 'nuevo').toLowerCase();
         if (s === 'pendiente' || s === 'nuevo' || s === 'pending') return 'nuevo';
         if (s === 'preparando' || s === 'en_preparacion') return 'preparando';
+        if (s === 'listo' || s === 'listo_retiro') return 'listo';
+        if (s === 'en_camino' || s === 'encamino') return 'en_camino';
         if (s === 'facturado' || s === 'completado' || s === 'pagado') return 'facturado';
         if (s === 'despachado' || s === 'enviado' || s === 'entregado') return 'despachado';
         if (s === 'cancelado' || s === 'anulado') return 'cancelado';
@@ -645,11 +647,23 @@
         const tipoVivienda = [tipoBase, detalleEd].filter(Boolean).join(' • ');
         const referencia = String(d.clienteReferencias || d.referencias || d.referencia || '').trim();
 
+        const estNorm = normalizarEstadoPedidoRemoto(d.estado || d.status);
+        const cobradoRemoto =
+            String(d.estadoCobro || '').toLowerCase() === 'cobrado' ||
+            Boolean(d.ticketPosNumero) ||
+            estNorm === 'facturado';
+        const estadoLogFinal = estNorm === 'facturado'
+            ? normalizarEstadoPedidoRemoto(d.estadoLogistico || (modalidad === 'envio' ? 'en_camino' : 'listo'))
+            : estNorm;
+
         return {
             id: String(docId),
             codigo: String(d.codigo || d.numeroOrden || `#${String(docId).slice(-4).toUpperCase()}`),
             fecha: fechaIso,
-            estado: normalizarEstadoPedidoRemoto(d.estado || d.status),
+            estado: estadoLogFinal,
+            estadoLogistico: estadoLogFinal,
+            estadoCobro: cobradoRemoto ? 'cobrado' : 'pendiente',
+            facturadoEn: d.facturadoEn || null,
             clienteNombre: String(d.clienteNombre || d.cliente || d.nombreCliente || 'Cliente Web'),
             clienteTelefono: String(d.clienteTelefono || d.telefono || d.whatsappCliente || ''),
             modalidad,
@@ -775,7 +789,7 @@
     }
 
     /* --- 6. ESCUDO ANTI-DOBLE COBRO, ESTADOS Y DESCUENTO PÚBLICO (CON VARIANTES) --- */
-    async function reservarFacturacionPedidoPublico(pedidoId, ticketNumero) {
+    async function reservarFacturacionPedidoPublico(pedidoId, ticketNumero, opciones = {}) {
         if (!state.db || !state.uid || !pedidoId) return { ok: true, localOnly: true };
         const orderRef = state.db.collection('vendors').doc(state.uid).collection('orders').doc(String(pedidoId));
 
@@ -783,15 +797,25 @@
             return await state.db.runTransaction(async (tx) => {
                 const snap = await tx.get(orderRef);
                 if (!snap.exists) return { ok: false, motivo: 'eliminado' };
-                const est = String(snap.data()?.estado || 'pendiente').toLowerCase();
-                if (['facturado', 'despachado', 'completado', 'pagado'].includes(est)) {
+                const d = snap.data() || {};
+                const est = normalizarEstadoPedidoRemoto(d.estado || 'nuevo');
+                const yaCobrado =
+                    String(d.estadoCobro || '').toLowerCase() === 'cobrado' ||
+                    Boolean(d.ticketPosNumero) ||
+                    ['facturado', 'completado', 'pagado'].includes(String(d.estado || '').toLowerCase());
+
+                if (yaCobrado) {
                     return { ok: false, motivo: 'ya_facturado' };
                 }
-                if (['cancelado', 'anulado'].includes(est)) {
+                if (est === 'cancelado') {
                     return { ok: false, motivo: 'cancelado' };
                 }
+
+                const estSiguiente = opciones.despacharAlTerminar ? 'despachado' : est;
                 tx.update(orderRef, {
-                    estado: 'facturado',
+                    estado: estSiguiente,
+                    estadoLogistico: estSiguiente,
+                    estadoCobro: 'cobrado',
                     ticketPosNumero: ticketNumero || '',
                     facturadoEn: new Date().toISOString(),
                     updatedAtMs: Date.now(),
@@ -813,7 +837,10 @@
                 .collection('orders').doc(String(pedido.id))
                 .set({
                     estado: pedido.estado,
+                    estadoLogistico: pedido.estadoLogistico || pedido.estado,
+                    estadoCobro: pedido.estadoCobro || (pedido.ticketPosNumero ? 'cobrado' : 'pendiente'),
                     ticketPosNumero: pedido.ticketPosNumero || '',
+                    facturadoEn: pedido.facturadoEn || null,
                     pedidoEspecialCodigo: pedido.pedidoEspecialCodigo || '',
                     updatedAtMs: Date.now(),
                     updatedBy: 'web_pc'
