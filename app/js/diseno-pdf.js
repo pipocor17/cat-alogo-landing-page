@@ -2871,7 +2871,10 @@ function construirHtmlTarjetaA4(prod, esLista) {
     const imgHeightEsc = Math.max(48, Math.round(c.imgHeightPx * esc));
     const imgRadius = Math.max(0, Number(c.imgRadiusPx ?? 6));
 
-    const foto = (prod.imagenes && prod.imagenes[0]) ? prod.imagenes[0] : '../img/producto.png';
+    const foto = (Array.isArray(prod.imagenes) && prod.imagenes.find(u => typeof u === 'string' && u.trim() !== ''))
+        || (typeof prod.imagen_url === 'string' && prod.imagen_url.trim())
+        || (typeof prod.imagen === 'string' && prod.imagen.trim())
+        || '../img/producto.png';
     const varInfo = construirBloqueVariantesCompactoPdf(prod, sizeDescEsc, sizeStockEsc);
     const tieneOferta = varInfo.hayOfertaEnVars || (Number(prod.precioOferta) > 0 && Number(prod.precioOferta) < Number(prod.precioNormal));
     const sinStock = Number(prod.stock) <= 0;
@@ -3295,12 +3298,20 @@ async function prepararImagenesParaExportacion(sheetEl, escala, cacheImagenes, e
         const estilos = getComputedStyle(imgEl);
         const padX = (parseFloat(estilos.paddingLeft) || 0) + (parseFloat(estilos.paddingRight) || 0);
         const padY = (parseFloat(estilos.paddingTop) || 0) + (parseFloat(estilos.paddingBottom) || 0);
-        const rect = imgEl.getBoundingClientRect();
-
+        let rect = imgEl.getBoundingClientRect();
         let boxW = Math.round(rect.width - padX);
         let boxH = Math.round(rect.height - padY);
 
-        if (boxW <= 0 || boxH <= 0) {
+        if ((boxW <= 2 || boxH <= 2) && imgEl.parentElement) {
+            const pRect = imgEl.parentElement.getBoundingClientRect();
+            const pEst = getComputedStyle(imgEl.parentElement);
+            const pPadX = (parseFloat(pEst.paddingLeft) || 0) + (parseFloat(pEst.paddingRight) || 0);
+            const pPadY = (parseFloat(pEst.paddingTop) || 0) + (parseFloat(pEst.paddingBottom) || 0);
+            if (boxW <= 2) boxW = Math.round(pRect.width - pPadX);
+            if (boxH <= 2) boxH = Math.round(pRect.height - pPadY);
+        }
+
+        if (boxW <= 2 || boxH <= 2) {
             const maxW = parseFloat(estilos.maxWidth) || natW;
             const maxH = parseFloat(estilos.maxHeight) || natH;
             const escAuto = Math.min(1, maxW / natW, maxH / natH);
@@ -3346,10 +3357,16 @@ async function prepararImagenesParaExportacion(sheetEl, escala, cacheImagenes, e
             await new Promise((resolve) => {
                 imgEl.onload = resolve;
                 imgEl.onerror = resolve;
+                imgEl.style.display = 'block';
+                imgEl.style.width = `${boxW}px`;
+                imgEl.style.height = `${boxH}px`;
                 imgEl.style.objectFit = 'fill';
                 imgEl.style.objectPosition = 'center center';
                 imgEl.src = dataUrlEncuadrada;
             });
+            try {
+                if (typeof imgEl.decode === 'function') await imgEl.decode();
+            } catch (_) { /* continuar */ }
         } catch (err) {
             console.warn('No se pudo convertir imagen a DataURL encuadrado:', err);
             const nombreRef = imgEl.getAttribute('alt') || 'Imagen externa';
