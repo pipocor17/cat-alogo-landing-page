@@ -562,142 +562,272 @@
                 <section class="pdf-tab-panel" id="pdf-panel-caratula">
                     <div class="pdf-section-head">
                         <h3>Portada y Hoja de Cierre</h3>
-                        <span class="pdf-badge-soft">Corporativo</span>
+                        <span class="pdf-badge-soft">Pro</span>
                     </div>
 
-                    <!-- LOGO DEL NEGOCIO: VISTA PREVIA + GALERÍA + 5 GENÉRICOS -->
-                    <div class="pdf-field">
-                        <label>Logo del Negocio (Portada, Cabeceras y Cierre)</label>
-                        <div class="pdf-logo-preview-card">
-                            <div class="pdf-logo-thumb-box">
-                                <img id="pdf-logo-preview-img" src="" alt="Vista previa del logo" style="display: none;">
-                                <span id="pdf-logo-preview-empty">📦</span>
+                    <!-- BOTÓN AUTOCOMPLETAR DESDE MI NEGOCIO / CAT-WEB -->
+                    <button type="button" class="pdf-btn pdf-btn-autofill btn-full" id="btn-pdf-autofill-negocio" title="Trae nombre, WhatsApp, dirección, alias y link Cat-Web guardados">
+                        ⚡ Autocompletar desde Mi Negocio / Cat-Web
+                    </button>
+
+                    <!-- SUB-PESTAÑAS CON SALTO AUTOMÁTICO DE HOJA -->
+                    <div class="pdf-subtabs" id="pdf-caratula-subtabs">
+                        <button type="button" class="pdf-subtab-btn active" data-subtab="portada">📘 Portada (Hoja 1)</button>
+                        <button type="button" class="pdf-subtab-btn" data-subtab="cierre">🏁 Cierre (Última)</button>
+                    </div>
+
+                    <!-- BLOQUE COMPARTIDO: LOGO Y FECHAS (COLAPSABLE) -->
+                    <details class="pdf-shared-acc">
+                        <summary>🖼️ Logo y Fechas del Catálogo</summary>
+                        <div class="pdf-shared-acc-body">
+                            <div class="pdf-field">
+                                <label>Logo del Negocio (Portada, Cabeceras y Cierre)</label>
+                                <div class="pdf-logo-preview-card">
+                                    <div class="pdf-logo-thumb-box">
+                                        <img id="pdf-logo-preview-img" src="" alt="Vista previa del logo" style="display: none;">
+                                        <span id="pdf-logo-preview-empty">📦</span>
+                                    </div>
+                                    <div class="pdf-logo-preview-info">
+                                        <strong id="pdf-logo-preview-status">Sin logo cargado</strong>
+                                        <div class="pdf-logo-uploader">
+                                            <label class="pdf-btn pdf-btn-light" for="pdf-input-logo" style="cursor: pointer;">📁 Subir</label>
+                                            <input type="file" id="pdf-input-logo" accept="image/*" hidden>
+                                            <button type="button" class="pdf-btn pdf-btn-light" id="btn-pdf-quitar-logo" style="display: none;">✕</button>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
-                            <div class="pdf-logo-preview-info">
-                                <strong id="pdf-logo-preview-status">Sin logo cargado</strong>
-                                <div class="pdf-logo-uploader">
-                                    <label class="pdf-btn pdf-btn-light" for="pdf-input-logo" style="cursor: pointer;">📁 Subir Galería</label>
-                                    <input type="file" id="pdf-input-logo" accept="image/*" hidden>
-                                    <button type="button" class="pdf-btn pdf-btn-light" id="btn-pdf-quitar-logo" style="display: none;">✕ Quitar</button>
+
+                            <div class="pdf-field">
+                                <label>O elige un Logo Genérico (5 estilos)</label>
+                                <div class="pdf-generic-logos-grid" id="pdf-generic-logos-grid"></div>
+                            </div>
+
+                            <div class="pdf-row-2">
+                                <div class="pdf-field" style="margin-bottom:0;">
+                                    <label for="pdf-fecha-creacion">Fecha Creación</label>
+                                    <input type="date" id="pdf-fecha-creacion" class="pdf-input">
+                                </div>
+                                <div class="pdf-field" style="margin-bottom:0;">
+                                    <label for="pdf-fecha-validez">Válido hasta</label>
+                                    <input type="date" id="pdf-fecha-validez" class="pdf-input">
                                 </div>
                             </div>
                         </div>
-                    </div>
+                    </details>
 
-                    <div class="pdf-field">
-                        <label>O elige un Logo Genérico (5 estilos)</label>
-                        <div class="pdf-generic-logos-grid" id="pdf-generic-logos-grid">
-                            <!-- Se renderizan automáticamente desde diseno-pdf.js -->
-                        </div>
-                    </div>
+                    <!-- ================= SUB-PANEL: PORTADA (HOJA 1) ================= -->
+                    <div class="pdf-subpanel active" id="pdf-subpanel-portada">
+                        <label class="pdf-switch-row">
+                            <span><strong>Incluir Portada Corporativa (Hoja 1)</strong></span>
+                            <input type="checkbox" id="pdf-incluir-portada">
+                        </label>
 
-                    <hr class="pdf-divider">
-
-                    <!-- FECHAS DEL CATÁLOGO -->
-                    <div class="pdf-row-2">
                         <div class="pdf-field">
-                            <label for="pdf-fecha-creacion">Fecha de Creación</label>
-                            <input type="date" id="pdf-fecha-creacion" class="pdf-input">
+                            <label for="pdf-portada-estilo">Estilo / Layout de Portada (7 estilos)</label>
+                            <select id="pdf-portada-estilo" class="pdf-input">
+                                <option value="moderna">Moderna (Banda lateral de color)</option>
+                                <option value="editorial">Editorial (Fondo acento completo)</option>
+                                <option value="minimal">Minimalista (Limpia centrada)</option>
+                                <option value="marco">Marco Boutique (Borde elegante)</option>
+                                <option value="split">Corporativa Split (2 columnas)</option>
+                                <option value="revista">Revista (Cabecera color + base clara)</option>
+                                <option value="collage">Collage Automático (Fotos de productos)</option>
+                            </select>
+                        </div>
+
+                        <!-- FONDO PROPIO DE PORTADA -->
+                        <div class="pdf-bg-group-box pdf-soft-box">
+                            <div class="pdf-field">
+                                <label for="pdf-portada-bg-tipo">🎨 Fondo Exclusivo de Portada</label>
+                                <select id="pdf-portada-bg-tipo" class="pdf-input">
+                                    <option value="inherit">Mismo fondo que el catálogo</option>
+                                    <option value="solid">Color sólido exclusivo</option>
+                                    <option value="gradient">Degradado (2 colores)</option>
+                                    <option value="image">Foto / Imagen a pantalla completa</option>
+                                </select>
+                            </div>
+
+                            <div class="pdf-colors-grid" id="pdf-portada-bg-colors-wrap" style="display:none;">
+                                <div class="pdf-color-row">
+                                    <span>Color 1</span>
+                                    <input type="color" id="pdf-portada-bg-c1" value="#0f172a">
+                                </div>
+                                <div class="pdf-color-row" id="pdf-portada-bg-c2-wrap" style="display:none;">
+                                    <span>Color 2</span>
+                                    <input type="color" id="pdf-portada-bg-c2" value="#0f766e">
+                                </div>
+                            </div>
+
+                            <div class="pdf-field" id="pdf-portada-bg-dir-wrap" style="display:none; margin-top:0.45rem;">
+                                <label for="pdf-portada-bg-dir">Dirección del Degradado</label>
+                                <select id="pdf-portada-bg-dir" class="pdf-input">
+                                    <option value="135deg">Diagonal (↘)</option>
+                                    <option value="180deg">Vertical (Arriba → Abajo)</option>
+                                    <option value="90deg">Horizontal (Izq. → Der.)</option>
+                                    <option value="45deg">Diagonal (↗)</option>
+                                </select>
+                            </div>
+
+                            <div id="pdf-portada-bg-img-wrap" style="display:none; margin-top:0.5rem;">
+                                <div class="pdf-bg-upload-row">
+                                    <label class="pdf-btn pdf-btn-light" for="pdf-input-portada-bg-img" style="cursor:pointer; flex:1; text-align:center;">
+                                        🖼️ Subir Foto de Portada
+                                    </label>
+                                    <input type="file" id="pdf-input-portada-bg-img" accept="image/*" hidden>
+                                    <button type="button" class="pdf-btn pdf-btn-light" id="btn-pdf-quitar-portada-bg" style="display:none;">✕</button>
+                                </div>
+                                <div class="pdf-field" style="margin-top:0.5rem; margin-bottom:0;">
+                                    <div class="pdf-range-head">
+                                        <label for="pdf-portada-bg-overlay">Oscurecimiento (para leer textos)</label>
+                                        <strong id="val-pdf-portada-overlay">45%</strong>
+                                    </div>
+                                    <input type="range" id="pdf-portada-bg-overlay" min="0" max="85" value="45">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- COLORES DE PORTADA -->
+                        <div class="pdf-field">
+                            <label>Colores de Portada</label>
+                            <div class="pdf-colors-grid">
+                                <div class="pdf-color-row">
+                                    <span>Título</span>
+                                    <input type="color" id="pdf-color-portada-titulo" value="#0f172a">
+                                </div>
+                                <div class="pdf-color-row">
+                                    <span>Textos</span>
+                                    <input type="color" id="pdf-color-portada-texto" value="#475569">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- PROPORCIONES Y ALINEACIÓN -->
+                        <div class="pdf-row-2">
+                            <div class="pdf-field">
+                                <label>Alineación</label>
+                                <div class="pdf-segmented" id="pdf-portada-align-group">
+                                    <button type="button" class="seg-btn active" data-val="auto" title="Según estilo">Auto</button>
+                                    <button type="button" class="seg-btn" data-val="left">Izq</button>
+                                    <button type="button" class="seg-btn" data-val="center">Cen</button>
+                                    <button type="button" class="seg-btn" data-val="right">Der</button>
+                                </div>
+                            </div>
+                            <div class="pdf-field">
+                                <label>Posición Vertical</label>
+                                <div class="pdf-segmented" id="pdf-portada-valign-group">
+                                    <button type="button" class="seg-btn" data-val="flex-start">Arr</button>
+                                    <button type="button" class="seg-btn active" data-val="center">Cen</button>
+                                    <button type="button" class="seg-btn" data-val="flex-end">Aba</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="pdf-field">
+                            <div class="pdf-range-head">
+                                <label for="pdf-portada-logo-size">Tamaño del Logo en Portada</label>
+                                <strong id="val-pdf-portada-logo">110 px</strong>
+                            </div>
+                            <input type="range" id="pdf-portada-logo-size" min="55" max="220" value="110">
+                        </div>
+
+                        <div class="pdf-field">
+                            <div class="pdf-range-head">
+                                <label for="pdf-portada-title-size">Tamaño del Título Principal</label>
+                                <strong id="val-pdf-portada-title">46 px</strong>
+                            </div>
+                            <input type="range" id="pdf-portada-title-size" min="24" max="68" value="46">
+                        </div>
+
+                        <!-- TEXTOS DE PORTADA -->
+                        <div class="pdf-field">
+                            <label for="pdf-portada-badge">Pastilla / Campaña (Opcional)</label>
+                            <input type="text" id="pdf-portada-badge" class="pdf-input" placeholder="Ej: 🔥 NUEVA TEMPORADA • LISTA MAYORISTA">
                         </div>
                         <div class="pdf-field">
-                            <label for="pdf-fecha-validez">Válido hasta</label>
-                            <input type="date" id="pdf-fecha-validez" class="pdf-input">
+                            <label for="pdf-portada-titulo">Título de Portada</label>
+                            <input type="text" id="pdf-portada-titulo" class="pdf-input" value="Catálogo de Productos">
+                        </div>
+                        <div class="pdf-field">
+                            <label for="pdf-portada-sub">Subtítulo / Temporada</label>
+                            <input type="text" id="pdf-portada-sub" class="pdf-input" value="Nueva Colección & Lista de Precios">
+                        </div>
+                        <div class="pdf-field">
+                            <label for="pdf-portada-eslogan">Eslogan Comercial</label>
+                            <input type="text" id="pdf-portada-eslogan" class="pdf-input" placeholder="Ej: ¡Calidad y precios directos todos los días!">
+                        </div>
+
+                        <!-- SWITCHES DE VISIBILIDAD -->
+                        <div class="pdf-field" style="margin-bottom:0;">
+                            <label>Elementos visibles en Portada</label>
+                            <label class="pdf-switch-row">
+                                <span>Mostrar Pastilla de Campaña</span>
+                                <input type="checkbox" id="pdf-portada-show-badge">
+                            </label>
+                            <label class="pdf-switch-row">
+                                <span>Mostrar Fechas (Creación / Validez)</span>
+                                <input type="checkbox" id="pdf-portada-show-fechas" checked>
+                            </label>
+                            <label class="pdf-switch-row">
+                                <span>Mostrar Eslogan Comercial</span>
+                                <input type="checkbox" id="pdf-portada-show-eslogan" checked>
+                            </label>
+                            <label class="pdf-switch-row">
+                                <span>Mostrar Pie de Contacto / Validez</span>
+                                <input type="checkbox" id="pdf-portada-show-meta" checked>
+                            </label>
                         </div>
                     </div>
 
-                    <hr class="pdf-divider">
+                    <!-- ================= SUB-PANEL: HOJA DE CIERRE ================= -->
+                    <div class="pdf-subpanel" id="pdf-subpanel-cierre">
+                        <label class="pdf-switch-row">
+                            <span><strong>Incluir Hoja de Cierre Institucional</strong></span>
+                            <input type="checkbox" id="pdf-incluir-cierre">
+                        </label>
 
-                    <!-- PORTADA CORPORATIVA -->
-                    <label class="pdf-switch-row">
-                        <span>Incluir Portada Corporativa (Hoja 1)</span>
-                        <input type="checkbox" id="pdf-incluir-portada">
-                    </label>
-
-                    <div class="pdf-field">
-                        <label for="pdf-portada-estilo">Estilo de Portada</label>
-                        <select id="pdf-portada-estilo" class="pdf-input">
-                            <option value="moderna">Moderna (Banda de color lateral)</option>
-                            <option value="editorial">Editorial (Fondo acento completo)</option>
-                            <option value="minimal">Minimalista (Blanca limpia)</option>
-                        </select>
-                    </div>
-
-                    <div class="pdf-field">
-                        <label>Colores de Portada (Hoja 1)</label>
-                        <div class="pdf-colors-grid">
-                            <div class="pdf-color-row">
-                                <span>Título Portada</span>
-                                <input type="color" id="pdf-color-portada-titulo" value="#0f172a">
-                            </div>
-                            <div class="pdf-color-row">
-                                <span>Textos Portada</span>
-                                <input type="color" id="pdf-color-portada-texto" value="#475569">
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="pdf-field">
-                        <label for="pdf-portada-titulo">Título de Portada</label>
-                        <input type="text" id="pdf-portada-titulo" class="pdf-input" value="Catálogo de Productos">
-                    </div>
-                    <div class="pdf-field">
-                        <label for="pdf-portada-sub">Subtítulo / Temporada</label>
-                        <input type="text" id="pdf-portada-sub" class="pdf-input" value="Nueva Colección & Lista de Precios">
-                    </div>
-                    <div class="pdf-field">
-                        <label for="pdf-portada-eslogan">Eslogan Comercial</label>
-                        <input type="text" id="pdf-portada-eslogan" class="pdf-input" placeholder="Ej: ¡Calidad y precios directos todos los días!">
-                    </div>
-
-                    <hr class="pdf-divider">
-
-                    <!-- HOJA DE CIERRE INSTITUCIONAL -->
-                    <label class="pdf-switch-row">
-                        <span>Incluir Hoja de Cierre Institucional</span>
-                        <input type="checkbox" id="pdf-incluir-cierre">
-                    </label>
-
-                    <div class="pdf-field">
-                        <label>Colores de Hoja de Cierre</label>
-                        <div class="pdf-colors-grid">
-                            <div class="pdf-color-row">
-                                <span>Título Cierre</span>
-                                <input type="color" id="pdf-color-cierre-titulo" value="#0f172a">
-                            </div>
-                            <div class="pdf-color-row">
-                                <span>Textos Cierre</span>
-                                <input type="color" id="pdf-color-cierre-texto" value="#475569">
-                            </div>
-                            <div class="pdf-color-row">
-                                <span>Fondo Recuadro</span>
-                                <input type="color" id="pdf-color-cierre-card" value="#ffffff">
-                            </div>
-                            <div class="pdf-color-row">
-                                <span>Borde Recuadro</span>
-                                <input type="color" id="pdf-color-cierre-borde" value="#e2e8f0">
+                        <div class="pdf-field">
+                            <label>Colores de Hoja de Cierre</label>
+                            <div class="pdf-colors-grid">
+                                <div class="pdf-color-row">
+                                    <span>Título Cierre</span>
+                                    <input type="color" id="pdf-color-cierre-titulo" value="#0f172a">
+                                </div>
+                                <div class="pdf-color-row">
+                                    <span>Textos Cierre</span>
+                                    <input type="color" id="pdf-color-cierre-texto" value="#475569">
+                                </div>
+                                <div class="pdf-color-row">
+                                    <span>Fondo Recuadro</span>
+                                    <input type="color" id="pdf-color-cierre-card" value="#ffffff">
+                                </div>
+                                <div class="pdf-color-row">
+                                    <span>Borde Recuadro</span>
+                                    <input type="color" id="pdf-color-cierre-borde" value="#e2e8f0">
+                                </div>
                             </div>
                         </div>
-                    </div>
 
-                    <div class="pdf-field">
-                        <label for="pdf-cierre-titulo">Título de Cierre</label>
-                        <input type="text" id="pdf-cierre-titulo" class="pdf-input" value="¡Gracias por elegirnos!">
-                    </div>
-                    <div class="pdf-field">
-                        <label for="pdf-cierre-mensaje">Mensaje / Condiciones de Compra</label>
-                        <textarea id="pdf-cierre-mensaje" class="pdf-input" rows="2">Consultá disponibilidad y realizá tu pedido directo por WhatsApp. Envíos rápidos y atención personalizada.</textarea>
-                    </div>
-                    <div class="pdf-field">
-                        <label for="pdf-cierre-pagos">Medios de Pago</label>
-                        <input type="text" id="pdf-cierre-pagos" class="pdf-input" placeholder="Ej: Efectivo, Transferencia (Alias: MiTienda.OK), Tarjetas">
-                    </div>
-                    <div class="pdf-field">
-                        <label for="pdf-cierre-envios">Métodos de Envío</label>
-                        <input type="text" id="pdf-cierre-envios" class="pdf-input" placeholder="Ej: Envíos a domicilio en el día • Retiro en local">
-                    </div>
-                    <div class="pdf-field">
-                        <label for="pdf-cierre-redes">Redes / Web / Dirección</label>
-                        <input type="text" id="pdf-cierre-redes" class="pdf-input" value="Instagram: @mitienda • Web: cat-alogo.store">
+                        <div class="pdf-field">
+                            <label for="pdf-cierre-titulo">Título de Cierre</label>
+                            <input type="text" id="pdf-cierre-titulo" class="pdf-input" value="¡Gracias por elegirnos!">
+                        </div>
+                        <div class="pdf-field">
+                            <label for="pdf-cierre-mensaje">Mensaje / Condiciones de Compra</label>
+                            <textarea id="pdf-cierre-mensaje" class="pdf-input" rows="2">Consultá disponibilidad y realizá tu pedido directo por WhatsApp. Envíos rápidos y atención personalizada.</textarea>
+                        </div>
+                        <div class="pdf-field">
+                            <label for="pdf-cierre-pagos">Medios de Pago</label>
+                            <input type="text" id="pdf-cierre-pagos" class="pdf-input" placeholder="Ej: Efectivo, Transferencia (Alias: MiTienda.OK), Tarjetas">
+                        </div>
+                        <div class="pdf-field">
+                            <label for="pdf-cierre-envios">Métodos de Envío</label>
+                            <input type="text" id="pdf-cierre-envios" class="pdf-input" placeholder="Ej: Envíos a domicilio en el día • Retiro en local">
+                        </div>
+                        <div class="pdf-field">
+                            <label for="pdf-cierre-redes">Redes / Web / Dirección</label>
+                            <input type="text" id="pdf-cierre-redes" class="pdf-input" value="Instagram: @mitienda • Web: cat-alogo.store">
+                        </div>
                     </div>
                 </section>
 

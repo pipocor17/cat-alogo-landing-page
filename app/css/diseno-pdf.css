@@ -1521,3 +1521,288 @@
     opacity: 0.8;
 }
 
+/* ==========================================
+   ETAPA 1 PRO: SUB-PESTAÑAS, AUTOCOMPLETAR Y 7 LAYOUTS DE PORTADA
+   ========================================== */
+.pdf-btn-autofill {
+    width: 100%;
+    justify-content: center;
+    background: linear-gradient(135deg, #eef2ff 0%, #f0fdfa 100%);
+    border: 1px solid #c7d2fe;
+    color: #3730a3;
+    font-weight: 700;
+    margin-bottom: 0.7rem;
+}
+
+.pdf-btn-autofill:hover {
+    background: linear-gradient(135deg, #e0e7ff 0%, #ccfbf1 100%);
+    border-color: #818cf8;
+}
+
+.pdf-subtabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.3rem;
+    padding: 0.25rem;
+    background: #f1f5f9;
+    border: 1px solid var(--border-color, #e2e8f0);
+    border-radius: 10px;
+    margin-bottom: 0.75rem;
+}
+
+.pdf-subtab-btn {
+    border: none;
+    background: transparent;
+    padding: 0.45rem 0.4rem;
+    border-radius: 7px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: #64748b;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s ease;
+}
+
+.pdf-subtab-btn.active {
+    background: #ffffff;
+    color: #0f766e;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.pdf-subpanel {
+    display: none;
+}
+
+.pdf-subpanel.active {
+    display: block;
+}
+
+.pdf-shared-acc {
+    border: 1px solid var(--border-color, #e2e8f0);
+    border-radius: 10px;
+    background: #f8fafc;
+    margin-bottom: 0.75rem;
+    overflow: hidden;
+}
+
+.pdf-shared-acc summary {
+    padding: 0.5rem 0.7rem;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--text-dark, #0f172a);
+    cursor: pointer;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.pdf-shared-acc-body {
+    padding: 0.65rem 0.7rem 0.75rem;
+    border-top: 1px solid var(--border-color, #e2e8f0);
+    background: #ffffff;
+}
+
+.pdf-soft-box {
+    background: #f8fafc;
+    border: 1px solid var(--border-color, #e2e8f0);
+    border-radius: 10px;
+    padding: 0.65rem;
+    margin-bottom: 0.75rem;
+}
+
+/* Override para permitir fondo propio incluso en estilo Editorial */
+.a4-cover-sheet.cover-editorial.has-custom-bg {
+    background: transparent !important;
+}
+
+/* Capa oscura sobre foto de portada para mantener legibilidad */
+.a4-cover-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+}
+
+.a4-cover-sheet > :not(.a4-bg-layer):not(.a4-cover-overlay) {
+    position: relative;
+    z-index: 2;
+}
+
+/* Pastilla de campaña */
+.a4-cover-campaign-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: var(--cover-accent, #0f766e);
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
+}
+
+/* Alineaciones forzadas de Portada */
+.a4-cover-sheet.cover-align-left {
+    align-items: flex-start !important;
+    text-align: left !important;
+}
+.a4-cover-sheet.cover-align-left .a4-cover-inner {
+    align-items: flex-start;
+    max-width: 100%;
+}
+.a4-cover-sheet.cover-align-left .a4-cover-logo,
+.a4-cover-sheet.cover-align-left .a4-cover-divider {
+    margin-left: 0;
+    margin-right: auto;
+}
+.a4-cover-sheet.cover-align-left .a4-cover-kicker,
+.a4-cover-sheet.cover-align-left .a4-cover-campaign-badge {
+    align-self: flex-start;
+}
+.a4-cover-sheet.cover-align-left .a4-cover-dates {
+    justify-content: flex-start;
+}
+
+.a4-cover-sheet.cover-align-center {
+    align-items: center !important;
+    text-align: center !important;
+}
+.a4-cover-sheet.cover-align-center .a4-cover-inner {
+    align-items: center;
+}
+.a4-cover-sheet.cover-align-center .a4-cover-logo,
+.a4-cover-sheet.cover-align-center .a4-cover-divider {
+    margin-left: auto;
+    margin-right: auto;
+}
+.a4-cover-sheet.cover-align-center .a4-cover-kicker,
+.a4-cover-sheet.cover-align-center .a4-cover-campaign-badge {
+    align-self: center;
+}
+.a4-cover-sheet.cover-align-center .a4-cover-dates {
+    justify-content: center;
+}
+
+.a4-cover-sheet.cover-align-right {
+    align-items: flex-end !important;
+    text-align: right !important;
+}
+.a4-cover-sheet.cover-align-right .a4-cover-inner {
+    align-items: flex-end;
+    max-width: 100%;
+}
+.a4-cover-sheet.cover-align-right .a4-cover-logo,
+.a4-cover-sheet.cover-align-right .a4-cover-divider {
+    margin-left: auto;
+    margin-right: 0;
+}
+.a4-cover-sheet.cover-align-right .a4-cover-kicker,
+.a4-cover-sheet.cover-align-right .a4-cover-campaign-badge {
+    align-self: flex-end;
+}
+.a4-cover-sheet.cover-align-right .a4-cover-dates {
+    justify-content: flex-end;
+}
+
+/* 4. ESTILO MARCO BOUTIQUE */
+.a4-cover-sheet.cover-marco .a4-cover-inner {
+    max-width: 100%;
+    height: 100%;
+    justify-content: center;
+    border: 3px double var(--cover-accent, #0f766e);
+    border-radius: 10px;
+    padding: 46px 40px;
+    box-sizing: border-box;
+    background: rgba(255, 255, 255, 0.55);
+}
+
+/* 5. ESTILO CORPORATIVA SPLIT (2 COLUMNAS) */
+.a4-cover-sheet.cover-split {
+    padding: 0 !important;
+    flex-direction: row;
+    align-items: stretch;
+    text-align: left;
+}
+.a4-cover-split-aside {
+    width: 36%;
+    background: var(--cover-accent, #0f766e);
+    color: #ffffff;
+    padding: 44px 28px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    text-align: center;
+    gap: 18px;
+    flex-shrink: 0;
+}
+.a4-cover-split-main {
+    flex: 1;
+    padding: 52px 44px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 16px;
+}
+
+/* 6. ESTILO REVISTA (BANDA SUPERIOR + BASE LIMPIA) */
+.a4-cover-sheet.cover-revista {
+    padding: 0 !important;
+    justify-content: flex-start;
+    align-items: stretch;
+    text-align: center;
+}
+.a4-cover-revista-hero {
+    height: 40%;
+    background: var(--cover-accent, #0f766e);
+    color: #ffffff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 36px;
+    flex-shrink: 0;
+}
+.a4-cover-revista-body {
+    flex: 1;
+    padding: 42px 52px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 16px;
+}
+
+/* 7. ESTILO COLLAGE AUTOMÁTICO DE PRODUCTOS */
+.a4-cover-sheet.cover-collage .a4-cover-inner {
+    max-width: 100%;
+    padding: 24px 28px;
+    gap: 14px;
+}
+.a4-cover-collage-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    width: 100%;
+    margin-top: 8px;
+}
+.a4-cover-collage-cell {
+    aspect-ratio: 1 / 1;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #ffffff;
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+}
+.a4-cover-collage-cell img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+

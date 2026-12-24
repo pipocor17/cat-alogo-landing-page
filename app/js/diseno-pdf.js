@@ -191,6 +191,21 @@ const PDF_CONFIG_BASE = {
     portadaTitulo: 'Catálogo de Productos',
     portadaSub: 'Nueva Colección & Lista de Precios',
     portadaEslogan: '¡Calidad garantizada y atención personalizada!',
+    portadaBadge: '',
+    portadaShowBadge: false,
+    portadaShowFechas: true,
+    portadaShowEslogan: true,
+    portadaShowMeta: true,
+    portadaAlign: 'auto',
+    portadaValign: 'center',
+    portadaLogoSize: 110,
+    portadaTitleSize: 46,
+    portadaBgTipo: 'inherit',
+    portadaBgColor1: '#0f172a',
+    portadaBgColor2: '#0f766e',
+    portadaBgGradDir: '135deg',
+    portadaBgImg: '',
+    portadaBgOverlay: 45,
 
     // Hoja de Cierre
     incluirCierre: false,
@@ -1273,6 +1288,28 @@ function sincronizarControlesDesdeConfig() {
     setVal('pdf-portada-titulo', c.portadaTitulo);
     setVal('pdf-portada-sub', c.portadaSub);
     setVal('pdf-portada-eslogan', c.portadaEslogan || '');
+    setVal('pdf-portada-badge', c.portadaBadge || '');
+    setChk('pdf-portada-show-badge', c.portadaShowBadge);
+    setChk('pdf-portada-show-fechas', c.portadaShowFechas !== false);
+    setChk('pdf-portada-show-eslogan', c.portadaShowEslogan !== false);
+    setChk('pdf-portada-show-meta', c.portadaShowMeta !== false);
+    setVal('pdf-portada-logo-size', c.portadaLogoSize ?? 110);
+    setTxt('val-pdf-portada-logo', `${c.portadaLogoSize ?? 110} px`);
+    setVal('pdf-portada-title-size', c.portadaTitleSize ?? 46);
+    setTxt('val-pdf-portada-title', `${c.portadaTitleSize ?? 46} px`);
+    setVal('pdf-portada-bg-tipo', c.portadaBgTipo || 'inherit');
+    setVal('pdf-portada-bg-c1', c.portadaBgColor1 || '#0f172a');
+    setVal('pdf-portada-bg-c2', c.portadaBgColor2 || '#0f766e');
+    setVal('pdf-portada-bg-dir', c.portadaBgGradDir || '135deg');
+    setVal('pdf-portada-bg-overlay', c.portadaBgOverlay ?? 45);
+    setTxt('val-pdf-portada-overlay', `${c.portadaBgOverlay ?? 45}%`);
+
+    document.querySelectorAll('#pdf-portada-align-group .seg-btn').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-val') === (c.portadaAlign || 'auto'));
+    });
+    document.querySelectorAll('#pdf-portada-valign-group .seg-btn').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-val') === (c.portadaValign || 'center'));
+    });
 
     setChk('pdf-incluir-cierre', c.incluirCierre);
     setVal('pdf-color-cierre-titulo', c.colorCierreTitulo || '#0f172a');
@@ -1325,6 +1362,13 @@ function actualizarVisibilidadControlesFondoPdf() {
     toggle('pdf-card-grad-dir-wrap', cTipo === 'gradient');
     toggle('pdf-card-img-controls', cTipo === 'image');
     toggle('btn-pdf-quitar-card-bg', !!c.cardBgImg);
+
+    const pTipo = c.portadaBgTipo || 'inherit';
+    toggle('pdf-portada-bg-colors-wrap', pTipo === 'solid' || pTipo === 'gradient');
+    toggle('pdf-portada-bg-c2-wrap', pTipo === 'gradient');
+    toggle('pdf-portada-bg-dir-wrap', pTipo === 'gradient');
+    toggle('pdf-portada-bg-img-wrap', pTipo === 'image');
+    toggle('btn-pdf-quitar-portada-bg', !!c.portadaBgImg);
 }
 
 function comprimirFondoImagenPdf(file, maxLado = 1000, calidad = 0.8) {
@@ -1702,13 +1746,128 @@ function inicializarEventosDisenoPdf() {
     enlazarSelect('pdf-fecha-creacion', 'fechaCreacion');
     enlazarSelect('pdf-fecha-validez', 'fechaValidez');
 
-    enlazarCheckbox('pdf-incluir-portada', 'incluirPortada');
+    // Sub-pestañas Portada / Cierre con salto automático de hoja en el visor A4
+    document.querySelectorAll('#pdf-caratula-subtabs .pdf-subtab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const target = btn.getAttribute('data-subtab');
+            document.querySelectorAll('#pdf-caratula-subtabs .pdf-subtab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('#pdf-panel-caratula .pdf-subpanel').forEach(p => p.classList.remove('active'));
+            btn.classList.add('active');
+            document.getElementById(`pdf-subpanel-${target}`)?.classList.add('active');
+
+            if (target === 'portada' && window.pdfConfig.incluirPortada) {
+                window.pdfViewerState.paginaActual = 1;
+                renderizarVisorPdf();
+            } else if (target === 'cierre' && window.pdfConfig.incluirCierre) {
+                const { hojas } = construirListaCompletaHojasPdf();
+                window.pdfViewerState.paginaActual = Math.max(1, hojas.length);
+                renderizarVisorPdf();
+            }
+        });
+    });
+
+    // Botón Autocompletar desde Mi Negocio / Cat-Web
+    document.getElementById('btn-pdf-autofill-negocio')?.addEventListener('click', () => {
+        try {
+            const sis = JSON.parse(localStorage.getItem('cat_alogo_sistema_cfg_v1') || '{}');
+            const web = JSON.parse(localStorage.getItem('cat_alogo_web_config_v1') || '{}');
+            const neg = sis.negocio || {};
+
+            const nombre = String(neg.nombre || web.nombreNegocio || '').trim();
+            const wa = String(neg.whatsapp || web.whatsapp || neg.telefono || '').trim();
+            const dir = String(neg.direccion || web.direccion || '').trim();
+            const ig = String(neg.instagram || web.instagram || '').trim();
+            const slug = String(web.slug || '').trim();
+            const domRaw = String(web.baseUrl || web.dominio || '').trim();
+            const dom = (domRaw && !/catalogo-web-chi\.vercel\.app/i.test(domRaw) ? domRaw : 'https://cat-alogo.com').replace(/\/+$/, '');
+            const webUrl = slug ? `${dom}/${slug}` : '';
+            const alias = String(web.pagoAliasCbu || '').trim();
+            const logoAuto = String(neg.logo || web.logoNegocio || '').trim();
+
+            if (nombre) window.pdfConfig.headerNombre = nombre;
+            const contactoPartes = [];
+            if (wa) contactoPartes.push(`WhatsApp: ${wa}`);
+            if (dir) contactoPartes.push(dir);
+            if (contactoPartes.length > 0) window.pdfConfig.headerContacto = contactoPartes.join(' • ');
+
+            const redesPartes = [];
+            if (ig) redesPartes.push(`Instagram: ${ig.startsWith('@') ? ig : '@' + ig}`);
+            if (webUrl) redesPartes.push(`Web: ${webUrl}`);
+            if (dir) redesPartes.push(dir);
+            if (redesPartes.length > 0) window.pdfConfig.cierreRedes = redesPartes.join(' • ');
+
+            if (alias) {
+                window.pdfConfig.cierrePagos = `Efectivo, Transferencia (Alias: ${alias}) y Tarjetas`;
+            }
+            if (!window.pdfConfig.logoDataUrl && logoAuto && !logoAuto.startsWith('EMOJI:')) {
+                window.pdfConfig.logoDataUrl = logoAuto;
+                window.pdfConfig.logoOrigen = 'custom';
+            }
+
+            guardarConfigPdf(true);
+            sincronizarControlesDesdeConfig();
+            renderizarVisorPdf();
+            alert('✅ Datos importados desde Mi Negocio / Cat-Web.');
+        } catch (err) {
+            console.warn('Error autocompletando datos del negocio:', err);
+        }
+    });
+
+    document.getElementById('pdf-incluir-portada')?.addEventListener('change', (e) => {
+        window.pdfConfig.incluirPortada = e.target.checked;
+        if (e.target.checked) window.pdfViewerState.paginaActual = 1;
+        guardarConfigPdf(true);
+        renderizarVisorPdf();
+    });
     enlazarSelect('pdf-portada-estilo', 'portadaEstilo');
     enlazarColor('pdf-color-portada-titulo', 'colorPortadaTitulo');
     enlazarColor('pdf-color-portada-texto', 'colorPortadaTexto');
     enlazarTexto('pdf-portada-titulo', 'portadaTitulo');
     enlazarTexto('pdf-portada-sub', 'portadaSub');
     enlazarTexto('pdf-portada-eslogan', 'portadaEslogan');
+    enlazarTexto('pdf-portada-badge', 'portadaBadge');
+    enlazarCheckbox('pdf-portada-show-badge', 'portadaShowBadge');
+    enlazarCheckbox('pdf-portada-show-fechas', 'portadaShowFechas');
+    enlazarCheckbox('pdf-portada-show-eslogan', 'portadaShowEslogan');
+    enlazarCheckbox('pdf-portada-show-meta', 'portadaShowMeta');
+    enlazarSegmentado('pdf-portada-align-group', 'portadaAlign', false);
+    enlazarSegmentado('pdf-portada-valign-group', 'portadaValign', false);
+    enlazarRange('pdf-portada-logo-size', 'val-pdf-portada-logo', 'portadaLogoSize', ' px');
+    enlazarRange('pdf-portada-title-size', 'val-pdf-portada-title', 'portadaTitleSize', ' px');
+    enlazarColor('pdf-portada-bg-c1', 'portadaBgColor1');
+    enlazarColor('pdf-portada-bg-c2', 'portadaBgColor2');
+    enlazarSelect('pdf-portada-bg-dir', 'portadaBgGradDir');
+    enlazarRange('pdf-portada-bg-overlay', 'val-pdf-portada-overlay', 'portadaBgOverlay', '%');
+
+    document.getElementById('pdf-portada-bg-tipo')?.addEventListener('change', (e) => {
+        window.pdfConfig.portadaBgTipo = e.target.value;
+        actualizarVisibilidadControlesFondoPdf();
+        guardarConfigPdf(true);
+        renderizarVisorPdf();
+    });
+
+    const inputPortadaBg = document.getElementById('pdf-input-portada-bg-img');
+    if (inputPortadaBg) {
+        inputPortadaBg.addEventListener('change', async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            try {
+                window.pdfConfig.portadaBgImg = await comprimirFondoImagenPdf(file, 1100, 0.82);
+                actualizarVisibilidadControlesFondoPdf();
+                guardarConfigPdf(true);
+                renderizarVisorPdf();
+            } catch (err) {
+                console.warn(err);
+            }
+            inputPortadaBg.value = '';
+        });
+    }
+    document.getElementById('btn-pdf-quitar-portada-bg')?.addEventListener('click', () => {
+        window.pdfConfig.portadaBgImg = '';
+        actualizarVisibilidadControlesFondoPdf();
+        guardarConfigPdf(true);
+        renderizarVisorPdf();
+    });
 
     enlazarCheckbox('pdf-incluir-cierre', 'incluirCierre');
     enlazarColor('pdf-color-cierre-titulo', 'colorCierreTitulo');
@@ -2000,23 +2159,77 @@ function obtenerClasesBaseHojaA4(extra = '') {
     ].filter(Boolean).join(' ');
 }
 
+function obtenerFondoPropioPortadaPdf() {
+    const c = window.pdfConfig;
+    const tipo = c.portadaBgTipo || 'inherit';
+    if (tipo === 'inherit') {
+        return {
+            tieneCustom: false,
+            styleBg: obtenerEstiloFondoHojaPdf(),
+            capaImg: obtenerCapaImagenFondoHojaPdf(),
+            capaOverlay: ''
+        };
+    }
+    if (tipo === 'solid') {
+        return {
+            tieneCustom: true,
+            styleBg: `background: ${c.portadaBgColor1 || '#0f172a'};`,
+            capaImg: '',
+            capaOverlay: ''
+        };
+    }
+    if (tipo === 'gradient') {
+        return {
+            tieneCustom: true,
+            styleBg: `background: linear-gradient(${c.portadaBgGradDir || '135deg'}, ${c.portadaBgColor1 || '#0f172a'}, ${c.portadaBgColor2 || '#0f766e'});`,
+            capaImg: '',
+            capaOverlay: ''
+        };
+    }
+    if (tipo === 'image') {
+        const ov = Math.max(0, Math.min(0.85, (Number(c.portadaBgOverlay ?? 45)) / 100));
+        return {
+            tieneCustom: true,
+            styleBg: `background: ${c.portadaBgColor1 || '#0f172a'};`,
+            capaImg: c.portadaBgImg
+                ? `<div class="a4-bg-layer" style="opacity:1;"><img src="${c.portadaBgImg}" alt="Fondo Portada" style="object-fit:cover; object-position:center center;"></div>`
+                : '',
+            capaOverlay: c.portadaBgImg && ov > 0
+                ? `<div class="a4-cover-overlay" style="background: rgba(15, 23, 42, ${ov});"></div>`
+                : ''
+        };
+    }
+    return { tieneCustom: false, styleBg: obtenerEstiloFondoHojaPdf(), capaImg: obtenerCapaImagenFondoHojaPdf(), capaOverlay: '' };
+}
+
 function construirHtmlPortadaA4(numPagina, totalPaginas) {
     const c = window.pdfConfig;
     const padPx = Math.round(c.margenMm * 3.2);
     const colTit = c.colorPortadaTitulo || '#0f172a';
     const colTxt = c.colorPortadaTexto || '#475569';
+    const estilo = c.portadaEstilo || 'moderna';
+    const logoSz = Math.max(55, Math.min(220, Number(c.portadaLogoSize) || 110));
+    const titleSz = Math.max(24, Math.min(68, Number(c.portadaTitleSize) || 46));
+    const alignCls = (c.portadaAlign && c.portadaAlign !== 'auto') ? `cover-align-${c.portadaAlign}` : '';
+    const valign = c.portadaValign || 'center';
+
+    const fondo = obtenerFondoPropioPortadaPdf();
 
     const logoHtml = c.logoDataUrl
-        ? `<img src="${c.logoDataUrl}" alt="Logo" class="a4-cover-logo">`
+        ? `<img src="${c.logoDataUrl}" alt="Logo" class="a4-cover-logo" style="max-height:${logoSz}px; max-width:${Math.round(logoSz * 1.45)}px;">`
         : '';
 
-    const esloganHtml = c.portadaEslogan && c.portadaEslogan.trim()
+    const badgeHtml = (c.portadaShowBadge && String(c.portadaBadge || '').trim())
+        ? `<span class="a4-cover-campaign-badge">${escaparHtmlPdf(c.portadaBadge)}</span>`
+        : '';
+
+    const esloganHtml = (c.portadaShowEslogan !== false && c.portadaEslogan && c.portadaEslogan.trim())
         ? `<p class="a4-cover-slogan" style="color: ${colTxt};">${escaparHtmlPdf(c.portadaEslogan)}</p>`
         : '';
 
     const fIni = formatearFechaVisiblePdf(c.fechaCreacion);
     const fFin = formatearFechaVisiblePdf(c.fechaValidez);
-    const fechasHtml = (fIni || fFin)
+    const fechasHtml = (c.portadaShowFechas !== false && (fIni || fFin))
         ? `
             <div class="a4-cover-dates" style="color: ${colTxt};">
                 ${fIni ? `<span class="a4-cover-date-pill">📅 Elaborado: ${fIni}</span>` : ''}
@@ -2025,22 +2238,100 @@ function construirHtmlPortadaA4(numPagina, totalPaginas) {
         `
         : '';
 
+    const metaHtml = c.portadaShowMeta !== false
+        ? `
+            <div class="a4-cover-meta" style="color: ${colTxt};">
+                <strong style="color: ${colTit};">${escaparHtmlPdf(c.headerValidez)}</strong>
+                <span>${escaparHtmlPdf(c.headerContacto)}</span>
+            </div>
+        `
+        : '';
+
+    const clases = obtenerClasesBaseHojaA4(
+        `a4-cover-sheet cover-${estilo} ${alignCls} ${fondo.tieneCustom ? 'has-custom-bg' : ''}`.trim()
+    );
+
+    // Layout 5: Corporativa Split (2 columnas)
+    if (estilo === 'split') {
+        return `
+            <article class="${clases}" style="${fondo.styleBg} font-family: ${c.fontFamily}; --cover-accent: ${c.colorAcento};">
+                ${fondo.capaImg}${fondo.capaOverlay}
+                <div class="a4-cover-split-aside">
+                    <div style="display:flex; flex-direction:column; align-items:center; gap:14px; margin-top:auto;">
+                        ${logoHtml}
+                        <span style="font-size:14px; font-weight:800; letter-spacing:0.08em; text-transform:uppercase;">${escaparHtmlPdf(c.headerNombre)}</span>
+                    </div>
+                    <div style="font-size:11px; opacity:0.9; margin-top:auto; line-height:1.5;">
+                        ${c.portadaShowMeta !== false ? `<div>${escaparHtmlPdf(c.headerContacto)}</div>` : ''}
+                    </div>
+                </div>
+                <div class="a4-cover-split-main" style="justify-content: ${valign};">
+                    ${badgeHtml}
+                    <h1 class="a4-cover-title" style="color: ${colTit}; font-size:${titleSz}px;">${escaparHtmlPdf(c.portadaTitulo)}</h1>
+                    <div class="a4-cover-divider" style="margin:6px 0;"></div>
+                    <p class="a4-cover-sub" style="color: ${colTxt};">${escaparHtmlPdf(c.portadaSub)}</p>
+                    ${esloganHtml}
+                    ${fechasHtml}
+                    ${c.portadaShowMeta !== false ? `<div style="margin-top:20px; font-size:12px; font-weight:700; color:${colTit};">${escaparHtmlPdf(c.headerValidez)}</div>` : ''}
+                </div>
+            </article>
+        `;
+    }
+
+    // Layout 6: Revista (Cabecera de color + base limpia)
+    if (estilo === 'revista') {
+        return `
+            <article class="${clases}" style="${fondo.styleBg} font-family: ${c.fontFamily}; --cover-accent: ${c.colorAcento};">
+                ${fondo.capaImg}${fondo.capaOverlay}
+                <div class="a4-cover-revista-hero">
+                    ${logoHtml}
+                    <span style="font-size:13px; font-weight:800; letter-spacing:0.14em; text-transform:uppercase; opacity:0.92;">${escaparHtmlPdf(c.headerNombre)}</span>
+                    ${badgeHtml}
+                </div>
+                <div class="a4-cover-revista-body" style="justify-content: ${valign};">
+                    <h1 class="a4-cover-title" style="color: ${colTit}; font-size:${titleSz}px;">${escaparHtmlPdf(c.portadaTitulo)}</h1>
+                    <div class="a4-cover-divider"></div>
+                    <p class="a4-cover-sub" style="color: ${colTxt};">${escaparHtmlPdf(c.portadaSub)}</p>
+                    ${esloganHtml}
+                    ${fechasHtml}
+                    ${metaHtml}
+                </div>
+            </article>
+        `;
+    }
+
+    // Layout 7: Collage Automático (toma las primeras 4 fotos válidas del catálogo)
+    let collageHtml = '';
+    if (estilo === 'collage') {
+        const prodsFotos = obtenerProductosFiltradosYOrdenadosPdf()
+            .map(p => (Array.isArray(p.imagenes) && p.imagenes[0]) ? p.imagenes[0] : (p.imagen_url || ''))
+            .filter(u => typeof u === 'string' && u.trim() !== '' && !u.includes('producto.png'))
+            .slice(0, 4);
+
+        if (prodsFotos.length > 0) {
+            collageHtml = `
+                <div class="a4-cover-collage-grid" style="grid-template-columns: repeat(${Math.min(4, prodsFotos.length)}, 1fr);">
+                    ${prodsFotos.map((src, i) => `<div class="a4-cover-collage-cell"><img src="${src}" alt="Destacado ${i + 1}"></div>`).join('')}
+                </div>
+            `;
+        }
+    }
+
     return `
-        <article class="${obtenerClasesBaseHojaA4(`a4-cover-sheet cover-${c.portadaEstilo}`)}"
-            style="padding: ${padPx}px; ${obtenerEstiloFondoHojaPdf()} font-family: ${c.fontFamily}; --cover-accent: ${c.colorAcento};">
-            ${obtenerCapaImagenFondoHojaPdf()}
+        <article class="${clases}"
+            style="padding: ${padPx}px; justify-content: ${valign}; ${fondo.styleBg} font-family: ${c.fontFamily}; --cover-accent: ${c.colorAcento};">
+            ${fondo.capaImg}${fondo.capaOverlay}
             <div class="a4-cover-inner">
                 ${logoHtml}
+                ${badgeHtml}
                 <span class="a4-cover-kicker" style="color: ${colTxt};">${escaparHtmlPdf(c.headerNombre)}</span>
-                <h1 class="a4-cover-title" style="color: ${colTit};">${escaparHtmlPdf(c.portadaTitulo)}</h1>
+                <h1 class="a4-cover-title" style="color: ${colTit}; font-size:${titleSz}px;">${escaparHtmlPdf(c.portadaTitulo)}</h1>
                 <div class="a4-cover-divider"></div>
                 <p class="a4-cover-sub" style="color: ${colTxt};">${escaparHtmlPdf(c.portadaSub)}</p>
                 ${esloganHtml}
+                ${collageHtml}
                 ${fechasHtml}
-                <div class="a4-cover-meta" style="color: ${colTxt};">
-                    <strong style="color: ${colTit};">${escaparHtmlPdf(c.headerValidez)}</strong>
-                    <span>${escaparHtmlPdf(c.headerContacto)}</span>
-                </div>
+                ${metaHtml}
             </div>
         </article>
     `;
